@@ -598,12 +598,11 @@ pub fn historical_patches(
     )
 }
 
-fn comparison_patches(
+fn changed_paths(
     merge: &str,
     head: &str,
-    read: impl Fn(&[&str]) -> Result<Vec<u8>>,
-    progress: impl Fn(usize, &str, f64),
-) -> Result<Vec<FilePatch>> {
+    read: &impl Fn(&[&str]) -> Result<Vec<u8>>,
+) -> Result<Vec<(String, String, String)>> {
     let raw = read(&[
         "diff",
         "--no-ext-diff",
@@ -630,6 +629,16 @@ fn comparison_patches(
         };
         changed.push((String::from_utf8_lossy(status).into_owned(), old_path, path));
     }
+    Ok(changed)
+}
+
+fn comparison_patches(
+    merge: &str,
+    head: &str,
+    read: impl Fn(&[&str]) -> Result<Vec<u8>>,
+    progress: impl Fn(usize, &str, f64),
+) -> Result<Vec<FilePatch>> {
+    let changed = changed_paths(merge, head, &read)?;
     let total = changed.len();
     let mut files = Vec::with_capacity(total);
     progress(1, &format!("Reading {total} changed files…"), 0.);
@@ -680,31 +689,134 @@ fn comparison_patches(
     Ok(files)
 }
 
-/// Execute our bundled Flowgen engine. The reviewed tree supplies Git blobs and JSON data only.
+fn flow_source<'a>(
+    repo: &'a Clone<'_>,
+    merge: &'a str,
+    head: &'a str,
+    paths: impl Iterator<Item = (&'a str, &'a str)>,
+) -> impl FnMut(&str, code_flow_core::flowgen::Side) -> anyhow::Result<String> + 'a {
+    use code_flow_core::flowgen::Side;
+    let renames: std::collections::HashMap<_, _> =
+        paths.filter(|(path, old)| path != old).collect();
+    move |path, side| {
+        let (revision, path) = match side {
+            Side::Head => (head, path),
+            Side::Base => (merge, renames.get(path).copied().unwrap_or(path)),
+        };
+        let spec = format!("{revision}:{path}");
+        let bytes = repo
+            .git(&["--no-replace-objects", "cat-file", "blob", &spec])
+            .map_err(anyhow::Error::msg)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+/// Generate a review from immutable Git blobs and the shared Rust FlowGen rules.
 pub fn generate_flows(
     root: &Path,
-    merge: &str,
+    base: &str,
     head: &str,
     cancel: Option<&AtomicBool>,
 ) -> Result<Vec<u8>> {
-    let script = concat!(include_str!("../flowgen/automatic.mjs"),
-        "\nconst rules = process.argv[3] === 'plancraft/plancraft' ? ",
-        include_str!("../flowgen/plancraft.json"),
-        " : []; console.log(JSON.stringify(generate('.',process.argv[1],process.argv[2],rules),null,2));");
-    run(
-        root,
-        "node",
-        &[
-            "--input-type=module",
-            "-e",
-            script,
-            merge,
-            head,
-            &repo_name(),
-        ],
-        cancel,
+    use code_flow_core::flowgen::{self, Change};
+    use std::collections::HashMap;
+    let repo = Clone::open(root, cancel)?;
+    let base = repo.resolve(base)?;
+    let head = repo.resolve(head)?;
+    let merge = repo.text(&["merge-base", &base, &head])?;
+    let paths = changed_paths(&merge, &head, &|args| repo.git(args))?;
+    let changes: Vec<_> = paths
+        .iter()
+        .map(|(_, old, path)| Change {
+            path: path.clone(),
+            old_path: old.clone(),
+        })
+        .collect();
+    let raw = repo.git(&[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "-z",
+        &head,
+        "--",
+        ".flowgen",
+        "flows",
+        ".cursor/skills/flowgen/output",
+    ])?;
+    let tree = String::from_utf8_lossy(&raw);
+    let mut configs: Vec<_> = tree.split('\0').filter(|p| !p.is_empty()).collect();
+    configs.sort_unstable();
+    let read = |path: &str| {
+        let spec = format!("{head}:{path}");
+        let bytes = repo.git(&["--no-replace-objects", "cat-file", "blob", &spec])?;
+        serde_json::from_slice::<Value>(&bytes)
+            .map_err(|error| format!("Cannot read {path}: {error}"))
+    };
+    let rules = configs
+        .contains(&".flowgen/review-rules.json")
+        .then(|| read(".flowgen/review-rules.json"))
+        .transpose()?;
+    let diagrams = configs
+        .into_iter()
+        .filter(|p| p.ends_with(".flow.json"))
+        .map(read)
+        .collect::<Result<Vec<_>>>()?;
+    let defaults = if repo_name() == DEFAULT_REPOSITORY {
+        serde_json::from_str(include_str!("../flowgen/plancraft.json"))
+            .map_err(|error| error.to_string())?
+    } else {
+        Value::Array(Vec::new())
+    };
+    let modules: Vec<_> = paths
+        .iter()
+        .filter(|(_, _, path)| flowgen::is_module(path))
+        .map(|(status, old, path)| {
+            let (revision, name) = if status == "D" {
+                (&merge, old)
+            } else {
+                (&head, path)
+            };
+            (path, format!("{revision}:{name}"))
+        })
+        .collect();
+    let mut sources = HashMap::new();
+    for chunk in modules.chunks(32) {
+        let blobs = pinned_sources::read(
+            &repo.root,
+            chunk.iter().map(|(_, spec)| spec.clone()).collect(),
+        )?;
+        for (path, spec) in chunk {
+            if let Some(source) = blobs
+                .get(spec.as_str())
+                .filter(|source| source.len() <= 512 * 1024)
+            {
+                sources.insert((*path).clone(), source.to_string());
+            }
+        }
+        if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
+            return Err("Review build cancelled.".into());
+        }
+    }
+    let source = flow_source(
+        &repo,
+        &merge,
+        &head,
+        paths
+            .iter()
+            .map(|(_, old, path)| (path.as_str(), old.as_str())),
+    );
+    let bundle = flowgen::generate(
+        &merge,
+        &head,
+        &changes,
+        rules.as_ref(),
+        &diagrams,
+        &defaults,
+        &sources,
+        source,
     )
-    .map_err(|e| format!("Flowgen could not generate the review. {e}"))
+    .map_err(|error| format!("Flowgen could not generate the review: {error:#}"))?;
+    serde_json::to_vec_pretty(&bundle).map_err(|error| error.to_string())
 }
 
 pub fn export_authored_flows(number: u64, mode: authored::Mode) -> Result<Vec<u8>> {

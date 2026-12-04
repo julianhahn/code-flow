@@ -18,7 +18,11 @@ for dest in "${destinations[@]}"; do
         exit 1
     fi
 done
-cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+payload="$root/payload/code-flow"
+if [[ ! -x "$payload" ]]; then
+    cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+    payload="$root/target/release/code-flow"
+fi
 
 # A hard link installs a complete file atomically and refuses a concurrent install.
 # Stage beside each destination so XDG locations may be on separate filesystems.
@@ -37,7 +41,7 @@ for dest in "${destinations[@]}"; do
     mkdir -p "$parent"
     pending+=("$(mktemp "$parent/.code-flow.XXXXXX")")
 done
-install -m 755 "$root/target/release/code-flow" "${pending[0]}"
+install -m 755 "$payload" "${pending[0]}"
 install -m 644 "$root/code-flow.svg" "${pending[1]}"
 {
     echo '#!/usr/bin/env bash'

@@ -6,6 +6,8 @@ use super::{
     *,
 };
 
+use code_flow_core::review::ReviewTarget;
+
 pub(super) struct ReviewSession {
     progress: Progress,
     pub(super) approved: RefCell<Vec<HashSet<usize>>>,
@@ -122,52 +124,6 @@ impl ReviewSession {
         self.set_effective(file, all.len(), approved);
         Ok(())
     }
-}
-
-/// Active review scopes. A graph with no focused target never falls back to a file.
-#[derive(Debug, PartialEq, Eq)]
-enum ReviewTarget {
-    EvidenceSelection,
-    EvidenceFile,
-    FlowBox(usize),
-    FolderFile,
-    NoTarget,
-}
-
-impl ReviewTarget {
-    fn resolve(selection: bool, evidence: bool, graph_box: Option<Option<usize>>) -> Self {
-        match (selection, evidence, graph_box) {
-            (true, _, _) => Self::EvidenceSelection,
-            (_, true, _) => Self::EvidenceFile,
-            (_, _, Some(Some(node))) => Self::FlowBox(node),
-            (_, _, Some(None)) => Self::NoTarget,
-            (_, _, None) => Self::FolderFile,
-        }
-    }
-}
-
-#[test]
-fn routes_review_key_to_the_active_surface_without_falling_back_from_a_graph() {
-    assert_eq!(
-        ReviewTarget::resolve(true, true, Some(Some(2))),
-        ReviewTarget::EvidenceSelection
-    );
-    assert_eq!(
-        ReviewTarget::resolve(false, true, Some(Some(2))),
-        ReviewTarget::EvidenceFile
-    );
-    assert_eq!(
-        ReviewTarget::resolve(false, false, Some(Some(2))),
-        ReviewTarget::FlowBox(2)
-    );
-    assert_eq!(
-        ReviewTarget::resolve(false, false, Some(None)),
-        ReviewTarget::NoTarget
-    );
-    assert_eq!(
-        ReviewTarget::resolve(false, false, None),
-        ReviewTarget::FolderFile
-    );
 }
 
 impl Canvas {

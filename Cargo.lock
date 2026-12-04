@@ -161,6 +161,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "cairo-rs",
+ "code-flow-core",
  "fs2",
  "gdk",
  "gdk-pixbuf",
@@ -184,6 +185,18 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-typescript",
  "wait-timeout",
+]
+
+[[package]]
+name = "code-flow-core"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

@@ -4,7 +4,7 @@ mod app;
 mod backend;
 mod canvas;
 mod chat;
-mod flow_model;
+use code_flow_core::flow_model;
 mod flow_viewer;
 mod theme;
 mod widgets;

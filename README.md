@@ -123,7 +123,7 @@ To use an existing PNG's Flowgen definition in an exported PR review, run the fo
 node flowgen/attach-diagram.mjs /path/to/review-clone review.json "Connect a workspace" connect.flow.json > connected-review.json
 ```
 
-To generate the deterministic rules JSON from a terminal or CI, use the configured separate review clone and GitHub CLI credentials:
+To generate the deterministic rules JSON from a terminal or CI, use the configured separate review clone and GitHub CLI credentials. The app runs these rules in the shared Rust crate:
 
 ```sh
 code-flow --pr-flows 28118 > review.json

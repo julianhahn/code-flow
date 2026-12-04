@@ -1,15 +1,5 @@
+pub use code_flow_core::review::display_text;
 use gtk::prelude::*;
-use std::borrow::Cow;
-
-/// GTK strings cannot represent embedded NUL. Use one replacement character
-/// per NUL so text selection, formatting, and search keep their character offsets.
-pub fn display_text(text: &str) -> Cow<'_, str> {
-    if text.as_bytes().contains(&0) {
-        Cow::Owned(text.replace('\0', "�"))
-    } else {
-        Cow::Borrowed(text)
-    }
-}
 
 pub fn vbox(spacing: i32) -> gtk::Box {
     gtk::Box::new(gtk::Orientation::Vertical, spacing)
@@ -55,9 +45,15 @@ pub fn capture_window(widget: &impl IsA<gtk::Widget>, path: &std::path::Path) {
         .expect("window pixels");
     // The Windows compositor can return a blank backing store after a paned
     // child is mapped. Draw the allocated GTK tree when that happens.
-    let pixels = if pixels.read_pixel_bytes().as_ref().iter().all(|&byte| byte == 0) {
-        let surface = cairo::ImageSurface::create(cairo::Format::ARgb32, window.width(), window.height())
-            .expect("capture surface");
+    let pixels = if pixels
+        .read_pixel_bytes()
+        .as_ref()
+        .iter()
+        .all(|&byte| byte == 0)
+    {
+        let surface =
+            cairo::ImageSurface::create(cairo::Format::ARgb32, window.width(), window.height())
+                .expect("capture surface");
         let context = cairo::Context::new(&surface).expect("capture context");
         widget.draw(&context);
         gdk::pixbuf_get_from_surface(&surface, 0, 0, window.width(), window.height())
@@ -229,7 +225,10 @@ pub fn help(parent: &gtk::Window) -> gtk::Window {
                 ("Shift + ↑ ↓ ← →", "Scroll the map in that direction"),
                 ("Space or V", "Toggle Viewed on the selected file card"),
                 ("Ctrl/Cmd + F", "Search inside the diffs"),
-                ("Ctrl/Cmd + click a symbol", "Open its JavaScript or TypeScript definition"),
+                (
+                    "Ctrl/Cmd + click a symbol",
+                    "Open its JavaScript or TypeScript definition",
+                ),
             ],
         ),
         (

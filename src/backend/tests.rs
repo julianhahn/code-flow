@@ -118,6 +118,62 @@ impl Fixture {
 }
 
 #[test]
+fn rust_flowgen_matches_the_legacy_engine_on_tracked_rules_and_imports() {
+    let f = Fixture::new();
+    fs::create_dir(f.source.join(".flowgen")).unwrap();
+    fs::create_dir(f.source.join("flows")).unwrap();
+    fs::create_dir(f.source.join("src")).unwrap();
+    fs::write(f.source.join("config.json"), "{}\n").unwrap();
+    fs::write(f.source.join("src/check.ts"), "export const valid = true\n").unwrap();
+    fs::write(
+        f.source.join("src/prepare.ts"),
+        "import { valid } from './check'\nexport const prepare = () => valid\n",
+    )
+    .unwrap();
+    fs::write(
+        f.source.join("src/prepare.spec.ts"),
+        "import { prepare } from './prepare'\n",
+    )
+    .unwrap();
+    fs::write(
+        f.source.join("src/finish.ts"),
+        "export function finish() {\n  return true\n}\n",
+    )
+    .unwrap();
+    fs::write(f.source.join(".flowgen/review-rules.json"), r#"[{"title":"Configuration","steps":[{"purpose":"Read settings","paths":["**/config.json"]}]}]"#).unwrap();
+    fs::write(f.source.join("flows/finish.flow.json"), r#"{"title":"Finish the review","steps":[{"file":"src/finish.ts","id":"finish","title":"Finish","symbol":"finish","grid":[0,0],"anchors":[{"text":"return true","kind":"return"}]}]}"#).unwrap();
+    let head = f.commit("FlowGen inputs");
+    git(&f.source, &["push", "-q", "origin", "main"]);
+    branches(&f.clone, true).unwrap();
+    let rust: Value =
+        serde_json::from_slice(&generate_flows(&f.clone, &f.initial, &head, None).unwrap())
+            .unwrap();
+    // Keep this compatibility check until the legacy CLI uses the Rust core.
+    let js = concat!(
+        include_str!("../../flowgen/automatic.mjs"),
+        "\nconst rules = process.argv[3] === 'plancraft/plancraft' ? ",
+        include_str!("../../flowgen/plancraft.json"),
+        " : []; console.log(JSON.stringify(generate('.', process.argv[1], process.argv[2], rules)));"
+    );
+    let reference = run(
+        &f.clone,
+        "node",
+        &[
+            "--input-type=module",
+            "-e",
+            js,
+            &f.initial,
+            &head,
+            &repo_name(),
+        ],
+        None,
+    )
+    .unwrap();
+    let reference: Value = serde_json::from_slice(&reference).unwrap();
+    assert_eq!(rust, reference);
+}
+
+#[test]
 fn reuses_saved_diff_and_view_until_remote_head_changes() {
     let f = Fixture::new();
     let state = f.temp.path().join("state");
