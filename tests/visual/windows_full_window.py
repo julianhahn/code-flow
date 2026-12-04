@@ -1,0 +1,91 @@
+"""Capture full native windows in an isolated offline review and compare Storybook."""
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+from PIL import Image, ImageChops, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from desktop_service import prepare, seed_diagram
+
+
+def capture(package, output):
+    with tempfile.TemporaryDirectory(prefix="code-flow-full-window-") as name:
+        workspace = Path(name)
+        env = prepare(workspace)
+        env["CODE_FLOW_REPO"] = "plancraft/plancraft"
+        env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "plancraft-review")
+        with ZipFile(package) as archive:
+            for filename in ["code-flow.exe", "code-flow-winforms.exe", "code-flow-map.dll"]:
+                member = f"payload/{filename}"
+                if member not in archive.namelist():
+                    member = "./" + member
+                (workspace / filename).write_bytes(archive.read(member))
+
+        def call(*commands):
+            host = workspace / "code-flow.exe"
+            responses = subprocess.check_output(
+                [str(host), "--desktop-service"], env=env, encoding="utf-8",
+                input="".join(json.dumps(command) + "\n" for command in commands), timeout=70,
+            )
+            return [json.loads(line)["ok"] for line in responses.splitlines()]
+
+        call({"op": "open", "branch": "origin/feature/publishing", "base": "origin/main"})
+        seed_diagram(workspace)
+        call({"op": "resume"}, {"op": "approve", "index": 0, "value": True}, {"op": "select", "index": 0})
+        subprocess.run(
+            [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output)],
+            env=env, check=True, timeout=30,
+        )
+
+
+def compare(storybook, native, output):
+    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 119}
+    for case, chrome_height in case_heights.items():
+        html_file = storybook / f"code-flow-review--window-fixture-{case}.png"
+        native_file = native / f"native-{case}.png"
+        html = Image.open(html_file).convert("RGB")
+        actual = Image.open(native_file).convert("RGB")
+        if html.size != actual.size:
+            raise SystemExit(f"{case}: Storybook {html.size}, Windows {actual.size}")
+        width, height = html.size
+        diff = ImageChops.difference(html, actual)
+        header = diff.crop((0, 0, width, chrome_height))
+        def drift(image):
+            points = image.tobytes()
+            return sum(max(rgb) > 24 for rgb in zip(points[::3], points[1::3], points[2::3])) / (
+                image.width * image.height
+            )
+
+        changed = drift(header)
+        full = drift(diff)
+        print(f"{case}: {changed:.1%} header drift · {full:.1%} full-window drift")
+        sheet = Image.new("RGB", (width, 2 * height + 52), "#eef1f5")
+        labels = ImageDraw.Draw(sheet)
+        for index, (title, shot) in enumerate([("Storybook", html), ("Windows client", actual)]):
+            top = index * (height + 26)
+            labels.text((10, top + 7), title, fill="#192534")
+            sheet.paste(shot, (0, top + 26))
+        sheet.save(output / f"full-window-{case}-comparison.png")
+        diff.save(output / f"full-window-{case}-difference.png")
+        if changed > 0.18 or full > 0.18:
+            raise SystemExit(f"{case}: the complete window has drifted")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("storybook", type=Path)
+    parser.add_argument("output", type=Path)
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--package", type=Path)
+    sources.add_argument("--native", type=Path)
+    args = parser.parse_args()
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True, exist_ok=True)
+    if args.package:
+        capture(args.package, args.output)
+    compare(args.storybook, args.native or args.output, args.output)

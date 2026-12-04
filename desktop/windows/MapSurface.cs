@@ -23,6 +23,7 @@ sealed class MapSurface : Control
     [DllImport(Library)] static extern void cf_map_commit(IntPtr window);
     [DllImport(Library)] static extern void cf_map_pan(IntPtr window, float dx, float dy);
     [DllImport(Library)] static extern void cf_map_zoom(IntPtr window, float x, float y, float amount);
+    [DllImport(Library)] static extern int cf_map_zoom_percent(IntPtr window);
     [DllImport(Library)] static extern void cf_map_fit(IntPtr window);
     [DllImport(Library)] static extern void cf_map_center(IntPtr window, int card);
     [DllImport(Library)] static extern void cf_map_focus(IntPtr window, int card, int step);
@@ -38,6 +39,7 @@ sealed class MapSurface : Control
     }
 
     public event Action<Hit> Picked;
+    public event Action<int> ZoomChanged;
     public bool Available { get; private set; }
     string revision;
     Point lastMouse;
@@ -52,6 +54,18 @@ sealed class MapSurface : Control
         AccessibleName = "Flow map";
         AccessibleDescription = "Use arrow keys and approval shortcuts, or switch to the review list.";
         SetStyle(ControlStyles.Selectable | ControlStyles.Opaque, true);
+    }
+
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_capture(IntPtr window, string path);
+
+    public bool CaptureFrame(string path)
+    {
+        return Available && cf_map_capture(Handle, path);
+    }
+
+    public void SetDark(bool dark)
+    {
+        if (Available) cf_map_theme(Handle, dark);
     }
 
     protected override void OnHandleCreated(EventArgs args)
@@ -99,9 +113,32 @@ sealed class MapSurface : Control
         cf_map_commit(Handle);
     }
 
-    public void Fit() { if (Available) cf_map_fit(Handle); }
-    public void Zoom(float amount) {
-        if (Available) cf_map_zoom(Handle, ClientSize.Width / 2f, ClientSize.Height / 2f, amount);
+    void NotifyZoom()
+    {
+        if (ZoomChanged != null) ZoomChanged(cf_map_zoom_percent(Handle));
+    }
+
+    public void Fit()
+    {
+        if (!Available) return;
+        cf_map_fit(Handle);
+        NotifyZoom();
+    }
+
+    public void ResetZoom()
+    {
+        if (Available) Zoom(100f / cf_map_zoom_percent(Handle));
+    }
+
+    public void Zoom(float amount)
+    {
+        if (Available) ZoomAt(ClientSize.Width / 2f, ClientSize.Height / 2f, amount);
+    }
+
+    void ZoomAt(float x, float y, float amount)
+    {
+        cf_map_zoom(Handle, x, y, amount);
+        NotifyZoom();
     }
 
     protected override bool IsInputKey(Keys key)
@@ -150,7 +187,7 @@ sealed class MapSurface : Control
     {
         base.OnMouseDoubleClick(e);
         if (Available && e.Button == MouseButtons.Left && cf_map_hit(Handle, e.X, e.Y).Card >= 0)
-            cf_map_zoom(Handle, e.X, e.Y, 1.24f);
+            ZoomAt(e.X, e.Y, 1.24f);
     }
 
     protected override void OnMouseWheel(MouseEventArgs e)
@@ -158,7 +195,7 @@ sealed class MapSurface : Control
         base.OnMouseWheel(e);
         if (!Available) return;
         if (ModifierKeys == Keys.Control)
-            cf_map_zoom(Handle, e.X, e.Y, (float)Math.Pow(1.13, e.Delta / 120.0));
+            ZoomAt(e.X, e.Y, (float)Math.Pow(1.13, e.Delta / 120.0));
         else if (ModifierKeys == Keys.Shift)
             cf_map_pan(Handle, e.Delta / 2f, 0);
         else

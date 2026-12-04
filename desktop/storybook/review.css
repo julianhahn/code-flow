@@ -100,3 +100,85 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .folders small { display: block; margin: 5px 0; }
 .banner { padding: 12px; display: flex; align-items: center; gap: 10px; }
 .dialog { padding: 16px; max-width: 740px; }
+
+.full-review { min-height: calc(100vh - 20px); display: flex; flex-direction: column; }
+.full-review .status-bar { grid-template-rows: 43px 20px 46px; gap: 0; align-items: start; }
+.full-review .status-bar button, .full-review .status-bar select,
+.full-review .status-bar input:not([type=checkbox]), .full-review > .flow-bar button,
+.full-review > .flow-bar select { min-height: 38px; }
+.full-review .status-bar select { width: 130px; }
+.status-bar .revision, .theme, .full-review select, .full-review .status-bar input:not([type=checkbox]) { font: 12px Consolas, monospace; }
+.theme { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.theme input { margin: 0; accent-color: #075ab6; }
+.full-review > .flow-bar { padding: 1px 0 11px; min-height: 59px; }
+.full-review > .flow-bar select { width: min(352px, 30vw); }
+.full-review .review-workspace { flex: 1; grid-template-columns: minmax(0, 48%) minmax(0, 1fr); min-height: 0; }
+.full-review .review-workspace.with-side { grid-template-columns: minmax(0, 37.2%) minmax(0, 40.3%) minmax(0, 22.5%); }
+.full-review .board { height: calc(100vh - 225px); }
+.full-review .step-header { padding-top: 12px; min-height: 108px; }
+.full-review .diff-toolbar { min-height: 37px; }
+.full-review .review-footer { min-height: 43px; }
+@media (max-width: 1030px) {
+  .full-review > .flow-bar { flex-wrap: wrap; }
+  .full-review > .flow-bar .progress { min-width: 116px; }
+  .full-review > .flow-bar select { width: auto; max-width: 32vw; }
+}
+
+.full-review { height: calc(100vh - 20px); }
+.full-review .map { display: flex; flex-direction: column; min-height: 0; }
+.full-review .board { flex: 1; height: auto; min-height: 0; }
+.full-review .status-bar .base-ref { width: 118px; min-width: 118px; }
+.publish-map .publish-first { top: 22px; left: 24px; }
+.publish-map .publish-second { top: 226px; left: 24px; }
+.publish-map .publish-connection { position: absolute; top: 150px; left: 219px; height: 76px; border-left: 2px solid var(--cf-connection); }
+
+.full-review .step-header { height: 108px; min-height: 108px; padding: 5px 13px 10px; }
+.full-review .sidebar-body { background: var(--cf-canvas); }
+.full-review .map-toolbar { height: 37px; flex: none; padding-block: 4px; }
+.full-review > .flow-bar { align-items: flex-start; }
+.full-review > .flow-bar > strong { align-self: flex-start; line-height: 38px; }
+
+.full-review:has(.with-side) > .flow-bar { width: 77.5%; }
+.full-review .review-workspace.with-side { position: relative; }
+.full-review .with-side .tabs {
+  position: absolute;
+  top: -55px;
+  right: 0;
+  width: 22.5%;
+  height: 43px;
+  background: var(--cf-panel);
+  padding-left: 5px;
+}
+.full-review .with-side .sidebar-body { padding-top: 12px; }
+
+.publish-review .code-pane { overflow: hidden; }
+.publish-review .code-line.file-heading, .publish-review .code-line.file-metadata { padding-left: 8px; }
+.publish-review .code-line.file-heading { font-weight: bold; }
+.publish-review .code-line.file-metadata { color: var(--cf-muted); }
+.syntax-keyword { color: #8547a5; }
+.syntax-definition { color: #00539f; font-weight: bold; }
+.syntax-call { color: #00539f; }
+.syntax-string { color: #346525; }
+.syntax-constant { color: #82400e; }
+.syntax-type { color: #006970; }
+.syntax-comment { color: #4c5c71; }
+
+.dark .syntax-keyword { color: #c99be8; }
+.dark .syntax-definition, .dark .syntax-call { color: #80beff; }
+.dark .syntax-type { color: #8dd8dc; }
+.dark .syntax-string { color: #92cf86; }
+.dark .syntax-constant { color: #f2bc86; }
+.dark .syntax-comment { color: #b7c8db; }
+
+.publish-view.dashboard { padding: 0; }
+.publish-view.dashboard > .status-bar { grid-template-rows: 43px 20px; }
+.publish-view.dashboard > .status-bar > :last-child { display: none; }
+.publish-home { flex: 1; background: var(--cf-panel); padding: 28px 36px; }
+.publish-home h1 { font-size: 27px; margin-bottom: 12px; }
+.publish-home code { display: block; margin: 0 0 30px; }
+.publish-home .home-actions { flex-wrap: wrap; }
+
+.review-overlay-host { position: relative; }
+.screen-notice { position: absolute; top: 55px; left: 18%; right: 18%; z-index: 1; }
+.screen-modal { position: absolute; inset: 0; display: grid; place-items: center; background: #19253455; }
+.screen-modal .dialog { width: min(740px, 85vw); }

@@ -87,7 +87,11 @@ jobs:
           binary=target/release/code-flow
           if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
           python tests/desktop_service.py "$binary"
-      - name: Compare Windows map card renders with Storybook
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Compare Windows renders with Storybook
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -97,6 +101,8 @@ jobs:
           npm --prefix desktop/storybook run capture -- "$env:RUNNER_TEMP/storybook-captures"
           python -m pip install Pillow
           python tests/visual/windows_parity.py "$env:RUNNER_TEMP/storybook-captures" "$env:CODE_FLOW_NATIVE_CAPTURES" "$env:RUNNER_TEMP/visual-comparisons"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/visual/windows_full_window.py "$env:RUNNER_TEMP/storybook-captures" "$env:RUNNER_TEMP/visual-comparisons" --package dist/code-flow-windows-x64.zip
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:

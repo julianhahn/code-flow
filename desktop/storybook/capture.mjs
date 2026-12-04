@@ -24,6 +24,9 @@ try {
   browser = await chromium.launch({executablePath: process.env.CODE_FLOW_CHROMIUM || undefined});
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 1});
   for (const story of Object.values(index.entries).filter(entry => entry.type === "story")) {
+    const fullWindow = story.id.startsWith("code-flow-review--window-") ||
+      ["code-flow-review--review", "code-flow-review--review-with-sidebar", "code-flow-review--review-dark"].includes(story.id);
+    await page.setViewportSize(fullWindow ? {width: 1920, height: 1009} : {width: 1440, height: 900});
     await page.goto(origin + "/iframe.html?id=" + story.id + "&viewMode=story");
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();

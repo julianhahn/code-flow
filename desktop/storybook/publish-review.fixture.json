@@ -1,0 +1,631 @@
+{
+  "rows": [
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "apps/docs-frontend/src/Review.tsx"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -0,0 +1,3 @@"
+    },
+    {
+      "kind": "inserted",
+      "number": 1,
+      "sign": "+",
+      "text": "export function Review() {"
+    },
+    {
+      "kind": "inserted",
+      "number": 2,
+      "sign": "+",
+      "text": "  return <button>Publish</button>;"
+    },
+    {
+      "kind": "inserted",
+      "number": 3,
+      "sign": "+",
+      "text": "}"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "new file mode 100644"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "pkgs/docs-worker/src/publish.ts"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -1 +1 @@"
+    },
+    {
+      "kind": "deleted",
+      "number": 1,
+      "sign": "−",
+      "text": "export const publish = () => false;"
+    },
+    {
+      "kind": "inserted",
+      "number": 1,
+      "sign": "+",
+      "text": "export const publish = () => true;"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "README.md"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "deleted file mode 100644"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -1 +0,0 @@"
+    },
+    {
+      "kind": "deleted",
+      "number": 1,
+      "sign": "−",
+      "text": "Old publishing guide."
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "libs/dbtypes/src/document.ts"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -1,3 +1,4 @@"
+    },
+    {
+      "kind": "context",
+      "number": 1,
+      "sign": " ",
+      "text": "export type Document = {"
+    },
+    {
+      "kind": "deleted",
+      "number": 2,
+      "sign": "−",
+      "text": "  status: \"draft\";"
+    },
+    {
+      "kind": "inserted",
+      "number": 2,
+      "sign": "+",
+      "text": "  status: \"draft\" | \"published\";"
+    },
+    {
+      "kind": "inserted",
+      "number": 3,
+      "sign": "+",
+      "text": "  publishedAt?: string;"
+    },
+    {
+      "kind": "context",
+      "number": 4,
+      "sign": " ",
+      "text": "};"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "libs/dbtypes/src/model.spec.ts"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "new file mode 100644"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -0,0 +1,3 @@"
+    },
+    {
+      "kind": "inserted",
+      "number": 1,
+      "sign": "+",
+      "text": "describe(\"document publishing\", () => {"
+    },
+    {
+      "kind": "inserted",
+      "number": 2,
+      "sign": "+",
+      "text": "  it(\"publishes a document\");"
+    },
+    {
+      "kind": "inserted",
+      "number": 3,
+      "sign": "+",
+      "text": "});"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "libs/dbtypes/src/model.ts"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -1 +1 @@"
+    },
+    {
+      "kind": "deleted",
+      "number": 1,
+      "sign": "−",
+      "text": "export const model = \"legacy\";"
+    },
+    {
+      "kind": "inserted",
+      "number": 1,
+      "sign": "+",
+      "text": "export const model = \"document\";"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    },
+    {
+      "kind": "heading",
+      "number": null,
+      "sign": " ",
+      "text": "pkgs/docs-shared/src/format.ts"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "new file mode 100644"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": "@@ -0,0 +1 @@"
+    },
+    {
+      "kind": "inserted",
+      "number": 1,
+      "sign": "+",
+      "text": "export const format = (name: string) => name.trim();"
+    },
+    {
+      "kind": "metadata",
+      "number": null,
+      "sign": " ",
+      "text": ""
+    }
+  ],
+  "syntax": [
+    [
+      "source",
+      2,
+      0,
+      26
+    ],
+    [
+      "source",
+      3,
+      0,
+      34
+    ],
+    [
+      "source",
+      4,
+      0,
+      1
+    ],
+    [
+      "definition",
+      4,
+      0,
+      1
+    ],
+    [
+      "type",
+      3,
+      26,
+      32
+    ],
+    [
+      "type",
+      3,
+      10,
+      16
+    ],
+    [
+      "keyword",
+      3,
+      2,
+      8
+    ],
+    [
+      "definition",
+      2,
+      25,
+      26
+    ],
+    [
+      "definition",
+      2,
+      16,
+      22
+    ],
+    [
+      "definition",
+      2,
+      7,
+      15
+    ],
+    [
+      "keyword",
+      2,
+      0,
+      6
+    ],
+    [
+      "source",
+      9,
+      0,
+      35
+    ],
+    [
+      "constant",
+      9,
+      29,
+      34
+    ],
+    [
+      "definition",
+      9,
+      26,
+      28
+    ],
+    [
+      "definition",
+      9,
+      13,
+      20
+    ],
+    [
+      "keyword",
+      9,
+      7,
+      12
+    ],
+    [
+      "keyword",
+      9,
+      0,
+      6
+    ],
+    [
+      "source",
+      10,
+      0,
+      34
+    ],
+    [
+      "constant",
+      10,
+      29,
+      33
+    ],
+    [
+      "definition",
+      10,
+      26,
+      28
+    ],
+    [
+      "definition",
+      10,
+      13,
+      20
+    ],
+    [
+      "keyword",
+      10,
+      7,
+      12
+    ],
+    [
+      "keyword",
+      10,
+      0,
+      6
+    ],
+    [
+      "source",
+      20,
+      0,
+      18
+    ],
+    [
+      "string",
+      20,
+      10,
+      17
+    ],
+    [
+      "source",
+      19,
+      0,
+      24
+    ],
+    [
+      "source",
+      21,
+      0,
+      32
+    ],
+    [
+      "source",
+      22,
+      0,
+      23
+    ],
+    [
+      "source",
+      23,
+      0,
+      2
+    ],
+    [
+      "type",
+      22,
+      16,
+      22
+    ],
+    [
+      "string",
+      21,
+      20,
+      31
+    ],
+    [
+      "string",
+      21,
+      10,
+      17
+    ],
+    [
+      "type",
+      19,
+      12,
+      20
+    ],
+    [
+      "keyword",
+      19,
+      7,
+      11
+    ],
+    [
+      "keyword",
+      19,
+      0,
+      6
+    ],
+    [
+      "source",
+      28,
+      0,
+      39
+    ],
+    [
+      "source",
+      29,
+      0,
+      29
+    ],
+    [
+      "source",
+      30,
+      0,
+      3
+    ],
+    [
+      "definition",
+      30,
+      0,
+      1
+    ],
+    [
+      "string",
+      29,
+      5,
+      27
+    ],
+    [
+      "call",
+      29,
+      2,
+      4
+    ],
+    [
+      "definition",
+      28,
+      38,
+      39
+    ],
+    [
+      "definition",
+      28,
+      35,
+      37
+    ],
+    [
+      "string",
+      28,
+      9,
+      30
+    ],
+    [
+      "call",
+      28,
+      0,
+      8
+    ],
+    [
+      "source",
+      34,
+      0,
+      30
+    ],
+    [
+      "string",
+      34,
+      21,
+      29
+    ],
+    [
+      "constant",
+      34,
+      13,
+      18
+    ],
+    [
+      "keyword",
+      34,
+      7,
+      12
+    ],
+    [
+      "keyword",
+      34,
+      0,
+      6
+    ],
+    [
+      "source",
+      35,
+      0,
+      32
+    ],
+    [
+      "string",
+      35,
+      21,
+      31
+    ],
+    [
+      "constant",
+      35,
+      13,
+      18
+    ],
+    [
+      "keyword",
+      35,
+      7,
+      12
+    ],
+    [
+      "keyword",
+      35,
+      0,
+      6
+    ],
+    [
+      "source",
+      40,
+      0,
+      52
+    ],
+    [
+      "call",
+      40,
+      45,
+      49
+    ],
+    [
+      "definition",
+      40,
+      37,
+      39
+    ],
+    [
+      "type",
+      40,
+      29,
+      35
+    ],
+    [
+      "definition",
+      40,
+      13,
+      19
+    ],
+    [
+      "keyword",
+      40,
+      7,
+      12
+    ],
+    [
+      "keyword",
+      40,
+      0,
+      6
+    ]
+  ],
+  "selected": 2
+}

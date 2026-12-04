@@ -38,12 +38,15 @@ case "$platform" in
             "$stage/payload/map-renderer-visual.exe" "$CODE_FLOW_NATIVE_CAPTURES"
         fi
         rm -- "$stage/palette.h" "$stage/payload/map-renderer-visual.exe"
+        windows_sources=()
+        for source in desktop/windows/*.cs; do
+            windows_sources+=("$(cygpath -w "$source")")
+        done
         MSYS2_ARG_CONV_EXCL='*' "$compiler" /nologo /target:winexe /codepage:65001 \
             /reference:System.Web.Extensions.dll "/win32icon:$(cygpath -w code-flow.ico)" \
             "/win32manifest:$(cygpath -w desktop/windows/ReviewWindow.manifest)" \
             "/out:$(cygpath -w "$stage/payload/code-flow-winforms.exe")" \
-            "$(cygpath -w desktop/windows/ReviewWindow.cs)" "$(cygpath -w desktop/windows/MapSurface.cs)" \
-            "$(cygpath -w desktop/windows/DiffSurface.cs)"
+            "${windows_sources[@]}"
         ;;
 esac
 install -m 755 "$installer" "$stage/$installer"

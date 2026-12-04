@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
-sealed class ReviewWindow : Form
+sealed partial class ReviewWindow : Form
 {
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly ComboBox mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 112 };
@@ -23,11 +23,45 @@ sealed class ReviewWindow : Form
     readonly TreeView map = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
     readonly RichTextBox diff = CodeView();
     readonly DiffSurface codeSurface = new DiffSurface();
-    readonly RichTextBox conversation = CodeView();
+    readonly FlowLayoutPanel conversation = new FlowLayoutPanel {
+        Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true
+    };
+    readonly Label chatContext = new Label();
+    readonly TableLayoutPanel chat = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 4 };
+    readonly Dictionary<string, ReviewButton> sidebarTabs = new Dictionary<string, ReviewButton>();
+    readonly Panel sidebarStrip = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = ReviewStyle.Panel };
+    TableLayoutPanel flowRow, flowControls, chrome, contextRow;
+    readonly Panel sidebarContent = new Panel { Dock = DockStyle.Fill };
+    readonly List<string> chatText = new List<string>();
+    readonly Label sidebarMessage = new Label();
+    string displayedChat;
+    string codeKey;
+    readonly string captureDirectory;
+    string displayedTab = "Chat";
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
-    readonly Button approve = new Button { AutoSize = true };
-    readonly Button update = new Button { AutoSize = true, Visible = false };
+    readonly ReviewButton approve = new ReviewButton { AutoSize = true };
+    readonly Button update = new ReviewButton { AutoSize = true, Visible = false };
+    readonly ReviewMeter meter = new ReviewMeter();
+    readonly Label flowNumber = new Label();
+    readonly ComboBox flowPicker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly Label revision = new Label();
+    readonly Label boxLabel = new Label();
+    readonly Label details = new Label();
+    readonly Label stepPosition = new Label();
+    readonly Label codePosition = new Label();
+    readonly CheckBox lightMode = new CheckBox { Text = "Light mode", Checked = true, AutoSize = true };
+    readonly Panel home = new Panel { Dock = DockStyle.Fill };
+    readonly Panel workspace = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 10, 8) };
+    readonly Label homeTitle = new Label();
+    readonly Label homeDetail = new Label();
+    readonly Label homePurpose = new Label();
+    readonly FlowLayoutPanel homeActions = new FlowLayoutPanel { AutoSize = true };
+    readonly Dictionary<string, int> flowStarts = new Dictionary<string, int>();
+    Button nextFlow;
+    Button files;
+    Button github;
+    Button markFile;
     Process backend;
     bool painting, busy;
     Dictionary<string, object> visualState;
@@ -43,34 +77,60 @@ sealed class ReviewWindow : Form
 
     static Button Button(string label, Action click)
     {
-        var control = new Button { Text = label, AutoSize = true };
+        var control = new ReviewButton { Text = label, AutoSize = true };
         control.Click += (sender, args) => click();
         return control;
     }
 
     public ReviewWindow(string[] args)
     {
+        int captureIndex = Array.IndexOf(args, "--capture-review");
+        captureDirectory = captureIndex >= 0 && captureIndex + 1 < args.Length ? args[captureIndex + 1] : null;
         Text = Environment.GetEnvironmentVariable("CODE_FLOW_WINDOW_TITLE") ?? "Code Flow — Review";
-        WindowState = FormWindowState.Maximized;
+        WindowState = captureDirectory == null ? FormWindowState.Maximized : FormWindowState.Normal;
+        if (captureDirectory != null) {
+            ShowInTaskbar = false;
+            MaximumSize = new Size(4200, 2600);
+            ClientSize = new Size(1920, 1009);
+        }
         MinimumSize = new Size(700, 460);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = SystemFonts.MessageBoxFont;
         KeyPreview = true;
-        Controls.Add(side);
-        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
-        Controls.Add(toolbar);
-        side.BringToFront();
-        mode.Items.AddRange(new[] { "Pull request", "Branch" });
-        mode.SelectedIndex = 0;
-        baseRef.Visible = false;
-        mode.SelectedIndexChanged += (sender, e) => { baseRef.Visible = mode.SelectedIndex == 1; };
-        toolbar.Controls.AddRange(new Control[] { mode, target, baseRef,
-            Button("Open review", OpenReview), Button("Chat", ToggleChat), Button("GTK client", OpenGtk), update, status });
+        BackColor = ReviewStyle.Canvas;
+        Controls.Add(workspace);
+        workspace.Controls.Add(side);
+        SetupHeader();
+        workspace.Controls.Add(home);
+        home.SendToBack();
+        home.Visible = false;
+        home.BackColor = ReviewStyle.Panel;
+        home.Tag = "panel";
+        home.Padding = new Padding(18);
+        var overviewLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Padding = new Padding(18, 12, 12, 12), AutoScroll = true };
+        homeTitle.Font = new Font("Segoe UI", 20, FontStyle.Bold);
+        homeTitle.AutoSize = true;
+        homeDetail.AutoSize = true;
+        overviewLayout.Controls.Add(homeTitle);
+        overviewLayout.Controls.Add(homeDetail);
+        homeDetail.Font = ReviewStyle.Mono;
+        homePurpose.AutoSize = true;
+        homePurpose.Font = ReviewStyle.Body;
+        homeDetail.Margin = new Padding(3, 10, 3, 12);
+        homePurpose.Margin = new Padding(3, 6, 3, 13);
+        overviewLayout.Controls.Add(homePurpose);
+        overviewLayout.Controls.Add(homeActions);
+        home.Controls.Add(overviewLayout);
         target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
 
         var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
         side.Panel1.Controls.Add(body);
-        var mapBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(3), WrapContents = false };
+        var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
+            BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };
+        mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var mapActions = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false };
         var mapMode = Button("List", () => { });
         mapMode.Click += (sender, e) => {
             if (!surface.Available) return;
@@ -78,9 +138,17 @@ sealed class ReviewWindow : Form
             map.Visible = !surface.Visible;
             mapMode.Text = surface.Visible ? "List" : "Map";
         };
-        mapBar.Controls.AddRange(new Control[] { new Label { AutoSize = true, Text = "Flow map", Padding = new Padding(3) },
-            Button("−", () => surface.Zoom(0.8f)), Button("+", () => surface.Zoom(1.25f)),
-            Button("Fit", surface.Fit), mapMode });
+        mapBar.Controls.Add(new Label { Text = "Flow map", Font = ReviewStyle.Bold,
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
+        var zoom = Compact("100%", 42, surface.ResetZoom);
+        zoom.AccessibleName = "Reset map zoom to 100 percent";
+        surface.ZoomChanged += level => zoom.Text = level + "%";
+        mapActions.Controls.AddRange(new Control[] {
+            Compact("← Back", 56, () => MoveSelection(-1)), Compact("Next →", 56, () => MoveSelection(1)),
+            Compact("−", 28, () => surface.Zoom(0.8f)), zoom, Compact("+", 28, () => surface.Zoom(1.25f)),
+            Compact("Fit", 34, surface.Fit), mapMode });
+        mapMode.Margin = new Padding(3, 0, 0, 0);
+        mapBar.Controls.Add(mapActions);
         body.Panel1.Controls.Add(mapBar);
         body.Panel1.Controls.Add(surface);
         body.Panel1.Controls.Add(map);
@@ -97,45 +165,79 @@ sealed class ReviewWindow : Form
                 SendReview(action);
             }
         };
-        var reader = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
-        heading.Font = new Font(Font.FontFamily, 17, FontStyle.Bold);
-        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
-        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
-        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        var reader = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = ReviewStyle.Panel };
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
         reader.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        reader.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         body.Panel2.Controls.Add(reader);
+        var stepBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(12, 4, 10, 0), Margin = Padding.Empty };
+        stepBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        stepBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        boxLabel.Dock = DockStyle.Fill;
+        boxLabel.ForeColor = ReviewStyle.Accent;
+        boxLabel.Font = ReviewStyle.Bold;
+        boxLabel.TextAlign = ContentAlignment.MiddleLeft;
+        stepBar.Controls.Add(boxLabel);
+        var stepActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        stepPosition.Font = ReviewStyle.Mono;
+        stepPosition.Width = 58;
+        stepPosition.TextAlign = ContentAlignment.MiddleRight;
+        stepActions.Controls.AddRange(new Control[] { stepPosition, Compact("↑", 32, () => MoveStep(-1)), Compact("↓", 32, () => MoveStep(1)) });
+        stepBar.Controls.Add(stepActions);
+        reader.Controls.Add(stepBar);
+        heading.Font = new Font("Segoe UI", 18, FontStyle.Bold);
+        heading.Margin = new Padding(13, 0, 10, 0);
+        heading.AutoEllipsis = true;
+        heading.TextAlign = ContentAlignment.MiddleLeft;
         reader.Controls.Add(heading);
-        reader.Controls.Add(steps);
-        reader.Controls.Add(path);
-        var codeView = new Panel { Dock = DockStyle.Fill };
+        details.Dock = DockStyle.Fill;
+        details.Margin = new Padding(13, 0, 10, 0);
+        details.AutoEllipsis = true;
+        reader.Controls.Add(details);
+        var pathBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(9, 4, 9, 4), Margin = Padding.Empty };
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        path.Font = ReviewStyle.Mono;
+        path.TextAlign = ContentAlignment.MiddleLeft;
+        pathBar.Controls.Add(path);
+        reader.Controls.Add(pathBar);
+        var codeView = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 8, 0) };
         codeView.Controls.Add(diff);
         codeView.Controls.Add(codeSurface);
         codeSurface.BringToFront();
         reader.Controls.Add(codeView);
-        var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
+        var nav = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(7, 4, 7, 2), Margin = Padding.Empty };
+        nav.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        nav.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        codePosition.Font = ReviewStyle.Mono;
+        codePosition.Dock = DockStyle.Fill;
+        codePosition.TextAlign = ContentAlignment.MiddleLeft;
+        codePosition.Margin = Padding.Empty;
+        nav.Controls.Add(codePosition);
         reader.Controls.Add(nav);
-        var textView = Button("Text view", () => { });
+        var textView = Compact("Code", 57, () => { });
         textView.Click += (sender, e) => {
             if (!codeSurface.Available) return;
             codeSurface.Visible = !codeSurface.Visible;
             diff.Visible = !codeSurface.Visible;
-            textView.Text = codeSurface.Visible ? "Text view" : "Code view";
+            textView.Text = codeSurface.Visible ? "Code" : "Map code";
             if (diff.Visible && visualState != null)
                 RenderDiff(Field(visualState, "diff"), Value(visualState, "row"), ArrayField(visualState, "syntax"));
         };
-        nav.Controls.AddRange(new Control[] { Button("Previous", () => MoveSelection(-1)), Button("Next", () => MoveSelection(1)), textView, approve });
+        pathBar.Controls.Add(textView);
+        var footerActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        markFile = Compact("Mark file viewed", 115, MarkFile);
+        approve.AutoSize = false;
+        approve.Size = new Size(126, 28);
+        approve.Primary = true;
+        footerActions.Controls.AddRange(new Control[] { markFile, approve });
+        nav.Controls.Add(footerActions);
         approve.Click += (sender, e) => Approve();
 
-        var chat = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(9), ColumnCount = 1, RowCount = 3 };
-        chat.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        chat.RowStyles.Add(new RowStyle(SizeType.Absolute, 65));
-        chat.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        conversation.WordWrap = true;
-        side.Panel2.Controls.Add(chat);
-        chat.Controls.Add(conversation);
-        chat.Controls.Add(question);
-        chat.Controls.Add(Button("Send", Ask));
+        SetupSidebar();
         map.AfterSelect += (sender, e) => { if (!painting && e.Node.Tag is int) SelectItem((int)e.Node.Tag); };
         steps.SelectedIndexChanged += (sender, e) => {
             if (!painting && steps.SelectedIndex >= 0)
@@ -145,7 +247,7 @@ sealed class ReviewWindow : Form
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
         Shown += (sender, e) => {
-            body.SplitterDistance = Math.Max(220, body.Width * 2 / 5);
+            body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
             // Creating the HWND initializes the GPU surface before the first response.
             var mapHandle = surface.Handle;
             surface.Visible = surface.Available;
@@ -155,7 +257,7 @@ sealed class ReviewWindow : Form
             codeSurface.Visible = codeSurface.Available;
             diff.Visible = !codeSurface.Available;
             textView.Visible = codeSurface.Available;
-            side.SplitterDistance = Math.Max(350, side.Width * 3 / 4);
+            side.SplitterDistance = Math.Max(350, (int)(side.Width * 0.775));
             Send(Request("check-update"), result => {
                 if (result == null) return;
                 var version = Field(result, "version");
@@ -164,6 +266,7 @@ sealed class ReviewWindow : Form
                 update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
             }, false, () => {
                 if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
+                else if (captureDirectory != null) CaptureFixture();
                 else SendReview(Request("resume"));
             });
         };
@@ -186,15 +289,6 @@ sealed class ReviewWindow : Form
             }
             e.SuppressKeyPress = true;
         };
-    }
-
-    void ToggleChat()
-    {
-        side.Panel2Collapsed = !side.Panel2Collapsed;
-        if (!side.Panel2Collapsed) {
-            side.SplitterDistance = side.Width * 3 / 4;
-            question.Focus();
-        }
     }
 
     ProcessStartInfo BackendInfo(string arguments)
@@ -245,6 +339,11 @@ sealed class ReviewWindow : Form
         catch (Exception error) {
             busy = false;
             if (!IsDisposed && showStatus) status.Text = error.Message;
+            if (captureDirectory != null && Field(request, "op") == "resume") {
+                Console.Error.WriteLine(error);
+                Environment.ExitCode = 1;
+                Close();
+            }
         }
         if (!IsDisposed && finished != null) finished();
     }
@@ -286,7 +385,14 @@ sealed class ReviewWindow : Form
     }
 
     void SendReview(Dictionary<string, object> request)
-    { Send(request, data => { if (data != null) Render(data); }); }
+    {
+        request["flow_diff"] = true;
+        if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
+        Send(request, data => {
+            if (data != null) Render(data);
+            else ShowOverview(true);
+        });
+    }
 
     void MoveSelection(int offset) { SelectItem(index + offset); }
 
@@ -308,41 +414,12 @@ sealed class ReviewWindow : Form
             SendReview(Request("approve", "value", !Equals(Value(items[index], "approved"), true)));
     }
 
-    void Ask()
-    {
-        string prompt = question.Text.Trim();
-        if (prompt.Length == 0 || busy) return;
-        var request = Request("ask", "question", prompt);
-        request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
-        conversation.AppendText("You\n" + prompt + "\n\n");
-        question.Clear();
-        Send(request, data => {
-            var start = conversation.TextLength;
-            conversation.AppendText("Code Flow\n" + Field(data, "answer") + "\n\n");
-            conversation.Select(start, 0);
-            conversation.ScrollToCaret();
-            var proposal = Field(data, "diff");
-            if (proposal.Length > 0) ShowDraft(Field(data, "target"), proposal);
-        });
-    }
-
-    void ShowDraft(string destination, string proposal)
-    {
-        using (var dialog = new Form { Text = destination, Width = 860, Height = 620, StartPosition = FormStartPosition.CenterParent }) {
-            var preview = CodeView();
-            preview.Text = proposal;
-            dialog.Controls.Add(preview);
-            var push = new Button { Text = "Push edit", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK };
-            dialog.Controls.Add(push);
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                Send(Request("push"), data => { status.Text = "Edit pushed. Reopen the review to load it."; });
-        }
-    }
-
     void Render(Dictionary<string, object> data)
     {
         painting = true;
+        if (visualState == null) lightMode.Checked = !Equals(Value(data, "light_mode"), false);
         visualState = data;
+        ShowBoard();
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
         if (!target.Focused) {
             var pr = Field(data, "pr");
@@ -370,7 +447,11 @@ sealed class ReviewWindow : Form
             surface.ShowReview(Field(data, "head") + Field(data, "base") + items.Count, cards, edges,
                 index, Convert.ToInt32(Value(data, "step")));
         }
-        status.Text = Field(data, "approved") + " / " + Field(data, "boxes") + " boxes approved";
+        status.Text = "";
+        UpdateChrome(data);
+        chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
+        chatContext.Text += " · " + Field(data, "path");
+        if (!side.Panel2Collapsed && displayedTab == "Files") ShowSidebar("Files");
         map.BeginUpdate();
         map.Nodes.Clear();
         TreeNode section = null;
@@ -399,21 +480,32 @@ sealed class ReviewWindow : Form
         path.Text = Field(data, "path");
         approve.Enabled = active != null;
         bool marked = active != null && Equals(Value(itemSelected, "approved"), true);
-        approve.Text = marked ? "Undo approval" : "Approve and continue";
+        approve.Text = marked ? "✓ Box approved" : active != null && Field(itemSelected, "kind") == "file" ? "Mark viewed" : "Approve box";
+        approve.Primary = !marked;
+        boxLabel.Text = active != null ? Field(itemSelected, "title") : "";
+        details.Text = active != null ? Field(itemSelected, "summary") : "";
+        stepPosition.Text = steps.Items.Count > 0 ? (steps.SelectedIndex + 1) + " / " + steps.Items.Count : "";
+        var focusedRow = Value(data, "row");
+        codePosition.Text = focusedRow == null ? "" : "Line " + SourceLine(data, focusedRow) + " · Selected step";
         var tokens = ArrayField(data, "syntax");
         if (codeSurface.Available) {
-            var code = ArrayField(data, "code_rows").Cast<Dictionary<string, object>>().Select(row =>
+            var flowDiff = Value(data, "flow_diff") as Dictionary<string, object>;
+            codeKey = flowDiff == null ? null : Field(flowDiff, "key");
+            var code = (flowDiff == null ? ArrayField(data, "code_rows") : ArrayField(flowDiff, "rows"))
+                .Cast<Dictionary<string, object>>().Select(row =>
                 new DiffSurface.Line { Number = Field(row, "number"), Sign = Field(row, "sign"),
-                    Kind = Field(row, "kind"), Text = Field(row, "text") }).ToList();
-            var spans = tokens.Cast<System.Collections.IEnumerable>().Select(span => {
+                    Kind = Field(row, "kind"), Text = Field(row, "text"), File = Value(row, "file") as string }).ToList();
+            var spans = (flowDiff == null ? tokens : ArrayField(flowDiff, "syntax"))
+                .Cast<System.Collections.IEnumerable>().Select(span => {
                 var values = span.Cast<object>().ToArray();
                 return new DiffSurface.Token {
                     Kind = Convert.ToString(values[0]), Row = Convert.ToInt32(values[1]),
                     First = Convert.ToInt32(values[4]), Last = Convert.ToInt32(values[5])
                 };
             });
-            codeSurface.ShowDiff(Field(data, "head") + Field(data, "base") + "|" + path.Text,
-                code, spans, Value(data, "row") == null ? -1 : Convert.ToInt32(Value(data, "row")));
+            var selectedRow = flowDiff == null ? Value(data, "row") : Value(flowDiff, "row");
+            codeSurface.ShowDiff(codeKey ?? (Field(data, "head") + Field(data, "base") + "|" + path.Text),
+                code, spans, selectedRow == null ? -1 : Convert.ToInt32(selectedRow));
         }
         if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
         painting = false;

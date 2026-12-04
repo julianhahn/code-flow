@@ -15,3 +15,10 @@ The Desktop workflow captures light and dark map cards, an approved card, a conn
 The Windows preview keeps the list and text views available for keyboard and assistive-technology access. The existing GTK client remains available for review features that have not yet moved to Windows. The Storybook reference includes those components so the review shell, sidebar, and dialogs can be compared when they move.
 
 In the Windows developer shell, set `CODE_FLOW_NATIVE_CAPTURES` to an existing output directory and run `bash scripts/package-desktop.sh windows-x64` to capture the fixed native fixtures while packaging. To repeat the local camera benchmark, compile `desktop/windows/map-renderer-visual.cpp` against the renderer DLL and run the visual executable with an output directory followed by `--benchmark`. The benchmark creates a visible window, pans a scene of 576 cards, and reports frame times including presentation. To set the backbuffer size, add the width and height after `--benchmark`, for example `--benchmark 3840 2160`.
+
+
+## Full review windows
+
+The Desktop workflow also opens the actual Windows package with an offline fixture and captures the entire client area at 1920 × 1009. It renders six states using the same fixture in Storybook. These cover the review, open sidebar, dark theme, dashboard, overview, and changed files screen. The native capture draws the window controls offscreen and composites the actual Direct3D frames for the map and diff. It captures no desktop pixels from other windows.
+
+Run `python tests/visual/windows_full_window.py STORYBOOK_CAPTURES OUTPUT --package dist/code-flow-windows-x64.zip` from the repository root with Pillow and the Windows package runtime installed. Examine the complete window and the header comparison before accepting visual changes. The workflow uploads the pairs and difference images.

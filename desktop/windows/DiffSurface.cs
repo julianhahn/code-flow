@@ -29,7 +29,7 @@ sealed class DiffSurface : Control
 
     public sealed class Line
     {
-        public string Number, Sign, Text, Kind;
+        public string Number, Sign, Text, Kind, File;
     }
 
     public sealed class Token
@@ -68,6 +68,18 @@ sealed class DiffSurface : Control
         Disposed += (sender, args) => selectionScroll.Dispose();
     }
 
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_capture(IntPtr window, string path);
+
+    public bool CaptureFrame(string path)
+    {
+        return Available && cf_map_capture(Handle, path);
+    }
+
+    public void SetDark(bool dark)
+    {
+        if (Available) cf_map_theme(Handle, dark);
+    }
+
     protected override void OnHandleCreated(EventArgs args)
     {
         base.OnHandleCreated(args);
@@ -90,7 +102,8 @@ sealed class DiffSurface : Control
             anchor = end = new Hit { Row = -1 };
             cf_diff_begin(Handle);
             foreach (var line in lines) {
-                var kind = line.Kind == "inserted" ? 1 : line.Kind == "deleted" ? 2 : 0;
+                var kind = line.Kind == "inserted" ? 1 : line.Kind == "deleted" ? 2 :
+                    line.Kind == "heading" ? 3 : line.Kind == "metadata" ? 4 : 0;
                 cf_diff_row(Handle, line.Number, line.Sign, line.Text, kind);
             }
             foreach (var token in tokens) {
@@ -119,6 +132,15 @@ sealed class DiffSurface : Control
         for (int i = 0; i < count && position < line.Length; i++)
             position += Char.IsHighSurrogate(line[position]) && position + 1 < line.Length ? 2 : 1;
         return position;
+    }
+
+    public string SelectedFile
+    {
+        get {
+            if (anchor.Row < 0 || end.Row < 0) return null;
+            var first = lines[anchor.Row].File;
+            return first == lines[end.Row].File ? first : "";
+        }
     }
 
     public string SelectedText

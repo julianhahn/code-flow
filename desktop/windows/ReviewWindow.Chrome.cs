@@ -1,0 +1,346 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+sealed partial class ReviewWindow
+{
+    static Button Compact(string title, int width, Action action)
+    {
+        var control = Button(title, action);
+        control.AutoSize = false;
+        control.Size = new Size(width, 25);
+        control.Margin = new Padding(3, 0, 0, 0);
+        return control;
+    }
+
+    static TableLayoutPanel Row(params int[] sizes)
+    {
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = sizes.Length,
+            RowCount = 1, Margin = Padding.Empty };
+        foreach (var size in sizes) row.ColumnStyles.Add(new ColumnStyle(
+            size == 0 ? SizeType.Percent : SizeType.Absolute, size == 0 ? 100 : size));
+        return row;
+    }
+
+    static void Fill(TableLayoutPanel row, Control child, int column, int height = 38)
+    {
+        var container = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 7, 0) };
+        child.AutoSize = false;
+        child.Dock = DockStyle.Top;
+        child.Height = height;
+        container.Controls.Add(child);
+        row.Controls.Add(container, column, 0);
+    }
+
+    static Panel Entry(Control child)
+    {
+        var border = new ReviewEntry();
+        border.Controls.Add(child);
+        child.Dock = DockStyle.Fill;
+        child.Font = ReviewStyle.Mono;
+        child.BackColor = ReviewStyle.Panel;
+        var combo = child as ComboBox;
+        if (combo != null) {
+            combo.FlatStyle = FlatStyle.Flat;
+            combo.DrawMode = DrawMode.OwnerDrawFixed;
+            combo.DrawItem += (sender, e) => {
+                var active = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
+                using (var fill = new SolidBrush(active ? ReviewStyle.Selected : ReviewStyle.Panel))
+                    e.Graphics.FillRectangle(fill, e.Bounds);
+                if (e.Index >= 0)
+                    TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), ReviewStyle.Mono,
+                        e.Bounds, ReviewStyle.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            };
+        }
+        border.Layout += (sender, e) => {
+            int inset = Math.Max(0, (border.ClientSize.Height - child.PreferredSize.Height) / 2);
+            var padding = new Padding(8, inset, 8, 0);
+            if (border.Padding != padding) border.Padding = padding;
+        };
+        return border;
+    }
+
+    void SetupHeader()
+    {
+        chrome = new TableLayoutPanel { Dock = DockStyle.Top, Height = 178, RowCount = 4,
+            ColumnCount = 1, Padding = new Padding(10, 10, 4, 5), Margin = Padding.Empty };
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        Controls.Add(chrome);
+
+        var command = Row(137, 0, 61, 71, 51, 45);
+        mode.Items.AddRange(new[] { "Pull request", "Branch" });
+        mode.SelectedIndex = 0;
+        var source = Row(0, 126);
+        source.ColumnStyles[1].Width = 0;
+        target.BorderStyle = BorderStyle.None;
+        baseRef.BorderStyle = BorderStyle.None;
+        Fill(source, Entry(target), 0);
+        Fill(source, Entry(baseRef), 1);
+        mode.SelectedIndexChanged += (sender, e) => {
+            source.ColumnStyles[1].Width = mode.SelectedIndex == 1 ? 126 : 0;
+            source.PerformLayout();
+        };
+        Fill(command, Entry(mode), 0);
+        command.Controls.Add(source, 1, 0);
+        Fill(command, Button("Home", () => ShowOverview(true)), 2);
+        Fill(command, Button("Refresh", OpenReview), 3);
+        var sidebarButton = Button("◫", ToggleChat);
+        sidebarButton.AccessibleName = "Toggle review sidebar";
+        Fill(command, sidebarButton, 4);
+        Fill(command, Button("?", ShowHelp), 5);
+        chrome.Controls.Add(command, 0, 0);
+
+        var meta = Row(0, 223, 100);
+        revision.Font = ReviewStyle.Mono;
+        revision.Dock = DockStyle.Fill;
+        revision.TextAlign = ContentAlignment.MiddleLeft;
+        meta.Controls.Add(revision, 0, 0);
+        status.Font = ReviewStyle.Mono;
+        status.Dock = DockStyle.Fill;
+        status.AutoSize = false;
+        status.TextAlign = ContentAlignment.MiddleRight;
+        status.Padding = Padding.Empty;
+        meta.Controls.Add(status, 1, 0);
+        lightMode.Font = ReviewStyle.Mono;
+        lightMode.Margin = Padding.Empty;
+        lightMode.AutoSize = false;
+        lightMode.Dock = DockStyle.Fill;
+        lightMode.CheckedChanged += (sender, e) => {
+            ReviewStyle.Theme(lightMode.Checked);
+            ReviewStyle.Apply(this);
+            boxLabel.ForeColor = ReviewStyle.Accent;
+            surface.SetDark(!lightMode.Checked);
+            codeSurface.SetDark(!lightMode.Checked);
+            if (!painting && captureDirectory == null) Send(Request("theme", "light", lightMode.Checked), ignored => { }, false);
+        };
+        meta.Controls.Add(lightMode, 2, 0);
+        chrome.Controls.Add(meta, 0, 1);
+
+        var context = contextRow = Row(124, 116, 187, 0);
+        Fill(context, Button("Back to overview", () => ShowOverview(false)), 0);
+        github = Button("View on GitHub", ViewOnGitHub);
+        github.Enabled = false;
+        Fill(context, github, 1);
+        Fill(context, update, 2);
+        chrome.Controls.Add(context, 0, 2);
+
+        var flows = flowControls = Row(84, 359, 96, 67, 0, 200, 104, 96);
+        flowNumber.Font = ReviewStyle.Bold;
+        flowNumber.AutoSize = false;
+        flowNumber.Dock = DockStyle.Top;
+        flowNumber.Height = 38;
+        flowNumber.Margin = Padding.Empty;
+        flowNumber.TextAlign = ContentAlignment.MiddleLeft;
+        flows.Controls.Add(flowNumber, 0, 0);
+        Fill(flows, Entry(flowPicker), 1);
+        flowPicker.SelectedIndexChanged += (sender, e) => {
+            int first;
+            if (!painting && flowPicker.SelectedItem != null &&
+                flowStarts.TryGetValue(flowPicker.SelectedItem.ToString(), out first))
+                SelectItem(first);
+        };
+        nextFlow = Button("Next flow →", () => {
+            if (flowPicker.SelectedIndex + 1 < flowPicker.Items.Count) flowPicker.SelectedIndex++;
+        });
+        Fill(flows, nextFlow, 2);
+        files = Button("Files", ShowChangedFiles);
+        Fill(flows, files, 3);
+        Fill(flows, meter, 5);
+        Fill(flows, Button("Back to folders", ShowFolders), 6);
+        Fill(flows, Button("Flow details", ShowFlowDetails), 7);
+        flowRow = Row(0, 0);
+        flowRow.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, 0);
+        flowRow.Controls.Add(flows, 0, 0);
+        flowRow.Controls.Add(sidebarStrip, 1, 0);
+        chrome.Controls.Add(flowRow, 0, 3);
+        chrome.Resize += (sender, e) => AlignSidebar();
+        flows.Resize += (sender, e) => {
+            var width = flows.ClientSize.Width;
+            flows.ColumnStyles[1].Width = Math.Min(359, Math.Max(164, width - 645));
+            flows.ColumnStyles[5].Width = width < 1070 ? 135 : 200;
+            flows.ColumnStyles[6].Width = width < 940 ? 0 : 104;
+            flows.ColumnStyles[7].Width = width < 850 ? 0 : 96;
+        };
+        workspace.BringToFront();
+    }
+
+    void UpdateChrome(Dictionary<string, object> data)
+    {
+        string head = Field(data, "head");
+        string merge = Field(data, "merge");
+        if (merge.Length > 10) merge = merge.Substring(0, 10);
+        if (head.Length > 10) head = head.Substring(0, 10);
+        meter.Total = Convert.ToInt32(Value(data, "boxes"));
+        meter.Done = Convert.ToInt32(Value(data, "approved"));
+        meter.AccessibleName = meter.Done + " of " + meter.Total + " boxes approved";
+        meter.Invalidate();
+        int fileCount = items.Count(item => Field(item, "kind") == "file");
+        revision.Text = fileCount + " files · " + merge + " → " + head + (meter.Total > 0 ? " · Flow diagrams" : " · Diff map");
+        files.Text = fileCount + " files";
+        github.Visible = github.Enabled = Field(data, "pr").Length != 0;
+        flowStarts.Clear();
+        flowPicker.Items.Clear();
+        for (int i = 0; i < items.Count; i++) {
+            var flow = Field(items[i], "flow");
+            if (Field(items[i], "kind") == "box" && !flowStarts.ContainsKey(flow)) {
+                flowStarts.Add(flow, i);
+                flowPicker.Items.Add(flow);
+            }
+        }
+        if (flowPicker.Items.Count == 0) flowPicker.Items.Add("Changed files");
+        var current = items.Count > index ? Field(items[index], "flow") : "";
+        flowPicker.SelectedIndex = Math.Max(0, flowPicker.Items.IndexOf(current));
+        flowPicker.Enabled = flowStarts.Count != 0;
+        flowNumber.Text = flowStarts.Count == 0 ? "Diff map" :
+            "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowStarts.Count;
+        bool multipleFlows = flowStarts.Count > 1;
+        flowNumber.Visible = nextFlow.Visible = multipleFlows;
+        flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
+        flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
+        nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
+    }
+
+    static string SourceLine(Dictionary<string, object> data, object focused)
+    {
+        var lines = ArrayField(data, "code_rows");
+        int row = Convert.ToInt32(focused);
+        return row >= 0 && row < lines.Length ? Field((Dictionary<string, object>)lines[row], "number") : "";
+    }
+
+    void ShowOverview(bool dashboard)
+    {
+        ShowHomeSurface(!dashboard);
+        while (homeActions.Controls.Count > 0) homeActions.Controls[0].Dispose();
+        var pr = visualState == null ? null : Value(visualState, "overview") as Dictionary<string, object>;
+        if (dashboard) {
+            homeTitle.Text = "Recent reviews";
+            homeDetail.Text = "Open a pull request or branch to start a review.";
+            homePurpose.Text = "";
+            if (visualState != null)
+                homeActions.Controls.Add(Button(pr != null ? Field(pr, "title") : Field(visualState, "branch"), ShowBoard));
+            if (captureDirectory == null) Send(Request("recent"), data => {
+                if (!home.Visible || homeTitle.Text != "Recent reviews") return;
+                foreach (var review in ArrayField(data, "recent").Cast<Dictionary<string, object>>()) {
+                    var item = review;
+                    homeActions.Controls.Add(Button(Field(item, "title"), () => {
+                        mode.SelectedIndex = Field(item, "mode").Equals("pr", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                        target.Text = Field(item, "value");
+                        OpenReview();
+                    }));
+                }
+            }, false);
+        } else {
+            homeTitle.Text = pr != null ? Field(pr, "title") : "Review overview";
+            homeDetail.Text = visualState == null ? "Open a pull request or branch to start a review."
+                : pr != null ? "Pull request #" + Field(visualState, "pr") + "   " +
+                    Field(pr, "source") + " → " + Field(pr, "target")
+                : Field(visualState, "branch") + " → " + Field(visualState, "base");
+            homePurpose.Text = pr != null ? Field(pr, "purpose") : "";
+            var open = (ReviewButton)Button("Open review", () => {
+                if (visualState == null) OpenReview(); else ShowBoard();
+            });
+            open.Primary = true;
+            open.AutoSize = false;
+            open.Size = new Size(108, 38);
+            homeActions.Controls.Add(open);
+            if (pr != null) homeActions.Controls.Add(Button("View on GitHub", ViewOnGitHub));
+        }
+    }
+
+    void ShowHomeSurface(bool context)
+    {
+        flowRow.Hide();
+        contextRow.Visible = context;
+        chrome.Height = context ? 119 : 77;
+        side.Hide();
+        home.Show();
+        home.BringToFront();
+    }
+
+    void ShowBoard()
+    {
+        home.Hide();
+        flowRow.Show();
+        contextRow.Show();
+        chrome.Height = 178;
+        side.Show();
+        side.BringToFront();
+    }
+
+    void ShowFolders()
+    {
+        ShowHomeSurface(true);
+        homeTitle.Text = "Changed files";
+        homeDetail.Text = items.Count(item => Field(item, "kind") == "file") + " files in this review";
+        homePurpose.Text = "";
+        while (homeActions.Controls.Count > 0) homeActions.Controls[0].Dispose();
+        homeActions.WrapContents = true;
+        homeActions.MaximumSize = new Size(Math.Max(300, workspace.ClientSize.Width - 95), 0);
+        homeActions.Controls.Add(Compact("Back to flow", 102, ShowBoard));
+        foreach (var item in items.Select((file, position) => new { file, position }).Where(entry => Field(entry.file, "kind") == "file")) {
+            int position = item.position;
+            var path = Field(item.file, "path");
+            var button = Button(path, () => SelectItem(position));
+            button.AccessibleName = path;
+            homeActions.Controls.Add(button);
+        }
+    }
+
+    void ShowChangedFiles()
+    {
+        var first = items.FindIndex(item => Field(item, "kind") == "file");
+        if (first < 0) return;
+        using (var dialog = new Form { Text = "Changed files", Width = 760, Height = 480,
+            StartPosition = FormStartPosition.CenterParent, BackColor = ReviewStyle.Panel }) {
+            var list = new ListBox { Dock = DockStyle.Fill, Font = ReviewStyle.Mono };
+            list.Items.AddRange(items.Skip(first).Select(item => Field(item, "path")).Cast<object>().ToArray());
+            list.DoubleClick += (sender, e) => { if (list.SelectedIndex >= 0) dialog.DialogResult = DialogResult.OK; };
+            dialog.Controls.Add(list);
+            var open = Button("Open file", () => { if (list.SelectedIndex >= 0) dialog.DialogResult = DialogResult.OK; });
+            open.Dock = DockStyle.Bottom;
+            dialog.Controls.Add(open);
+            if (dialog.ShowDialog(this) == DialogResult.OK) SelectItem(first + list.SelectedIndex);
+        }
+    }
+
+    void ShowFlowDetails()
+    {
+        if (items.Count <= index) return;
+        var item = items[index];
+        MessageBox.Show(this, Field(item, "title") + "\n\n" + Field(item, "summary"), Field(item, "flow"));
+    }
+
+    void ShowHelp()
+    {
+        MessageBox.Show(this, "← / →   Previous or next box\n↑ / ↓   Previous or next step\nSpace / V   Approve box\nEnter   Open the typed review",
+            "Keyboard shortcuts");
+    }
+
+    void ViewOnGitHub()
+    {
+        if (visualState == null) return;
+        string repository = Field(visualState, "repo");
+        ulong number;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(repository, @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") ||
+            !ulong.TryParse(Field(visualState, "pr"), out number)) return;
+        Process.Start("https://github.com/" + repository + "/pull/" + number);
+    }
+
+    void MarkFile()
+    {
+        if (visualState == null) return;
+        string name = Field(visualState, "path");
+        var item = items.FindIndex(entry => Field(entry, "kind") == "file" && Field(entry, "path") == name);
+        if (item < 0) return;
+        var approveFile = Request("approve", "index", item);
+        approveFile.Add("value", !Equals(Value(items[item], "approved"), true));
+        approveFile.Add("stay", true);
+        SendReview(approveFile);
+    }
+}

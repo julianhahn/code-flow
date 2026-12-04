@@ -1,4 +1,5 @@
 import tokens from "./tokens.json";
+import publishing from "./publish-review.fixture.json";
 
 export const card = {
   title: "Split the discount", path: "italianInvoiceDiscount.ts", activeStep: 1,
@@ -21,7 +22,7 @@ function node(tag, cls, ...children) {
 }
 const button = (text, kind = "") => node("button", kind, text);
 const label = text => node("small", "", text);
-const bar = (...items) => node("div", "bar", items);
+const bar = (...items) => node("div", "bar", ...items);
 const grow = () => node("span", "grow");
 const heading = text => node("h1", "", text);
 const body = text => node("p", "", text);
@@ -55,20 +56,25 @@ export function mapCard(data, selected = false) {
 
 export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
-export const statusBar = () => node("section", "status-bar", bar(
-  picker("Review source", "Pull request", "Branch"), input("Pull request", "27698"),
-  button("Home"), button("Refresh"), button("Sidebar"), button("?")),
-  label("24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
-  bar(button("Back to overview"), button("View on GitHub")));
+export const statusBar = (fixture = false, dark = false) => node("section", "status-bar", bar(
+  fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
+  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"})] : input("Pull request", "27698"),
+  button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
+  bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · Flow diagrams"
+      : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
+    node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
+  bar(button("Back to overview"), fixture ? [] : button("View on GitHub")));
 export function progress(done = 3, total = 9) {
-  return node("section", "progress", node("strong", "", (total - done) + " boxes left"),
+  return node("section", "progress", node("strong", "", (total - done) + (total - done === 1 ? " box left" : " boxes left")),
     label(done + "/" + total), Object.assign(node("progress", ""), {max: total, value: done}));
 }
-export const flowBar = () => node("div", "bar flow-bar", node("strong", "", "Flow 2 of 6"),
-  picker("Flow", "Open the PDF preview from a draft invoice"), button("Next flow →"), button("11 files"),
-  grow(), progress(), button("Back to folders"), button("Flow details"));
-export const mapToolbar = () => node("header", "bar map-toolbar", node("strong", "grow", "Flow map"),
-  button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"));
+export const flowBar = (fixture = false) => node("div", "bar flow-bar", fixture ? [] : node("strong", "", "Flow 2 of 6"),
+  picker("Flow", fixture ? "Publish the document" : "Open the PDF preview from a draft invoice"), fixture ? [] : button("Next flow →"),
+  button(fixture ? "7 files" : "11 files"),
+  grow(), fixture ? progress(1, 2) : progress(), button("Back to folders"), button("Flow details"));
+export const mapToolbar = (fixture = false) => node("header", "bar map-toolbar", node("strong", "grow", "Flow map"),
+  button("← Back"), button("Next →"), button("−"), button(fixture ? "100%" : "90%"), button("+"), button("Fit"),
+  fixture ? button("List") : []);
 export const connectedMap = () => node("section", "board", node("div", "connector", node("i", "")),
   node("div", "placed first", mapCard(card, true)), node("div", "placed second", mapCard(nextCard)));
 export const mapScene = () => node("section", "map", mapToolbar(), connectedMap());
@@ -134,5 +140,72 @@ export const help = () => node("section", "dialog panel", node("h2", "", "Keyboa
    "Ctrl + ← / →   Switch flows"].map(body), button("Close"));
 export const editPreview = () => node("section", "dialog panel", node("h2", "", "Review proposed edit"), diffView(),
   bar(grow(), button("Keep reviewing"), button("Push edit", "primary")));
-export const fullReview = (side = null) => node("main", "full-review", statusBar(), flowBar(),
-  node("div", side ? "review-workspace with-side" : "review-workspace", mapScene(), codePane(), side ? sideBar(side) : []));
+export function fullScreen(content, showFlow = false) {
+  return node("main", "full-review", statusBar(), showFlow ? flowBar() : [], content);
+}
+export const fullReview = (side = null) => fullScreen(
+  node("div", side ? "review-workspace with-side" : "review-workspace", mapScene(), codePane(), side ? sideBar(side) : []), true);
+
+export function fixtureReview(side, dark = false) {
+  const first = {title: "Open the review", path: "Review.tsx", approved: true, activeStep: 0,
+    steps: ["Open the publishing controls.", "Show the publish button."]};
+  const second = {title: "Apply the change", path: "publish.ts", steps: ["Mark the document as published."]};
+  const file = (name, left, top) => Object.assign(node("div", "placed", mapCard({title: name, path: name, steps: []})),
+    {style: "left:" + left + "px;top:" + top + "px"});
+  const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map",
+    node("div", "publish-connection"), node("div", "placed publish-first", mapCard(first, true)),
+    node("div", "placed publish-second", mapCard(second)),
+    file("README.md", 542, 22), file("document.ts", 542, 162),
+    file("model.ts", 542, 302), file("publish.ts", 542, 442)));
+  const syntaxByRow = Map.groupBy(publishing.syntax, span => span[1]);
+  const diff = publishing.rows.map((row, i) => {
+    const pieces = [];
+    let last = 0;
+    const source = Array.from(row.text);
+    for (const [kind, , from, to] of syntaxByRow.get(i) ?? []) {
+      pieces.push(source.slice(last, from).join(""));
+      pieces.push(node("span", "syntax-" + kind, source.slice(from, to).join("")));
+      last = to;
+    }
+    pieces.push(source.slice(last).join(""));
+    const style = i === publishing.selected ? "focused" : row.kind;
+    return row.kind === "heading" || row.kind === "metadata"
+      ? node("div", "code-line file-" + row.kind, pieces)
+      : node("div", "code-line " + style, node("span", "number", row.number?.toString() ?? ""),
+          node("span", "sign", row.sign), pieces);
+  });
+  const inspector = node("section", "code-pane",
+    node("header", "step-header",
+      bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
+      heading(first.steps[0]), body("Publish the document.")),
+    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), button("Code")),
+    node("section", "diff", diff),
+    node("footer", "bar review-footer",
+      node("small", "grow", "Line 1 · Selected step"), button("Mark file viewed"), button("✓ Box approved")));
+  const sidebar = side ? node("aside", "sidebar",
+    node("nav", "bar tabs", ["Chat", "Files", "Conversations", "Notes"].map(text => button(text, text === "Chat" ? "tab selected-tab" : "tab"))),
+    node("div", "sidebar-body", bar(code("Review chat · Codex ACP"), grow(), button("Copy chat")),
+      label("Model / effort · checked when sending"), code("origin/feature/publishing · apps/docs-frontend/src/Review.tsx"),
+      node("div", "bar composer", input("Chat message"), button("Send", "primary"), button("Stop")))) : [];
+  return node("main", "full-review publish-review", statusBar(true, dark), flowBar(true),
+    node("div", side ? "review-workspace with-side" : "review-workspace", canvas, inspector, sidebar));
+}
+
+export function fixtureScreen(view) {
+  const title = view === "dashboard" ? "Recent reviews" : view === "overview" ? "Review overview" : "Changed files";
+  const detail = view === "dashboard" ? "Open a pull request or branch to start a review."
+    : view === "overview" ? "origin/feature/publishing → origin/main" : "7 files in this review";
+  const files = ["README.md", "apps/docs-frontend/src/Review.tsx", "libs/dbtypes/src/document.ts",
+    "libs/dbtypes/src/model.spec.ts", "libs/dbtypes/src/model.ts", "pkgs/docs-shared/src/format.ts",
+    "pkgs/docs-worker/src/publish.ts"];
+  const actions = view === "dashboard" ? [button("origin/feature/publishing")]
+    : view === "overview" ? [button("Open review", "primary")]
+    : [button("Back to flow"), ...files.map(file => button(file))];
+  return node("main", "full-review publish-view " + view, statusBar(true),
+    node("section", "publish-home", heading(title), code(detail), node("div", "bar home-actions", actions)));
+}
+
+export function reviewOverlay(content, notice = false) {
+  return node("div", "review-overlay-host", fullReview(),
+    node("div", notice ? "screen-notice" : "screen-modal", content));
+}

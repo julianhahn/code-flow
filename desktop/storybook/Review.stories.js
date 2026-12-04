@@ -44,3 +44,21 @@ export const EditPreview = story(ui.editPreview);
 export const Review = story(() => ui.fullReview());
 export const ReviewWithSidebar = story(() => ui.fullReview("Chat"));
 export const ReviewDark = story(() => ui.fullReview("Chat"), true);
+
+export const WindowDashboard = story(() => ui.fullScreen(ui.dashboard()));
+export const WindowPullRequestOverview = story(() => ui.fullScreen(ui.overview()));
+export const WindowChangedFileFolders = story(() => ui.fullScreen(ui.folders()));
+export const WindowSidebarFiles = story(() => ui.fullReview("Files"));
+export const WindowConversations = story(() => ui.fullReview("Conversations"));
+export const WindowNotes = story(() => ui.fullReview("Notes"));
+export const WindowRefreshNotice = story(() => ui.reviewOverlay(ui.refreshNotice(), true));
+export const WindowShortcuts = story(() => ui.reviewOverlay(ui.help()));
+export const WindowEditPreview = story(() => ui.reviewOverlay(ui.editPreview()));
+
+export const WindowFixtureReview = story(() => ui.fixtureReview(false));
+export const WindowFixtureSidebar = story(() => ui.fixtureReview(true));
+export const WindowFixtureDark = story(() => ui.fixtureReview(true, true), true);
+
+export const WindowFixtureDashboard = story(() => ui.fixtureScreen("dashboard"));
+export const WindowFixtureOverview = story(() => ui.fixtureScreen("overview"));
+export const WindowFixtureFolders = story(() => ui.fixtureScreen("folders"));

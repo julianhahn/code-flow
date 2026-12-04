@@ -9,6 +9,11 @@ use std::time::Duration;
 
 type Spans = Vec<(String, i32, i32)>;
 
+pub(crate) fn review_note_text(number: u64) -> Result<String> {
+    let (body, _) = read_note(&notes_db()?, number)?;
+    Ok(body)
+}
+
 fn notes_db() -> Result<rusqlite::Connection> {
     prepare_notes_db(database("notes.sqlite3")?)
 }

@@ -99,6 +99,27 @@ def exercise(binary, workspace):
     assert approved["items"][0]["approved"] is True and approved["selected"] == 1
     assert unfocused["items"][0]["approved"] is False and unfocused["selected"] == 0
 
+    (review,) = exchange({"op": "resume", "flow_diff": True})
+    flow = review["flow_diff"]
+    assert sum(row["kind"] == "heading" for row in flow["rows"]) > 1
+    assert flow["rows"][flow["row"]]["file"].endswith("Review.tsx")
+    _, cached = exchange(
+        {"op": "resume", "flow_diff": True},
+        {"op": "select", "index": 1, "flow_diff": True, "known_flow": flow["key"]},
+    )
+    assert cached["flow_diff"]["key"] == flow["key"]
+    assert "rows" not in cached["flow_diff"] and cached["flow_diff"]["row"] > flow["row"]
+    _, _, dark = exchange({"op": "resume"}, {"op": "theme", "light": False}, {"op": "resume"})
+    assert dark["light_mode"] is False
+    file_index = next(i for i, item in enumerate(dark["items"])
+                      if item["kind"] == "file" and item["path"].endswith("Review.tsx"))
+    restored, marked = exchange(
+        {"op": "resume"},
+        {"op": "approve", "index": file_index, "value": True, "stay": True},
+    )
+    assert marked["selected"] == restored["selected"]
+    assert marked["items"][file_index]["approved"] is True
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="code-flow-service-") as directory:

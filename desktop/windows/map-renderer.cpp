@@ -351,6 +351,8 @@ struct Renderer {
         row.number = layout(row.number_value, gutter_format.Get(), 44, code_height);
         row.sign = layout(row.sign_value, sign_format.Get(), 24, code_height);
         row.text = layout(row.value, code_format.Get(), 32768, code_height);
+        if (row.kind == 3 && row.text.text)
+            row.text.text->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, {0, static_cast<UINT32>(row.value.size())});
         for (const auto &token : row.tokens) paint_token(row, token);
     }
 
@@ -383,6 +385,10 @@ struct Renderer {
             const auto background = line == diff_focus ? p.focusedLine
                 : row.kind == 1 ? p.inserted : row.kind == 2 ? p.deleted : p.panel;
             context->FillRectangle(RectF(0, top, size.width, top + code_height), color(background));
+            if (row.kind == 3 || row.kind == 4) {
+                text(row.text, 8 - scroll_x, top, row.kind == 3 ? p.ink : p.muted);
+                continue;
+            }
             text(row.number, 0, top, p.muted);
             text(row.sign, 44, top, p.ink);
             context->PushAxisAlignedClip(RectF(code_gutter, top, size.width, top + code_height), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -621,6 +627,11 @@ void cf_map_zoom(HWND window, float x, float y, float amount) {
     }
 }
 
+int cf_map_zoom_percent(HWND window) {
+    auto renderer = get(window);
+    return renderer ? static_cast<int>(std::lround(100 * renderer->zoom)) : 100;
+}
+
 void cf_map_fit(HWND window) {
     auto renderer = get(window);
     if (!renderer || renderer->cards.empty()) return;
@@ -757,7 +768,8 @@ TextHit cf_diff_hit(HWND window, float x, float y) {
     auto layout = row.text.text;
     BOOL trailing = false, inside = false;
     DWRITE_HIT_TEST_METRICS hit{};
-    if (!layout || FAILED(layout->HitTestPoint(renderer->dip(x) + renderer->scroll_x - code_gutter, 9.0f,
+    const float gutter = row.kind == 3 || row.kind == 4 ? 8 : code_gutter;
+    if (!layout || FAILED(layout->HitTestPoint(renderer->dip(x) + renderer->scroll_x - gutter, 9.0f,
             &trailing, &inside, &hit))) return {index, 0};
     return {index, static_cast<int>(hit.textPosition + (trailing ? hit.length : 0))};
 }

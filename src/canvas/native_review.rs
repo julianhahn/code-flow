@@ -1,6 +1,6 @@
 use super::{
-    behavior_graph::ordered_nodes, model::patch_text, review_flow::ReviewFlow,
-    review_position::ReviewPosition, session::ReviewSession, PatchText,
+    behavior_graph::ordered_nodes, flow_patch::FlowPatch, model::patch_text,
+    review_flow::ReviewFlow, review_position::ReviewPosition, session::ReviewSession, PatchText,
 };
 use crate::{
     backend::{self, Review, ViewKind},
@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
+    collections::HashMap,
     fs,
     io::{self, BufRead, Write},
     sync::atomic::AtomicBool,
@@ -38,6 +39,7 @@ enum Item {
 struct Board {
     selection: Selection,
     review: Review,
+    pr_metadata: Option<Value>,
     flow: Option<ReviewFlow>,
     session: ReviewSession,
     patches: Vec<PatchText>,
@@ -45,6 +47,7 @@ struct Board {
     selected: usize,
     step: usize,
     draft: Option<backend::review_edit::Draft>,
+    flow_patches: RefCell<HashMap<usize, FlowPatch>>,
 }
 
 impl Board {
@@ -160,6 +163,7 @@ impl Board {
         Ok(Self {
             selection,
             review,
+            pr_metadata: pr,
             flow,
             session,
             patches,
@@ -167,6 +171,7 @@ impl Board {
             selected,
             step,
             draft: None,
+            flow_patches: RefCell::new(HashMap::new()),
         })
     }
 
@@ -328,7 +333,79 @@ impl Board {
             .collect()
     }
 
-    fn snapshot(&self) -> Value {
+    fn flow_diff(
+        &self,
+        request: &Value,
+        file: Option<usize>,
+        line: Option<usize>,
+        old: bool,
+    ) -> Value {
+        if request["flow_diff"] != true {
+            return Value::Null;
+        }
+        let (Some(Item::Node { group, .. }), Some(flow)) =
+            (self.items.get(self.selected), &self.flow)
+        else {
+            return Value::Null;
+        };
+        let mut patches = self.flow_patches.borrow_mut();
+        let patch = patches
+            .entry(*group)
+            .or_insert_with(|| FlowPatch::build(&self.review.files, flow, *group));
+        let key = format!("{}:{}:{group}", self.review.merge, self.review.head);
+        let row = file.and_then(|file| {
+            line.and_then(|line| patch.source_lines.get(&(file, old, line)))
+                .or_else(|| patch.file_lines.get(&file))
+        });
+        if request["known_flow"] == key {
+            return json!({"key": key, "row": row});
+        }
+        let mut kinds = patch.spans.iter().peekable();
+        let headings: HashMap<_, _> = patch
+            .file_lines
+            .iter()
+            .map(|(&file, &index)| (index, self.review.files[file].path.as_str()))
+            .collect();
+        let mut current_file = None;
+        let mut numbers = HashMap::new();
+        for (&(_, base, number), &index) in &patch.source_lines {
+            if base {
+                numbers.entry(index).or_insert(number);
+            } else {
+                numbers.insert(index, number);
+            }
+        }
+        let code: Vec<_> = patch.content.lines().enumerate().map(|(index, text)| {
+            let at = index as i32;
+            if let Some(path) = headings.get(&at) {
+                current_file = Some(*path);
+            }
+            while kinds.peek().is_some_and(|span| span.2 <= at) {
+                kinds.next();
+            }
+            let kind = kinds.peek().and_then(|span| (span.1 <= at).then_some(span.0)).unwrap_or("");
+            let number = numbers.get(&at);
+            let strip = number.is_some() && text.starts_with(['+', '-', ' ']);
+            json!({
+                "text": if strip { &text[1..] } else { text }, "file": current_file,
+                "number": number,
+                "sign": match kind { "add" => "+", "del" => "−", _ => " " },
+                "kind": match kind { "add" => "inserted", "del" => "deleted",
+                    "file-heading" => "heading", _ => if strip { "context" } else { "metadata" } }
+            })
+        }).collect();
+        let syntax: Vec<_> = patch
+            .syntax
+            .iter()
+            .filter_map(|span| {
+                let (kind, row, start, end) = span.parts();
+                (start >= 1).then(|| json!([kind, row, start, end, start - 1, end - 1]))
+            })
+            .collect();
+        json!({"key": key, "row": row, "rows": code, "syntax": syntax})
+    }
+
+    fn snapshot(&self, request: &Value) -> Value {
         let (path, file, line, old, steps, _) = self.focus();
         let patch = file.map(|file| &self.patches[file]);
         let row = line.and_then(|line| patch?.source_row(line, old).map(|(row, _)| row));
@@ -350,9 +427,17 @@ impl Board {
         let (code, syntax) = self.diff_rows(file);
         json!({
             "pr": self.selection.pr, "branch": self.selection.branch, "base": self.selection.base,
-            "head": self.review.head, "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
+            "light_mode": fs::read_to_string(backend::state_dir().join("appearance"))
+                .map_or(true, |appearance| appearance.trim() == "light"),
+            "head": self.review.head, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
             "selected": self.selected, "step": self.step, "steps": steps, "path": path,
-            "diff": content, "row": row, "code_rows": code, "syntax": syntax, "connections": self.connections(), "boxes": boxes, "approved": approved
+            "overview": self.pr_metadata.as_ref().map(|pr| json!({
+                "title": pr["title"], "state": pr["state"],
+                "source": pr["headRefName"], "target": pr["baseRefName"],
+                "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
+                "additions": pr["additions"], "deletions": pr["deletions"],
+            })),
+            "flow_diff": self.flow_diff(request, file, line, old), "diff": content, "row": row, "code_rows": code, "syntax": syntax, "connections": self.connections(), "boxes": boxes, "approved": approved
         })
     }
 
@@ -418,11 +503,13 @@ impl Board {
                 } else {
                     selected
                 };
-                self.set_position(next, 0);
+                if request["stay"] != true {
+                    self.set_position(next, 0);
+                }
             }
             _ => bail!("Unknown review action."),
         }
-        Ok(self.snapshot())
+        Ok(self.snapshot(request))
     }
 
     fn ask(&mut self, request: &Value) -> Result<Value> {
@@ -431,7 +518,21 @@ impl Board {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .context("Enter a question about this review.")?;
-        let (file, patch, line, old, _, flow) = self.focus();
+        let (mut file, mut patch, mut line, old, _, flow) = self.focus();
+        if let Some(path) = request["selection_file"]
+            .as_str()
+            .filter(|path| *path != file)
+        {
+            let selected_file = self
+                .review
+                .files
+                .iter()
+                .position(|file| file.path == path)
+                .context("The selected file is outside this review.")?;
+            patch = Some(selected_file);
+            file = path.into();
+            line = None;
+        }
         let context = json!({
             "pr": self.selection.pr, "head": self.review.head, "base": self.review.base,
             "merge": self.review.merge, "file": file, "flow": flow, "focused_line": line.map(|line| json!({"line": line, "side": if old { "base" } else { "head" }})),
@@ -517,9 +618,61 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 serde_json::from_value(request.clone())?
             };
             let next = Board::open(selection)?;
-            let state = next.snapshot();
+            let state = next.snapshot(request);
             *board = Some(next);
             Ok(state)
+        }
+        Some("theme") => {
+            let path = backend::state_dir().join("appearance");
+            let parent = path.parent().context("Missing settings directory.")?;
+            fs::create_dir_all(parent)?;
+            let mut pending = tempfile::NamedTempFile::new_in(parent)?;
+            pending.write_all(if request["light"] == false {
+                b"dark\n"
+            } else {
+                b"light\n"
+            })?;
+            pending.persist(path)?;
+            Ok(Value::Null)
+        }
+        Some("recent") => {
+            let path = backend::state_dir().join("recent-selections.json");
+            let recent = match fs::read(path) {
+                Ok(content) => serde_json::from_slice::<Value>(&content)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => json!([]),
+                Err(error) => return Err(error.into()),
+            };
+            Ok(json!({"recent": recent}))
+        }
+        Some("history") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let history = backend::pi::history(&board.review.scope).map_err(anyhow::Error::msg)?;
+            Ok(json!({"history": history.into_iter().map(|message| json!({
+                "role": message["role"], "text": message["text"]
+            })).collect::<Vec<_>>()}))
+        }
+        Some("conversations") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let Some(number) = board.selection.pr else {
+                return Ok(json!({"threads": []}));
+            };
+            let threads = backend::discussions::load(
+                &backend::review_root(),
+                number,
+                &AtomicBool::new(false),
+            )
+            .map_err(anyhow::Error::msg)?;
+            Ok(json!({"threads": threads.into_iter().map(|thread| json!({
+                "title": thread.title, "comments": thread.comments
+            })).collect::<Vec<_>>()}))
+        }
+        Some("notes") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let Some(number) = board.selection.pr else {
+                return Ok(json!({"text": ""}));
+            };
+            let text = crate::chat::notes::review_note_text(number).map_err(anyhow::Error::msg)?;
+            Ok(json!({"text": text}))
         }
         Some("ask") => board.as_mut().context("Open a review first.")?.ask(request),
         Some("push") => board.as_mut().context("Open a review first.")?.push(),

@@ -27,6 +27,7 @@ __declspec(dllexport) void cf_map_commit(HWND window);
 __declspec(dllexport) void cf_map_pan(HWND window, float dx, float dy);
 __declspec(dllexport) void cf_map_zoom(HWND window, float x, float y, float amount);
 __declspec(dllexport) void cf_map_fit(HWND window);
+__declspec(dllexport) int cf_map_zoom_percent(HWND window);
 __declspec(dllexport) void cf_map_center(HWND window, int card);
 __declspec(dllexport) void cf_map_focus(HWND window, int card, int step);
 __declspec(dllexport) void cf_map_theme(HWND window, BOOL dark);
