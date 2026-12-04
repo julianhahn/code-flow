@@ -57,7 +57,8 @@ def capture(package, output):
 
 def compare(storybook, native, output):
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 119}
-    for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k"):
+    for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
+                 "middle-drag"):
         case_heights[case] = 178
     for case, chrome_height in case_heights.items():
         html_file = storybook / f"code-flow-review--window-fixture-{case}.png"
@@ -88,6 +89,20 @@ def compare(storybook, native, output):
         diff.save(output / f"full-window-{case}-difference.png")
         if changed > 0.18 or full > 0.18:
             raise SystemExit(f"{case}: the complete window has drifted")
+
+    def card_top_left(case):
+        image = Image.open(native / f"native-{case}.png").convert("RGB")
+        # Find the selected card's blue outline inside the map, excluding its toolbar.
+        points = [(x, y) for y in range(218, 350) for x in range(10, 440)
+                  if image.getpixel((x, y)) == (7, 90, 182)]
+        if not points:
+            raise SystemExit(f"{case}: selected card outline not found")
+        return min(x for x, _ in points), min(y for _, y in points)
+
+    before = card_top_left("review")
+    after = card_top_left("middle-drag")
+    if tuple(end - start for start, end in zip(before, after)) != (96, 64):
+        raise SystemExit(f"Middle-drag card displacement differs from (96, 64): {before} → {after}")
 
 
 if __name__ == "__main__":

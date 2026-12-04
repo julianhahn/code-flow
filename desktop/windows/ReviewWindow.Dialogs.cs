@@ -31,7 +31,7 @@ sealed partial class ReviewWindow
     {
         bool hasCode = diffText != null;
         bool edit = hasCode && allowPush;
-        var dialog = new Form { Text = title, ClientSize = new Size(hasCode ? 760 : 550, hasCode ? 515 : 300),
+        var dialog = new Form { Text = title, Icon = Icon, ClientSize = new Size(hasCode ? 760 : 550, hasCode ? 515 : 300),
             MinimumSize = new Size(480, 255), StartPosition = FormStartPosition.CenterParent,
             ShowInTaskbar = false, BackColor = ReviewStyle.Panel, ForeColor = ReviewStyle.Ink, Font = ReviewStyle.Body };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4,

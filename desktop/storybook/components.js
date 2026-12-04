@@ -146,7 +146,7 @@ export function fullScreen(content, showFlow = false) {
 export const fullReview = (side = null) => fullScreen(
   node("div", side ? "review-workspace with-side" : "review-workspace", mapScene(), codePane(), side ? sideBar(side) : []), true);
 
-export function fixtureReview(side, dark = false, marked = 0) {
+export function fixtureReview(side, dark = false, marked = 0, middleDrag = false) {
   const first = {title: "Open the review", path: "Review.tsx", approved: true, activeStep: 0,
     steps: ["Open the publishing controls.", "Show the publish button."]};
   const second = {title: "Apply the change", path: "publish.ts", steps: ["Mark the document as published."]};
@@ -163,7 +163,8 @@ export function fixtureReview(side, dark = false, marked = 0) {
         node("div", "evidence-preview", file.rows.map(row => node("pre", row.startsWith("+") ? "inserted"
           : row.startsWith("-") ? "deleted" : "", row))));
     })));
-  const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map", node("div", "publish-world",
+  const world = middleDrag ? "publish-world middle-drag" : "publish-world";
+  const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map", node("div", world,
     node("div", "publish-connection"), node("div", "placed publish-first", mapCard(first, true)),
     node("div", "placed publish-second", mapCard(second)), evidence)));
   const syntaxByRow = Map.groupBy(publishing.syntax, span => span[1]);

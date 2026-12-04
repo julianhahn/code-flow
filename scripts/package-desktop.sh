@@ -44,6 +44,7 @@ case "$platform" in
         done
         MSYS2_ARG_CONV_EXCL='*' "$compiler" /nologo /target:winexe /codepage:65001 \
             /reference:System.Web.Extensions.dll "/win32icon:$(cygpath -w code-flow.ico)" \
+            "/resource:$(cygpath -w code-flow.ico),CodeFlow.ApplicationIcon.ico" \
             "/win32manifest:$(cygpath -w desktop/windows/ReviewWindow.manifest)" \
             "/out:$(cygpath -w "$stage/payload/code-flow-winforms.exe")" \
             "${windows_sources[@]}"

@@ -1,4 +1,4 @@
-# Build the x64 native GTK desktop app and install a per-user Start menu entry.
+# Install the x64 desktop app and create a per-user Start menu entry.
 param(
     [string]$GtkPrefix,
     [string]$Destination,
@@ -71,7 +71,8 @@ try {
     $link.WorkingDirectory = (Resolve-Path -LiteralPath $Destination).Path
     $link.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$cfg = Get-Content -Raw -Encoding UTF8 -LiteralPath .\environment.json | ConvertFrom-Json; foreach ($p in $cfg.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name,$p.Value) }; $exe = if (Test-Path -LiteralPath .\code-flow-winforms.exe) { ''.\code-flow-winforms.exe'' } else { ''.\code-flow.exe'' }; Start-Process -FilePath $exe"'
     $link.Description = 'Review pull requests by architectural flow'
-    $link.IconLocation = (Join-Path $Destination 'code-flow.exe')
+    $iconExecutable = if (Test-Path -LiteralPath $desktopClient -PathType Leaf) { 'code-flow-winforms.exe' } else { 'code-flow.exe' }
+    $link.IconLocation = (Join-Path $Destination $iconExecutable) + ',0'
     $link.Save()
     Write-Output $shortcut
 } finally {

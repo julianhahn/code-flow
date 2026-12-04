@@ -26,6 +26,9 @@ sealed partial class ReviewWindow
             Render(data);
             Directory.CreateDirectory(captureDirectory);
             CaptureWindow("review");
+            surface.PanDrag(60, 40, true);
+            CaptureWindow("middle-drag");
+            surface.PanDrag(-60, -40, true);
             selectedEvidence.UnionWith(evidenceItems.Take(2));
             surface.MarkEvidence(selectedEvidence);
             CaptureWindow("evidence");

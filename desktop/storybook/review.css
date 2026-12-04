@@ -130,6 +130,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .full-review .status-bar .base-ref { width: 118px; min-width: 118px; }
 .publish-map { background-size: 14px 14px; }
 .publish-world { position: absolute; inset: 0; transform: scale(.9); transform-origin: top left; }
+.publish-world.middle-drag { transform: translate(96px, 64px) scale(.9); }
 .publish-map .publish-first { top: 30px; left: 5px; }
 .publish-map .publish-second { top: 246px; left: 5px; }
 .publish-map .publish-connection { position: absolute; top: 158px; left: 200px; height: 88px; border-left: 2px solid var(--cf-connection); }

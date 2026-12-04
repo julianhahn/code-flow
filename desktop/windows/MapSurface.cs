@@ -7,6 +7,7 @@ using System.Windows.Forms;
 
 sealed class MapSurface : Control
 {
+    const float MiddleDragSpeed = 1.6f;
     const string Library = "code-flow-map.dll";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -205,8 +206,14 @@ sealed class MapSurface : Control
         base.OnMouseMove(e);
         if (!Available || !Capture) return;
         dragged |= Math.Abs(e.X - origin.X) > 4 || Math.Abs(e.Y - origin.Y) > 4;
-        if (panning) cf_map_pan(Handle, e.X - lastMouse.X, e.Y - lastMouse.Y);
+        if (panning) PanDrag(e.X - lastMouse.X, e.Y - lastMouse.Y, !leftGesture);
         lastMouse = e.Location;
+    }
+
+    internal void PanDrag(int dx, int dy, bool middle)
+    {
+        float speed = middle ? MiddleDragSpeed : 1f;
+        cf_map_pan(Handle, dx * speed, dy * speed);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)

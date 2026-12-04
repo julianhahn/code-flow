@@ -93,6 +93,8 @@ sealed partial class ReviewWindow : Form
         int captureIndex = Array.IndexOf(args, "--capture-review");
         captureDirectory = captureIndex >= 0 && captureIndex + 1 < args.Length ? args[captureIndex + 1] : null;
         Text = Environment.GetEnvironmentVariable("CODE_FLOW_WINDOW_TITLE") ?? "Code Flow — Review";
+        using (var icon = typeof(ReviewWindow).Assembly.GetManifestResourceStream("CodeFlow.ApplicationIcon.ico"))
+            Icon = new Icon(icon);
         WindowState = captureDirectory == null ? FormWindowState.Maximized : FormWindowState.Normal;
         if (captureDirectory != null) {
             ShowInTaskbar = false;
@@ -260,6 +262,11 @@ sealed partial class ReviewWindow : Form
             diff.Visible = !codeSurface.Available;
             textView.Visible = codeSurface.Available;
             side.SplitterDistance = Math.Max(350, (int)(side.Width * 0.775));
+            if (args.Contains("--desktop-smoke") && !VerifyWindowIcon()) {
+                Environment.ExitCode = 1;
+                Close();
+                return;
+            }
             Send(Request("check-update"), result => {
                 if (result == null) return;
                 var version = Field(result, "version");

@@ -70,5 +70,6 @@ export const WindowFixtureRefresh = story(() => ui.fixtureDialog("refresh"));
 export const WindowFixtureShortcuts = story(() => ui.fixtureDialog("shortcuts"));
 export const WindowFixtureEdit = story(() => ui.fixtureDialog("edit"));
 export const WindowFixtureEvidence = story(() => ui.fixtureReview(false, false, 2));
+export const WindowFixtureMiddleDrag = story(() => ui.fixtureReview(false, false, 0, true));
 export const WindowFixtureDefinition = story(() => ui.fixtureDialog("definition"));
 export const WindowFixtureSidebar4k = { ...story(() => ui.fixtureReview(true)), name: "Window Fixture Sidebar 4k" };
