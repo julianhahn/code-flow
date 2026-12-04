@@ -210,36 +210,25 @@ impl Layout {
             .as_ref()
             .map(|flow| c.place_graphless_changes(flow, &board, z))
             .unwrap_or_default();
-        let mut order: Vec<_> = c
-            .files
-            .iter()
-            .enumerate()
-            .filter(|(_, f)| !c.spec.is_active() || !is_spec(&f.path))
-            .map(|(i, f)| {
-                (
-                    flow.as_ref()
-                        .map(|flow| flow.positions[i].0)
-                        .unwrap_or_else(|| {
-                            COLUMNS
-                                .iter()
-                                .position(|&name| name == group(&f.path))
-                                .unwrap_or(4)
-                        }),
-                    i,
-                )
-            })
-            .collect();
-        order.sort_by(|&(col, a), &(col2, b)| {
-            if let Some(flow) = flow.as_ref() {
+        let order = if let Some(flow) = flow.as_ref() {
+            let mut order: Vec<_> = c
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(_, file)| !c.spec.is_active() || !is_spec(&file.path))
+                .map(|(i, _)| (flow.positions[i].0, i))
+                .collect();
+            order.sort_by(|&(_, a), &(_, b)| {
                 let reading_order = |i: usize| {
                     let (group, step, file) = flow.positions[i];
                     (group, flow.grid[group][step], step, file)
                 };
                 reading_order(a).cmp(&reading_order(b))
-            } else {
-                col.cmp(&col2).then(c.files[a].path.cmp(&c.files[b].path))
-            }
-        });
+            });
+            order
+        } else {
+            code_flow_core::review::folder_order(&c.files, c.spec.is_active())
+        };
         Self {
             board,
             zoom: z,

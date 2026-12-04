@@ -131,6 +131,22 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .publish-map { background-size: 14px 14px; }
 .publish-world { position: absolute; inset: 0; transform: scale(.9); transform-origin: top left; }
 .publish-world.middle-drag { transform: translate(96px, 64px) scale(.9); }
+.folder-world > * { position: absolute; }
+.folder-node { height: 26px; padding: 4px 8px; border-radius: 4px; background: var(--cf-panel); white-space: nowrap; }
+.folder-wire { border-left: 1.25px solid var(--cf-muted); border-bottom: 1.25px solid var(--cf-muted); }
+.folder-wire.status-A { border-color: #226338; }
+.folder-wire.status-D { border-color: #a13636; }
+.folder-file { width: 390px; border: 1px solid var(--cf-line); border-radius: 8px; background: var(--cf-panel); overflow: hidden; }
+.folder-file.selected { border: 2px solid var(--cf-accent); }
+.folder-file > .bar { height: 33px; padding: 0 9px 0 12px; background: var(--cf-canvas); white-space: pre; }
+.folder-file.status-A > .bar { color: #226338; background: var(--cf-inserted); }
+.folder-file.status-D > .bar { color: #a13636; background: var(--cf-deleted); }
+.dark .folder-file.status-A > .bar { color: #8ad5a0; }
+.dark .folder-file.status-D > .bar { color: #ffa2a2; }
+.dark .folder-wire.status-A { border-color: #8ad5a0; }
+.dark .folder-wire.status-D { border-color: #ffa2a2; }
+.folder-file .evidence-preview { padding-bottom: 10px; }
+.folder-toolbar-end { width: 96px; }
 .publish-map .publish-first { top: 30px; left: 5px; }
 .publish-map .publish-second { top: 246px; left: 5px; }
 .publish-map .publish-connection { position: absolute; top: 158px; left: 200px; height: 88px; border-left: 2px solid var(--cf-connection); }

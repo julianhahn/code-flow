@@ -40,13 +40,19 @@ struct Card {
     bool evidence = false;
     bool chosen = false;
     std::vector<wchar_t> signs;
+    int folder = 0, file_status = 0;
+    float folder_width = 28;
+    float width() const {
+        return folder ? folder_width : design::cardWidth;
+    }
     float height() const {
+        if (folder) return 26.0f;
         float height = evidence ? 48.0f : design::cardHeader + 6.0f;
         for (const auto &step : steps) height += step.height;
         return height;
     }
     D2D1_RECT_F bounds() const {
-        return RectF(x, y, x + design::cardWidth, y + height());
+        return RectF(x, y, x + width(), y + height());
     }
 };
 
@@ -284,16 +290,30 @@ struct Renderer {
         context->DrawLine(Point2F(x + 7, y + 11), Point2F(x + 12, y + 5), white, 2);
     }
 
+    unsigned file_color(const Card &card) const {
+        switch (card.file_status) {
+            case 'A': return dark ? 0x8AD5A0 : 0x226338;
+            case 'D': return dark ? 0xFFA2A2 : 0xA13636;
+            default: return palette().muted;
+        }
+    }
+
     void draw_evidence(const Card &card) {
         const auto &p = palette();
         const auto r = card.bounds();
         auto panel = RoundedRect(RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 8, 8);
         context->FillRoundedRectangle(panel, color(p.panel));
         context->DrawRoundedRectangle(panel, color(card.selected || card.chosen ? p.accent : p.line), card.selected ? 2 : 1);
-        auto select = D2D1::Ellipse(Point2F(r.left + 16, r.top + 17), 6, 6);
-        context->DrawEllipse(select, color(card.chosen ? p.accent : p.muted), 1.5f);
-        if (card.chosen) context->FillEllipse(D2D1::Ellipse(select.point, 3.5f, 3.5f), color(p.accent));
-        text(card.title, r.left + 28, r.top + 5, p.ink);
+        if (card.file_status) {
+            context->FillRectangle(RectF(r.left + 1, r.top + 3, r.right - 1, r.top + 34),
+                color(card.file_status == 'A' ? p.inserted : card.file_status == 'D' ? p.deleted : p.canvas));
+            text(card.title, r.left + 12, r.top + 5, file_color(card));
+        } else {
+            auto select = D2D1::Ellipse(Point2F(r.left + 16, r.top + 17), 6, 6);
+            context->DrawEllipse(select, color(card.chosen ? p.accent : p.muted), 1.5f);
+            if (card.chosen) context->FillEllipse(D2D1::Ellipse(select.point, 3.5f, 3.5f), color(p.accent));
+            text(card.title, r.left + 28, r.top + 5, p.ink);
+        }
         approval_mark(card, r.right - 26, r.top + 9);
         if (zoom < 0.55f && !card.selected) return;
         context->FillRectangle(RectF(r.left + 1, r.top + 34, r.right - 1, r.bottom - 8), color(p.canvas));
@@ -321,6 +341,13 @@ struct Renderer {
     }
 
     void draw_card(const Card &card) {
+        if (card.folder) {
+            const auto &p = palette();
+            const auto rect = card.bounds();
+            context->FillRoundedRectangle(RoundedRect(rect, 4, 4), color(p.panel));
+            text(card.title, rect.left + 8, rect.top + 4, card.folder == 2 ? p.ink : p.muted);
+            return;
+        }
         if (card.evidence) {
             draw_evidence(card);
             return;
@@ -360,6 +387,13 @@ struct Renderer {
 
     void draw_edge(const Card &from, const Card &to) {
         auto source = from.bounds(), end = to.bounds();
+        if (from.folder) {
+            const auto corner = Point2F(from.x + 12, to.y + 13);
+            const auto wire = color(file_color(to));
+            context->DrawLine(Point2F(corner.x, source.bottom), corner, wire, 1.25f);
+            context->DrawLine(corner, Point2F(to.x, corner.y), wire, 1.25f);
+            return;
+        }
         float x = from.x + design::cardWidth / 2;
         float dest = to.x + design::cardWidth / 2;
         float level = (source.bottom + end.top) / 2;
@@ -649,6 +683,33 @@ BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int
     return true;
 }
 
+BOOL cf_map_add_folder(HWND window, int id, LPCWSTR name, int heading) {
+    auto renderer = get(window);
+    if (!renderer || !name || renderer->by_id.count(id)) return false;
+    Card card{id, 0, 0, renderer->layout(name, heading ? renderer->title_format.Get() : renderer->code_format.Get(),
+        365, 26), {}, {}, false, false, -1, false, false, {}};
+    card.folder = heading ? 2 : 1;
+    DWRITE_TEXT_METRICS metrics{};
+    if (card.title.text) card.title.text->GetMetrics(&metrics);
+    card.folder_width = std::max(28.0f, metrics.width + 16);
+    renderer->by_id.emplace(id, renderer->cards.size());
+    renderer->cards.push_back(std::move(card));
+    return true;
+}
+
+void cf_map_set_file_status(HWND window, int id, int status) {
+    if (auto renderer = get(window); renderer && renderer->by_id.count(id))
+        renderer->cards[renderer->by_id.at(id)].file_status = status;
+}
+
+void cf_map_reset_camera(HWND window, float zoom) {
+    if (auto renderer = get(window)) {
+        renderer->offset_x = renderer->offset_y = 0;
+        renderer->zoom = zoom;
+        redraw(window);
+    }
+}
+
 void cf_map_select_evidence(HWND window, int id, int checked) {
     if (auto renderer = get(window); renderer && renderer->by_id.count(id))
         renderer->cards[renderer->by_id.at(id)].chosen = checked != 0;
@@ -778,9 +839,10 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             return {-2, -1, 0};
         for (auto card = renderer->cards.rbegin(); card != renderer->cards.rend(); ++card) {
             if (!contains(card->bounds(), x, y)) continue;
+            if (card->folder) continue;
             float dx = x - card->x, dy = y - card->y;
             if (card->evidence) {
-                if (contains(RectF(1, 2, 29, 33), dx, dy)) return {card->id, -1, 2};
+                if (!card->file_status && contains(RectF(1, 2, 29, 33), dx, dy)) return {card->id, -1, 2};
                 if (contains(RectF(design::cardWidth - 31, 2, design::cardWidth, 34), dx, dy))
                     return {card->id, -1, 1};
                 return {card->id, -1, 0};

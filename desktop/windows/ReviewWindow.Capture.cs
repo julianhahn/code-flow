@@ -100,9 +100,18 @@ sealed partial class ReviewWindow
         CaptureWindow("overview");
         ShowOverview(true);
         CaptureWindow("dashboard");
-        ShowFolders();
-        CaptureWindow("folders");
-        Close();
+        if (!side.Panel2Collapsed) ToggleChat();
+        OpenFolders(() => {
+            CaptureWindow("folders");
+            SendReview(Request("folders", "hide_specs", true), () => {
+                CaptureWindow("folders-filtered");
+                lightMode.Checked = false;
+                SendReview(Request("folders", "hide_specs", false), () => {
+                    CaptureWindow("folders-dark");
+                    Close();
+                });
+            });
+        });
     }
 
     void CaptureWindow(string name, Form dialog = null)

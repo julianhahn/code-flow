@@ -48,6 +48,7 @@ struct Board {
     active_flow: Option<usize>,
     evidence_focus: bool,
     step: usize,
+    hide_specs: bool,
     draft: Option<backend::review_edit::Draft>,
     flow_patches: RefCell<HashMap<usize, FlowPatch>>,
 }
@@ -186,6 +187,7 @@ impl Board {
             active_flow,
             evidence_focus: false,
             step,
+            hide_specs: false,
             draft: None,
             flow_patches: RefCell::new(HashMap::new()),
         })
@@ -231,6 +233,53 @@ impl Board {
                     "approved": self.session.viewed.borrow().contains(&file)})
             }
         }
+    }
+
+    fn folder_order(&self) -> Vec<(usize, usize)> {
+        code_flow_core::review::folder_order(&self.review.files, self.hide_specs)
+    }
+
+    fn folder_map(&self, request: &Value) -> Value {
+        if self.active_flow.is_some() {
+            return Value::Null;
+        }
+        let order = self.folder_order();
+        let file_start = self.items.len() - self.review.files.len();
+        let key = format!(
+            "{}:{}:{}:{file_start}:{}",
+            self.review.scope, self.review.head, self.review.merge, self.hide_specs
+        );
+        let mut map = json!({
+            "key": key, "hide_specs": self.hide_specs, "visible": order.len(),
+            "viewed": order.iter().filter(|(_, file)| self.session.viewed.borrow().contains(file)).count(),
+        });
+        if request["known_folder"] == key {
+            return map;
+        }
+        map["files"] = json!(order.into_iter().map(|(column, file)| {
+            let patch = &self.patches[file];
+            let preview = patch.content[patch.preview.bytes.clone()].lines().enumerate().map(|(row, text)| {
+                let row = patch.preview.first_line as usize + row;
+                let old = patch.source_line(row, true);
+                let new = patch.source_line(row, false);
+                let digits = |number: Option<usize>| number.map_or(0, |line| line.to_string().len()).max(5);
+                let sign = match (old, new) {
+                    (None, Some(_)) => "+",
+                    (Some(_), None) => "-",
+                    _ => " ",
+                };
+                let source = if old.is_some() || new.is_some() {
+                    text.get(digits(old) + digits(new) + 4..).unwrap_or(text)
+                } else {
+                    text
+                };
+                format!("{sign} {source}").chars().take(240).collect::<String>()
+            }).collect::<Vec<_>>();
+            json!({"index": file_start + file,
+                "column": code_flow_core::review::COLUMNS[column], "status": self.review.files[file].status,
+                "rows": preview})
+        }).collect::<Vec<_>>());
+        map
     }
 
     fn evidence(&self) -> impl Iterator<Item = &super::flow_changes::FileChanges> {
@@ -536,6 +585,7 @@ impl Board {
             "head": self.review.head, "base_oid": self.review.base, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
             "selected": self.selected, "step": self.step, "steps": steps, "path": path,
             "active_flow": self.active_flow, "evidence_focus": self.evidence_focus,
+            "folder_map": self.folder_map(request),
             "evidence": self.evidence_cards(),
             "flow_stats": self.active_flow.and_then(|group| {
                 let flow = self.flow.as_ref()?;
@@ -598,9 +648,12 @@ impl Board {
                 }
             }
         } else {
-            stops.extend(self.items.iter().enumerate().filter_map(|(index, item)| {
-                matches!(item, Item::File { .. }).then_some((None, index, false))
-            }));
+            let file_start = self.items.len() - self.review.files.len();
+            stops.extend(
+                self.folder_order()
+                    .into_iter()
+                    .map(|(_, file)| (None, file_start + file, false)),
+            );
         }
         let current = if unit == "flow" {
             stops
@@ -657,6 +710,27 @@ impl Board {
     }
 
     fn change(&mut self, request: &Value) -> Result<Value> {
+        if request["op"] == "folders" {
+            if let Some(hide) = request["hide_specs"].as_bool() {
+                self.hide_specs = hide;
+            }
+            self.active_flow = None;
+            self.evidence_focus = false;
+            let file_start = self.items.len() - self.review.files.len();
+            let order = self.folder_order();
+            if !order
+                .iter()
+                .any(|&(_, file)| file_start + file == self.selected)
+            {
+                self.set_position(
+                    order
+                        .first()
+                        .map_or(self.items.len(), |&(_, file)| file_start + file),
+                    0,
+                );
+            }
+            return Ok(self.snapshot(request));
+        }
         if request["op"] == "navigate" {
             self.navigate(
                 request["direction"].as_i64().unwrap_or(1),
@@ -702,6 +776,11 @@ impl Board {
                     && matches!(item, Item::File {file} if self.evidence().any(|entry| entry.file == file));
                 if matches!(item, Item::File { .. }) && !self.evidence_focus {
                     self.active_flow = None;
+                    if let Item::File { file } = item {
+                        if super::is_spec(&self.review.files[file].path) {
+                            self.hide_specs = false;
+                        }
+                    }
                 }
             }
             "step" => {

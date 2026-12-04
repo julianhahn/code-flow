@@ -19,6 +19,9 @@ sealed class MapSurface : Control
         int id, float x, float y, string title, string path, string steps, int approved, int selected, int active);
     [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_add_evidence(
         IntPtr window, int id, string path, string preview, int approved);
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_add_folder(IntPtr window, int id, string name, int heading);
+    [DllImport(Library)] static extern void cf_map_set_file_status(IntPtr window, int id, int status);
+    [DllImport(Library)] static extern void cf_map_reset_camera(IntPtr window, float zoom);
     [DllImport(Library)] static extern void cf_map_select_evidence(IntPtr window, int id, int marked);
     [DllImport(Library)] static extern void cf_map_evidence_header(IntPtr window, float x, float y, int count, int lines, int covered);
     [DllImport(Library)] static extern float cf_map_height(IntPtr window, int id);
@@ -38,7 +41,7 @@ sealed class MapSurface : Control
     public sealed class Card
     {
         public int Id, Group, Column, Depth;
-        public string Title, Path;
+        public string Title, Path, FolderColumn, Status;
         public string[] Steps;
         public bool Approved, Evidence, Selectable;
         public int Changed;
@@ -91,11 +94,71 @@ sealed class MapSurface : Control
     }
 
     int coveredLines;
+    bool showingFolders;
+
+    public void ShowFolderMap(string key, IList<Card> files, int focus)
+    {
+        if (!Available) return;
+        if (revision != key) {
+            if (!showingFolders) {
+                cf_map_reset_camera(Handle, .9f);
+                NotifyZoom();
+            }
+            showingFolders = true;
+            revision = key;
+            cf_map_begin(Handle);
+            int nextFolder = -3;
+            float left = 30;
+            foreach (var column in files.GroupBy(file => file.FolderColumn)) {
+                cf_map_add_folder(Handle, nextFolder, column.Key.ToUpperInvariant(), 1);
+                cf_map_place(Handle, nextFolder--, left, 25);
+                float top = 74, right = left;
+                var parents = new Dictionary<string, int>();
+                foreach (var file in column) {
+                    var parts = file.Path.Split('/');
+                    int parent = -1;
+                    string prefix = "";
+                    for (int depth = 0; depth < parts.Length - 1; depth++) {
+                        prefix += "/" + parts[depth];
+                        int id;
+                        if (!parents.TryGetValue(prefix, out id)) {
+                            id = nextFolder--;
+                            parents.Add(prefix, id);
+                            cf_map_add_folder(Handle, id, parts[depth], 0);
+                            cf_map_place(Handle, id, left + depth * 28, top);
+                            if (parent != -1) cf_map_connect(Handle, parent, id);
+                            top += 39;
+                        }
+                        parent = id;
+                    }
+                    string status = file.Status.Length == 0 ? "M" : file.Status;
+                    cf_map_add_evidence(Handle, file.Id, status + "  " + file.Title,
+                        string.Join("\n", file.Steps), file.Approved ? 1 : 0);
+                    cf_map_set_file_status(Handle, file.Id, status[0]);
+                    float x = left + (parts.Length - 1) * 28;
+                    cf_map_place(Handle, file.Id, x, top);
+                    if (parent != -1) cf_map_connect(Handle, parent, file.Id);
+                    top += cf_map_height(Handle, file.Id) + 26;
+                    right = Math.Max(right, x + 390);
+                }
+                left = right + 86;
+            }
+        }
+        foreach (var file in files) cf_map_approve(Handle, file.Id, file.Approved ? 1 : 0);
+        cf_map_focus(Handle, focus, -1);
+        if (!panning) cf_map_center(Handle, focus);
+        cf_map_commit(Handle);
+    }
 
     public void ShowReview(string key, IList<Card> cards, IEnumerable<int[]> edges, int focus, int step, ISet<int> marked, int covered)
     {
         if (!IsHandleCreated || !Available) return;
         if (revision != key) {
+            if (showingFolders) {
+                showingFolders = false;
+                cf_map_reset_camera(Handle, .9f);
+                NotifyZoom();
+            }
             revision = key;
             cf_map_begin(Handle);
             foreach (var card in cards) {

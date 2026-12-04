@@ -151,8 +151,7 @@ sealed partial class ReviewWindow : Form
             map.Visible = !surface.Visible;
             mapMode.Text = surface.Visible ? "List" : "Map";
         };
-        mapBar.Controls.Add(new Label { Text = "Flow map", Font = ReviewStyle.Bold,
-            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft });
+        mapBar.Controls.Add(mapTitle);
         var zoom = Compact("100%", 42, surface.ResetZoom);
         zoom.AccessibleName = "Reset map zoom to 100 percent";
         surface.ZoomChanged += level => zoom.Text = level + "%";
@@ -161,6 +160,9 @@ sealed partial class ReviewWindow : Form
             Compact("−", 28, () => surface.Zoom(0.8f)), zoom, Compact("+", 28, () => surface.Zoom(1.25f)),
             Compact("Fit", 34, surface.Fit), mapMode });
         mapMode.Margin = new Padding(3, 0, 0, 0);
+        hideSpecs = Compact("Hide specs", 83, ToggleSpecs);
+        hideSpecs.Visible = false;
+        mapActions.Controls.Add(hideSpecs);
         mapBar.Controls.Add(mapActions);
         body.Panel1.Controls.Add(mapBar);
         body.Panel1.Controls.Add(surface);
@@ -183,7 +185,7 @@ sealed partial class ReviewWindow : Form
         boxLabel.Font = ReviewStyle.Bold;
         boxLabel.TextAlign = ContentAlignment.MiddleLeft;
         stepBar.Controls.Add(boxLabel);
-        var stepActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        stepActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         stepPosition.Font = ReviewStyle.Mono;
         stepPosition.Width = 58;
         stepPosition.TextAlign = ContentAlignment.MiddleRight;
@@ -203,12 +205,19 @@ sealed partial class ReviewWindow : Form
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathBar.ColumnCount++;
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         path.Font = ReviewStyle.Mono;
         path.TextAlign = ContentAlignment.MiddleLeft;
         pathBar.Controls.Add(path);
         diffCounts.Font = ReviewStyle.Mono;
         diffCounts.AutoSize = true;
         pathBar.Controls.Add(diffCounts);
+        copyFilePath = Compact("Copy path", 79, () => {
+            if (path.Text.Length != 0) Clipboard.SetText(path.Text);
+        });
+        copyFilePath.Visible = false;
+        pathBar.Controls.Add(copyFilePath);
         reader.Controls.Add(pathBar);
         var codeView = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 8, 0) };
         codeView.Controls.Add(diff);
@@ -287,6 +296,10 @@ sealed partial class ReviewWindow : Form
             if (backend == null) return;
             if (chatToken != null) StopChat();
             try { backend.StandardInput.Close(); } catch (IOException) { }
+            if (captureDirectory != null && !backend.WaitForExit(5000)) {
+                backend.Kill();
+                backend.WaitForExit();
+            }
         };
         KeyDown += (sender, e) => {
             if (home.Visible || target.ContainsFocus || baseRef.ContainsFocus || side.Panel2.ContainsFocus ||
@@ -402,6 +415,8 @@ sealed partial class ReviewWindow : Form
     void SendReview(Dictionary<string, object> request, Action afterRender = null)
     {
         request["flow_diff"] = true;
+        if (folderKey != null && Field(request, "op") != "open" && Field(request, "op") != "resume")
+            request["known_folder"] = folderKey;
         if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
         Send(request, data => {
             if (data != null) Render(data);
@@ -467,9 +482,13 @@ sealed partial class ReviewWindow : Form
         TreeNode section = null;
         TreeNode active = null;
         string flow = null;
-        for (int i = 0; i < items.Count; i++) {
+        var listOrder = showingFolderMap ? folderEntries.Select(entry => Convert.ToInt32(Value(entry, "index")))
+            : Enumerable.Range(0, items.Count);
+        var folderColumns = showingFolderMap ? folderEntries.ToDictionary(entry => Convert.ToInt32(Value(entry, "index")),
+            entry => Field(entry, "column")) : null;
+        foreach (int i in listOrder) {
             var item = items[i];
-            string current = Field(item, "flow");
+            string current = showingFolderMap ? folderColumns[i] : Field(item, "flow");
             if (flow != current) { flow = current; section = map.Nodes.Add(flow); }
             bool approved = Equals(Value(item, "approved"), true);
             int depth = Math.Min(8, Convert.ToInt32(Value(item, "depth")));
@@ -486,7 +505,8 @@ sealed partial class ReviewWindow : Form
         steps.Enabled = steps.Items.Count > 1;
         if (steps.Items.Count > 0) steps.SelectedIndex = Convert.ToInt32(Value(data, "step"));
         var itemSelected = active != null ? items[index] : null;
-        heading.Text = steps.SelectedItem as string ?? (active != null ? Field(itemSelected, "title") : "No changes in this review");
+        heading.Text = steps.SelectedItem as string ?? (active != null ? Field(itemSelected, "title") :
+            showingFolderMap ? "No files match this view" : "No changes in this review");
         path.Text = Field(data, "path");
         var counts = Value(data, "flow_stats") as Dictionary<string, object> ?? data;
         diffCounts.Text = path.Text.Length == 0 ? "" : "+" + Field(counts, "additions") + " / −" + Field(counts, "deletions");
@@ -503,6 +523,10 @@ sealed partial class ReviewWindow : Form
             : marked ? "✓ Box approved" : "Approve box";
         approve.Primary = !marked;
         boxLabel.Text = active != null ? Field(itemSelected, "title") : "";
+        if (showingFolderMap) {
+            int slash = path.Text.LastIndexOf('/');
+            boxLabel.Text = slash >= 0 ? path.Text.Substring(0, slash) : "";
+        }
         details.Text = active != null ? Field(itemSelected, "summary") : "";
         stepPosition.Text = steps.Items.Count > 0 ? (steps.SelectedIndex + 1) + " / " + steps.Items.Count : "";
         var focusedRow = Value(data, "row");

@@ -7,7 +7,8 @@ sealed partial class ReviewWindow
 {
     void RenderMap(Dictionary<string, object> data)
     {
-        if (!surface.Available) return;
+        var folder = Value(data, "folder_map") as Dictionary<string, object>;
+        UpdateFolderMap(folder);
         var activeFlow = Value(data, "active_flow");
         var key = Field(data, "head") + Field(data, "base") + "|" + Convert.ToString(activeFlow);
         focusedEvidence = Equals(Value(data, "evidence_focus"), true);
@@ -17,6 +18,7 @@ sealed partial class ReviewWindow
             evidencePivot = -1;
         }
         evidenceItems.Clear();
+        if (!surface.Available || folder != null) return;
         var cards = new List<MapSurface.Card>();
         for (int id = 0; id < items.Count; id++) {
             var item = items[id];
@@ -29,9 +31,6 @@ sealed partial class ReviewWindow
             });
         }
         var entries = ArrayField(data, "evidence").Cast<Dictionary<string, object>>();
-        if (activeFlow == null) entries = items.Select((item, id) => new {item, id})
-            .Where(pair => Field(pair.item, "kind") == "file")
-            .Select(pair => new Dictionary<string, object>(pair.item) {{ "index", pair.id }});
         int slot = 0;
         foreach (var entry in entries) {
             int id = Convert.ToInt32(Value(entry, "index"));

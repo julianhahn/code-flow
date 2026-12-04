@@ -80,7 +80,8 @@ def exercise(binary, workspace):
     assert focused["path"].endswith("/Review.tsx"), focused["path"]
     assert "Publish" in focused["diff"]
     assert any(span[0] == "definition" for span in focused["syntax"]), focused["syntax"]
-    assert advanced["selected"] == min(file + 1, len(board["items"]) - 1)
+    ordered_files = [entry["index"] for entry in board["folder_map"]["files"]]
+    assert advanced["selected"] == ordered_files[ordered_files.index(file) + 1]
     assert again["items"][file]["approved"] is True
     assert undone["items"][file]["approved"] is False
     (resumed,) = exchange({"op": "resume"})
@@ -111,6 +112,24 @@ def exercise(binary, workspace):
     assert (second_step["selected"], second_step["step"]) == (0, 1)
     assert (next_box["selected"], next_box["step"]) == (1, 0)
     assert (previous_step["selected"], previous_step["step"]) == (0, 1)
+    _, folder, filtered, selected_spec = exchange(
+        {"op": "resume"},
+        {"op": "folders"},
+        {"op": "folders", "hide_specs": True},
+        {"op": "select", "index": next(i for i, item in enumerate(graph["items"]) if item["path"].endswith("model.spec.ts"))},
+    )
+    assert folder["active_flow"] is None and folder["path"].endswith("document.ts")
+    assert [entry["column"] for entry in folder["folder_map"]["files"]] == [
+        "DBTypes", "DBTypes", "DBTypes", "Frontend", "Shared", "Backend", "Other",
+    ]
+    assert filtered["folder_map"]["visible"] == 6 and filtered["folder_map"]["hide_specs"]
+    assert selected_spec["path"].endswith("model.spec.ts") and not selected_spec["folder_map"]["hide_specs"]
+    _, _, cached_folder = exchange(
+        {"op": "resume"}, {"op": "folders"},
+        {"op": "navigate", "unit": "box", "direction": 1, "known_folder": folder["folder_map"]["key"]},
+    )
+    assert "files" not in cached_folder["folder_map"]
+    assert cached_folder["path"].endswith("model.spec.ts")
     assert "changed file" in exchange(
         {"op": "resume"},
         {"op": "definition", "path": "../source.ts", "line": 1, "column": 1},

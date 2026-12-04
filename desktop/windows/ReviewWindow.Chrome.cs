@@ -154,8 +154,10 @@ sealed partial class ReviewWindow
         files = Button("Files", ShowChangedFiles);
         Fill(flows, files, 3);
         Fill(flows, meter, 5);
-        Fill(flows, Button("Back to folders", ShowFolders), 6);
-        Fill(flows, Button("Flow details", ShowFlowDetails), 7);
+        folderAction = Button("Back to folders", ShowFolders);
+        Fill(flows, folderAction, 6);
+        flowDetailsAction = Button("Flow details", ShowFlowDetails);
+        Fill(flows, flowDetailsAction, 7);
         flowRow = Row(0, 0);
         flowRow.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, 0);
         flowRow.Controls.Add(flows, 0, 0);
@@ -182,9 +184,10 @@ sealed partial class ReviewWindow
         meter.Total = Convert.ToInt32(Value(flowStats ?? data, "boxes"));
         meter.Done = Convert.ToInt32(Value(flowStats ?? data, "approved"));
         meter.AccessibleName = meter.Done + " of " + meter.Total + " boxes approved";
+        meter.Visible = !showingFolderMap;
         meter.Invalidate();
         int fileCount = items.Count(item => Field(item, "kind") == "file");
-        revision.Text = fileCount + " files · " + merge + " → " + head + (meter.Total > 0 ? " · Flow diagrams" : " · Diff map");
+        revision.Text = fileCount + " files · " + merge + " → " + head + (showingFolderMap ? " · Diff map" : " · Flow diagrams");
         files.Text = (flowStats == null ? fileCount : Convert.ToInt32(Value(flowStats, "files"))) + " files";
         github.Visible = github.Enabled = Field(data, "pr").Length != 0;
         flowStarts.Clear();
@@ -196,7 +199,7 @@ sealed partial class ReviewWindow
                 flowPicker.Items.Add(flow);
             }
         }
-        if (flowPicker.Items.Count == 0) flowPicker.Items.Add("Changed files");
+        if (showingFolderMap || flowPicker.Items.Count == 0) flowPicker.Items.Add("Changed files");
         var activeFlow = Value(data, "active_flow");
         var activeBox = items.FirstOrDefault(item => Field(item, "kind") == "box" && Equals(Value(item, "group"), activeFlow));
         var current = activeBox != null ? Field(activeBox, "flow") : items.Count > index ? Field(items[index], "flow") : "";
@@ -205,11 +208,13 @@ sealed partial class ReviewWindow
         generateDiagrams.Visible = fileCount > 0 && flowStarts.Count == 0;
         flowNumber.Text = flowStarts.Count == 0 ? "Diff map" :
             "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowStarts.Count;
-        bool multipleFlows = flowStarts.Count > 1;
+        bool multipleFlows = !showingFolderMap && flowStarts.Count > 1;
         flowNumber.Visible = nextFlow.Visible = multipleFlows;
         flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
         flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
+        folderAction.Text = showingFolderMap ? "Back to flow" : "Back to folders";
+        folderAction.Enabled = !showingFolderMap || flowStarts.Count != 0;
         SizeFlowPicker();
     }
 
@@ -288,25 +293,6 @@ sealed partial class ReviewWindow
         chrome.Height = 178;
         side.Show();
         side.BringToFront();
-    }
-
-    void ShowFolders()
-    {
-        ShowHomeSurface(true);
-        homeTitle.Text = "Changed files";
-        homeDetail.Text = items.Count(item => Field(item, "kind") == "file") + " files in this review";
-        homePurpose.Text = "";
-        while (homeActions.Controls.Count > 0) homeActions.Controls[0].Dispose();
-        homeActions.WrapContents = true;
-        homeActions.MaximumSize = new Size(Math.Max(300, workspace.ClientSize.Width - 95), 0);
-        homeActions.Controls.Add(Compact("Back to flow", 102, ShowBoard));
-        foreach (var item in items.Select((file, position) => new { file, position }).Where(entry => Field(entry.file, "kind") == "file")) {
-            int position = item.position;
-            var path = Field(item.file, "path");
-            var button = Button(path, () => SelectItem(position));
-            button.AccessibleName = path;
-            homeActions.Controls.Add(button);
-        }
     }
 
     void ShowChangedFiles()

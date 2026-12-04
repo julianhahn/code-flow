@@ -1,5 +1,6 @@
 import tokens from "./tokens.json";
 import publishing from "./publish-review.fixture.json";
+import folderFixture from "./folder-review.fixture.json";
 
 export const card = {
   title: "Split the discount", path: "italianInvoiceDiscount.ts", activeStep: 1,
@@ -56,11 +57,11 @@ export function mapCard(data, selected = false) {
 
 export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
-export const statusBar = (fixture = false, dark = false) => node("section", "status-bar", bar(
+export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
   fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
   fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"})] : input("Pull request", "27698"),
   button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
-  bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · Flow diagrams"
+  bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
       : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
     node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
   bar(button("Back to overview"), fixture ? [] : button("View on GitHub")));
@@ -167,27 +168,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
   const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map", node("div", world,
     node("div", "publish-connection"), node("div", "placed publish-first", mapCard(first, true)),
     node("div", "placed publish-second", mapCard(second)), evidence)));
-  const syntaxByRow = Map.groupBy(publishing.syntax, span => span[1]);
-  const diff = publishing.rows.map((row, i) => {
-    const pieces = [];
-    const source = Array.from(row.text);
-    const styles = new Array(source.length).fill("");
-    for (const [kind, , from, to] of syntaxByRow.get(i) ?? []) {
-      if (kind !== "source") styles.fill(kind, from, to);
-    }
-    for (let start = 0; start < source.length;) {
-      let end = start + 1;
-      while (end < source.length && styles[end] === styles[start]) end++;
-      const text = source.slice(start, end).join("");
-      pieces.push(styles[start] ? node("span", "syntax-" + styles[start], text) : text);
-      start = end;
-    }
-    const style = i === publishing.selected ? "focused" : row.kind;
-    return row.kind === "heading" || row.kind === "metadata"
-      ? node("div", "code-line file-" + row.kind, pieces)
-      : node("div", "code-line " + style, node("span", "number", row.number?.toString() ?? ""),
-          node("span", "sign", row.sign), node("span", "line-source", pieces));
-  });
+  const diff = fixtureDiff(publishing.rows, publishing.syntax, publishing.selected);
   const inspector = node("section", "code-pane",
     node("header", "step-header",
       bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
@@ -202,6 +183,96 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     fixtureSidebar(selectedTab)) : [];
   return node("main", "full-review publish-review", statusBar(true, dark), flowBar(true),
     node("div", side ? "review-workspace with-side" : "review-workspace", canvas, inspector, sidebar));
+}
+
+function fixtureDiff(rows, syntax, selected) {
+  const syntaxByRow = Map.groupBy(syntax, span => span[1]);
+  return rows.map((row, i) => {
+    const pieces = [];
+    const source = Array.from(row.text);
+    const styles = new Array(source.length).fill("");
+    for (const [kind, , rawFrom, rawTo, from = rawFrom, to = rawTo] of syntaxByRow.get(i) ?? []) {
+      if (kind !== "source") styles.fill(kind, from, to);
+    }
+    for (let start = 0; start < source.length;) {
+      let end = start + 1;
+      while (end < source.length && styles[end] === styles[start]) end++;
+      const text = source.slice(start, end).join("");
+      pieces.push(styles[start] ? node("span", "syntax-" + styles[start], text) : text);
+      start = end;
+    }
+    const style = i === selected ? "focused" : row.kind;
+    return row.kind === "heading" || row.kind === "metadata"
+      ? node("div", "code-line file-" + row.kind, pieces)
+      : node("div", "code-line " + style, node("span", "number", row.number?.toString() ?? ""),
+          node("span", "sign", row.sign), node("span", "line-source", pieces));
+  });
+}
+
+export function fixtureFolders(filtered = false, dark = false) {
+  const files = folderFixture.current.filter(file => !filtered || folderFixture.filtered.includes(file.index));
+  const world = node("div", "publish-world folder-world");
+  function place(element, x, y) {
+    element.style.left = x + "px";
+    element.style.top = y + "px";
+    world.append(element);
+  }
+  function connect(parent, x, y, status) {
+    if (!parent) return;
+    const wire = node("span", "folder-wire status-" + status);
+    wire.style.width = (x - parent.x) + "px";
+    wire.style.height = (y + 13 - parent.y) + "px";
+    place(wire, parent.x, parent.y);
+  }
+  let left = 30;
+  for (const [column, entries] of Map.groupBy(files, file => file.column)) {
+    place(node("strong", "folder-node", column.toUpperCase()), left, 25);
+    const folders = new Map();
+    let top = 74, right = left;
+    for (const file of entries) {
+      const parts = file.path.split("/");
+      let parent, prefix = "";
+      for (let depth = 0; depth < parts.length - 1; depth++) {
+        prefix += "/" + parts[depth];
+        if (!folders.has(prefix)) {
+          const x = left + depth * 28;
+          connect(parent, x, top, "");
+          place(node("code", "folder-node", parts[depth]), x, top);
+          folders.set(prefix, {x: x + 12, y: top + 26});
+          top += 39;
+        }
+        parent = folders.get(prefix);
+      }
+      const x = left + (parts.length - 1) * 28;
+      connect(parent, x, top, file.status[0]);
+      place(node("article", "folder-file status-" + file.status[0] +
+        (file.index === folderFixture.selected ? " selected" : ""),
+        bar(node("code", "grow", file.status + "  " + file.title),
+          Object.assign(node("input", "check"), {type: "checkbox", checked: file.approved, ariaLabel: "Mark " + file.path + " viewed"})),
+        node("div", "evidence-preview", file.rows.map(row => node("pre", row.startsWith("+") ? "inserted"
+          : row.startsWith("-") ? "deleted" : "", row)))), x, top);
+      top += 74 + 17 * file.rows.length;
+      right = Math.max(right, x + 390);
+    }
+    left = right + 86;
+  }
+  const map = node("section", "map",
+    node("header", "bar map-toolbar",
+      node("strong", "grow", "Folder map · " + files.filter(file => file.approved).length + " / " + files.length + " viewed"),
+      button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"), button("List"),
+      button(filtered ? "Show specs" : "Hide specs")),
+    node("section", "board publish-map", world));
+  const focused = files.find(file => file.index === folderFixture.selected);
+  const inspector = node("section", "code-pane",
+    node("header", "step-header", node("strong", "accent", focused.path.slice(0, focused.path.lastIndexOf("/"))), heading(focused.title)),
+    node("div", "bar diff-toolbar", node("code", "grow", focused.path),
+      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Code")),
+    node("section", "diff", fixtureDiff(folderFixture.code_rows, folderFixture.syntax)),
+    node("footer", "bar review-footer", grow(), button("Mark viewed", "primary")));
+  const toolbar = node("div", "bar flow-bar", picker("Review", "Changed files"), button("7 files"),
+    grow(), button("Back to flow"), node("span", "folder-toolbar-end"));
+  return node("main", "full-review publish-review folder-review", statusBar(true, dark, true), toolbar,
+    node("div", "review-workspace", map, inspector));
 }
 
 export function fixtureScreen(view) {

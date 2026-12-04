@@ -48,9 +48,7 @@ sealed partial class ReviewWindow
 
     void OpenDiffMap()
     {
-        int file = items.FindIndex(item => Field(item, "kind") == "file");
-        if (file >= 0) SelectItem(file);
-        else ShowBoard();
+        OpenFolders();
     }
 
     void OpenFlowReview()

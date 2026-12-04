@@ -20,6 +20,9 @@ __declspec(dllexport) void cf_map_begin(HWND window);
 __declspec(dllexport) BOOL cf_map_add_card(HWND window, int id, float x, float y,
     LPCWSTR title, LPCWSTR path, LPCWSTR steps, int approved, int selected, int active);
 __declspec(dllexport) BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int approved);
+__declspec(dllexport) BOOL cf_map_add_folder(HWND window, int id, LPCWSTR name, int heading);
+__declspec(dllexport) void cf_map_set_file_status(HWND window, int id, int status);
+__declspec(dllexport) void cf_map_reset_camera(HWND window, float zoom);
 __declspec(dllexport) void cf_map_select_evidence(HWND window, int id, int checked);
 __declspec(dllexport) void cf_map_evidence_header(HWND window, float x, float y, int count, int lines, int covered);
 __declspec(dllexport) float cf_map_height(HWND window, int id);
