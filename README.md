@@ -152,6 +152,8 @@ The sidebar uses the Codex ACP adapter. Install it with `npm install -g @agentcl
 
 Ask a question or request a change with **Send** or Enter. Code Flow sends the selected code and FlowGen explanation when available, along with recent turns for the same commit. The Codex session runs in read-only mode. An explicit edit request creates a single-file diff you can revise in chat. You can push a reviewed diff on your own open PR using **Push to PR**. Code Flow checks the remote commit before pushing and uses your existing Git identity and GitHub credentials.
 
+Code Flow saves the last open map and reopens it after checking the branch or PR. Saved diffs and flows are reused when both the reviewed commit and comparison base match. When Codex ACP supports restoring sessions, Code Flow reconnects to the saved session for the same PR comparison and checkout. A new session receives recent turns for the current review when there is no session to restore.
+
 Code Flow keeps chat history and review progress under `$XDG_STATE_HOME/code-flow`, defaulting to `~/.local/state/code-flow`. A lock protects each PR chat, and the checkout HEAD is checked before and after a response. **Stop** cancels a request. Each request has a 110-second deadline.
 
 For another repository, set `CODE_FLOW_REPO` to its GitHub owner/name, `CODE_FLOW_REVIEW_ROOT` to a separate clone, and `CODE_FLOW_PROTECTED_ROOT` to the main source checkout. Set `PI_CODING_AGENT_DIR` before installing the desktop launcher if you use a custom Pi profile for FlowGen.

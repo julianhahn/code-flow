@@ -3,7 +3,7 @@ use std::{collections::HashSet, sync::LazyLock};
 
 pub const COLUMNS: [&str; 5] = ["DBTypes", "Frontend", "Shared", "Backend", "Other"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FilePatch {
     pub status: String,
     pub old_path: String,

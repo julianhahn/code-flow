@@ -1,5 +1,6 @@
 //! ACP v1 stdio client for the Codex review agent.
 use super::{hide_console, str_field, Result};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -10,12 +11,50 @@ use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
 const READ_ONLY: &str = "read-only";
+const SESSION_MISSING: &str = "The saved Codex ACP session no longer exists.";
 const TURN_LIMIT: Duration = Duration::from_secs(110);
 
 pub(super) enum Update {
     Runtime(Value),
     Text(String),
     Status(&'static str),
+}
+
+pub(super) struct Resume<'a> {
+    pub(super) path: &'a Path,
+    pub(super) revision: &'a str,
+    pub(super) history: &'a str,
+}
+
+#[derive(Deserialize, Serialize)]
+struct SavedSession {
+    id: String,
+    cwd: String,
+    revision: String,
+}
+
+impl Resume<'_> {
+    fn load(&self, cwd: &str) -> Option<String> {
+        let saved: SavedSession = serde_json::from_slice(&std::fs::read(self.path).ok()?).ok()?;
+        (saved.cwd == cwd && saved.revision == self.revision && !saved.id.is_empty())
+            .then_some(saved.id)
+    }
+
+    fn save(&self, cwd: &str, id: &str) -> Result<()> {
+        let parent = self.path.parent().ok_or("Missing chat directory.")?;
+        let mut pending = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+        serde_json::to_writer(
+            &mut pending,
+            &SavedSession {
+                id: id.into(),
+                cwd: cwd.into(),
+                revision: self.revision.into(),
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        pending.persist(self.path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 fn command() -> Command {
@@ -51,13 +90,37 @@ pub(super) fn prompt(
     prompt_with(command(), root, text, cancel, update)
 }
 
+pub(super) fn resume_prompt(
+    root: &Path,
+    text: &str,
+    resume: Resume<'_>,
+    cancel: &AtomicBool,
+    update: impl FnMut(Update),
+) -> Result<()> {
+    run_prompt(command(), root, text, Some(resume), cancel, update)
+}
+
 fn prompt_with(
-    mut command: Command,
+    command: Command,
     root: &Path,
     text: &str,
     cancel: &AtomicBool,
+    update: impl FnMut(Update),
+) -> Result<()> {
+    run_prompt(command, root, text, None, cancel, update)
+}
+
+fn run_prompt(
+    mut command: Command,
+    root: &Path,
+    text: &str,
+    resume: Option<Resume<'_>>,
+    cancel: &AtomicBool,
     mut update: impl FnMut(Update),
 ) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Stopped.".into());
+    }
     let cwd = root.to_str().ok_or("The review path is not valid UTF-8.")?;
     let mut client = Client::start(&mut command, root)?;
     let initialized = client.call(
@@ -74,17 +137,49 @@ fn prompt_with(
     if initialized["protocolVersion"] != 1 {
         return Err("This Codex ACP adapter does not support protocol v1.".into());
     }
-    let setup = client.call(
-        "session/new",
-        json!({"cwd": cwd, "mcpServers": []}),
-        cancel,
-        None,
-        &mut update,
-    )?;
-    let session = setup["sessionId"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or("Codex ACP did not return a session ID.")?;
+    let capabilities = &initialized["agentCapabilities"];
+    let reconnect = if capabilities["sessionCapabilities"]["resume"].is_object() {
+        Some("session/resume")
+    } else if capabilities["loadSession"] == true {
+        Some("session/load")
+    } else {
+        None
+    };
+    let mut existing = None;
+    if let (Some(method), Some(id)) = (reconnect, resume.as_ref().and_then(|saved| saved.load(cwd)))
+    {
+        update(Update::Status("Resuming Codex ACP session…"));
+        // The adapter may replay old messages while loading. Only updates
+        // belonging to the subsequent prompt are forwarded to the sidebar.
+        match client.call(
+            method,
+            json!({"sessionId": id, "cwd": cwd, "mcpServers": []}),
+            cancel,
+            None,
+            &mut update,
+        ) {
+            Ok(setup) => existing = Some((id, setup)),
+            Err(error) if error == SESSION_MISSING => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let resumed = existing.is_some();
+    let (session, setup) = if let Some(existing) = existing {
+        existing
+    } else {
+        let setup = client.call(
+            "session/new",
+            json!({"cwd": cwd, "mcpServers": []}),
+            cancel,
+            None,
+            &mut update,
+        )?;
+        let id = setup["sessionId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or("Codex ACP did not return a session ID.")?;
+        (id.to_owned(), setup)
+    };
     if setup["modes"]["currentModeId"] != READ_ONLY
         && option_value(&setup, "mode") != Some(READ_ONLY)
     {
@@ -98,17 +193,33 @@ fn prompt_with(
             )
             .map_err(|error| format!("Could not enable read-only mode: {error}"))?;
     }
+    if !resumed && reconnect.is_some() {
+        if let Some(resume) = &resume {
+            if let Err(error) = resume.save(cwd, &session) {
+                eprintln!("Could not save ACP session: {error}");
+            }
+        }
+    }
     update(Update::Runtime(json!({
         "engine": "acp",
         "model": option_value(&setup, "model").or_else(|| setup["models"]["currentModelId"].as_str()),
         "effort": option_value(&setup, "thought_level"),
     })));
     update(Update::Status("Waiting for Codex ACP…"));
+    let text = if let Some(resume) = resume.filter(|resume| !resumed && !resume.history.is_empty())
+    {
+        format!(
+            "Earlier turns at this comparison (context only):\n{}\n\n{text}",
+            resume.history
+        )
+    } else {
+        text.to_owned()
+    };
     let result = client.call(
         "session/prompt",
         json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
         cancel,
-        Some(session),
+        Some(&session),
         &mut update,
     )?;
     match str_field(&result, "stopReason") {
@@ -230,6 +341,11 @@ impl Client {
                             "Sign in with `codex login`, then send your message again.".into()
                         );
                     }
+                    if matches!(method, "session/load" | "session/resume")
+                        && error["code"] == -32002
+                    {
+                        return Err(SESSION_MISSING.into());
+                    }
                     return Err(format!(
                         "Codex ACP {method}: {}",
                         str_field(error, "message")
@@ -323,11 +439,20 @@ lines.on('line', line => {
   const {id, method, params, result, error} = JSON.parse(line);
   if (method === 'initialize') {
     if (params.protocolVersion !== 1 || process.env.INITIAL_AGENT_MODE !== 'read-only') process.exit(2);
-    send({id,result:{protocolVersion:1}});
+    send({id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}});
   } else if (method === 'session/new') {
+    if (scenario === 'resume') process.exit(7);
     if (!params.cwd || params.mcpServers.length) process.exit(3);
     send({id,result:{sessionId:'fixture',modes:{currentModeId:'agent'},
       configOptions:[{id:'model',currentValue:'configured-model'}]}});
+  } else if (method === 'session/load') {
+    if (!['resume','missing'].includes(scenario) || params.sessionId !== 'fixture') process.exit(8);
+    if (scenario === 'missing') {
+      send({id,error:{code:-32002,message:'Resource not found',data:{sessionId:'fixture'}}});
+    } else {
+      chunk('fixture','previous reply replayed');
+      send({id,result:{modes:{currentModeId:'agent'}}});
+    }
   } else if (method === 'session/set_mode') {
     if (params.modeId !== 'read-only' || params.sessionId !== 'fixture') process.exit(4);
     if (scenario === 'no-mode') {
@@ -337,7 +462,10 @@ lines.on('line', line => {
       send({id,result:{}});
     }
   } else if (method === 'session/prompt') {
-    if (!readOnly || params.prompt[0].text !== 'test prompt' || params.sessionId !== 'fixture') process.exit(5);
+    const text = params.prompt[0].text;
+    if (!readOnly || !text.endsWith('test prompt') || params.sessionId !== 'fixture') process.exit(5);
+    if (scenario === 'resume' && text !== 'test prompt') process.exit(9);
+    if (scenario === 'missing' && !text.includes('previous history')) process.exit(10);
     promptId = id;
     chunk('unrelated','wrong session');
     chunk('fixture','review ');
@@ -383,6 +511,40 @@ lines.on('line', line => {
     }
 
     #[test]
+    fn reloads_saved_sessions_without_replaying_messages_and_recovers_missing_sessions() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("session.json");
+        let cancel = AtomicBool::new(false);
+        for scenario in ["normal", "resume", "missing"] {
+            let mut answer = String::new();
+            run_prompt(
+                fixture(root.path(), scenario),
+                root.path(),
+                "test prompt",
+                Some(Resume {
+                    path: &path,
+                    revision: "head:base",
+                    history: "previous history",
+                }),
+                &cancel,
+                |event| {
+                    if let Update::Text(text) = event {
+                        answer.push_str(&text);
+                    }
+                },
+            )
+            .unwrap();
+            assert_eq!(answer, "review answer");
+        }
+        let changed = Resume {
+            path: &path,
+            revision: "new-head:base",
+            history: "",
+        };
+        assert!(changed.load(root.path().to_str().unwrap()).is_none());
+    }
+
+    #[test]
     fn fails_closed_without_read_only_mode_and_stops_pending_turns() {
         let root = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
@@ -414,30 +576,41 @@ lines.on('line', line => {
     #[ignore = "requires a Codex account and a real ACP adapter"]
     fn codex_acp_smoke() {
         let root = tempfile::tempdir().unwrap();
-        let mut command = command();
-        if let Some(entry) = std::env::var_os("CODE_FLOW_ACP_SMOKE_ENTRY") {
-            command = Command::new("node");
-            command.arg(entry);
-        }
+        let adapter = || {
+            if let Some(entry) = std::env::var_os("CODE_FLOW_ACP_SMOKE_ENTRY") {
+                let mut cmd = Command::new("node");
+                cmd.arg(entry);
+                cmd
+            } else {
+                command()
+            }
+        };
         let git = Command::new("git")
             .arg("init")
             .current_dir(root.path())
             .output()
             .unwrap();
         assert!(git.status.success());
-        let mut answer = String::new();
-        prompt_with(
-            command,
-            &root.path().canonicalize().unwrap(),
-            "Reply with 'ACP ready'. Do not use any tools.",
-            &AtomicBool::new(false),
-            |event| {
-                if let Update::Text(text) = event {
-                    answer.push_str(&text)
-                }
-            },
-        )
-        .unwrap();
-        assert!(answer.contains("ACP ready"));
+        let cwd = root.path().canonicalize().unwrap();
+        let path = root.path().join("session.json");
+        let mut continued = false;
+        for (question, expected) in [
+            ("Remember the test phrase 'violet lantern'. Reply 'ACP ready'. Do not use tools.", "ACP ready"),
+            ("What test phrase did I ask you to remember? Reply with only the phrase and do not use tools.", "violet lantern"),
+        ] {
+            let mut answer = String::new();
+            run_prompt(
+                adapter(), &cwd, question,
+                Some(Resume { path: &path, revision: "fixture", history: "" }),
+                &AtomicBool::new(false),
+                |event| match event {
+                    Update::Text(text) => answer.push_str(&text),
+                    Update::Status("Resuming Codex ACP session…") => continued = true,
+                    _ => {}
+                },
+            ).unwrap();
+            assert!(answer.contains(expected), "{answer}");
+        }
+        assert!(continued);
     }
 }

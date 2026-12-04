@@ -18,7 +18,9 @@ pub(crate) mod definition;
 pub mod discussions;
 pub mod pi;
 pub(crate) mod pinned_sources;
+mod review_cache;
 pub(crate) mod review_edit;
+pub(crate) use review_cache::ViewKind;
 mod trace;
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -375,7 +377,7 @@ pub fn overview(root: &Path, branch: &str, number: Option<&str>) -> Result<Optio
     .map(Some)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Review {
     pub merge: String,
     pub head: String,
@@ -458,6 +460,18 @@ pub fn build(
     cancel: &AtomicBool,
     progress: impl Fn(usize, &str, f64),
 ) -> Result<Review> {
+    build_cached(root, branch, base, pr, cancel, progress, &state_dir())
+}
+
+fn build_cached(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+    progress: impl Fn(usize, &str, f64),
+    state: &Path,
+) -> Result<Review> {
     progress(0, "Checking the separate review clone…", 0.);
     let repo = Clone::open(root, Some(cancel))?;
     let _guard = repo.review_lock(true)?;
@@ -475,26 +489,94 @@ pub fn build(
         (
             repo.resolve(branch)?,
             repo.resolve(base)?,
-            format!("{}:branch:{branch}:base:{base}", repo.root.display()),
+            branch_scope(&repo.root, branch, base),
         )
     };
     progress(0, "Comparing commits…", 0.);
     let merge = repo.text(&["merge-base", &base_sha, &head])?;
     progress(0, &format!("Checking out {}…", &head[..10]), 0.);
     repo.clean()?;
-    repo.git(&["checkout", "--detach", "--no-overwrite-ignore", &head, "--"])?;
+    if repo.resolve("HEAD").ok().as_deref() != Some(&head)
+        || repo.text(&["symbolic-ref", "-q", "HEAD"]).is_ok()
+    {
+        repo.git(&["checkout", "--detach", "--no-overwrite-ignore", &head, "--"])?;
+    }
+    let cache = review_cache::Cache::new(state, &scope);
+    if let Some(review) = cache.diff(&scope, &head, &base_sha, &merge) {
+        if !cancel.load(Ordering::Relaxed) {
+            progress(2, "Opening saved diff…", 0.);
+            return Ok(review);
+        }
+        return Err("Review build cancelled.".into());
+    }
     let files = comparison_patches(&merge, &head, |args| repo.git(args), &progress)?;
     if cancel.load(Ordering::Relaxed) {
         return Err("Review build cancelled.".into());
     }
     progress(2, &format!("Preparing {} file cards…", files.len()), 0.);
-    Ok(Review {
+    let review = Review {
         merge,
         head,
         base: base_sha,
         files,
         scope,
-    })
+    };
+    if let Err(error) = cache.save_diff(&review) {
+        eprintln!("Could not save diff map: {error}");
+    }
+    Ok(review)
+}
+
+fn branch_scope(root: &Path, branch: &str, base: &str) -> String {
+    format!("{}:branch:{branch}:base:{base}", root.display())
+}
+
+pub(crate) fn saved_bundle(review: &Review, kind: ViewKind) -> Option<Option<Vec<u8>>> {
+    review_cache::Cache::new(&state_dir(), &review.scope)
+        .view()?
+        .bundle(review, Some(kind))
+}
+
+pub(crate) fn save_review_view(review: &Review, kind: ViewKind, bundle: Option<&[u8]>) {
+    if let Err(error) =
+        review_cache::Cache::new(&state_dir(), &review.scope).save_view(review, kind, bundle)
+    {
+        eprintln!("Could not save review view: {error}");
+    }
+}
+
+pub(crate) fn resume_review(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+) -> Result<Option<(Review, Option<Vec<u8>>)>> {
+    resume_cached(root, branch, base, pr, cancel, &state_dir())
+}
+
+fn resume_cached(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+    state: &Path,
+) -> Result<Option<(Review, Option<Vec<u8>>)>> {
+    let scope = if let Some(number) = pr.and_then(|meta| meta["number"].as_u64()) {
+        pr_scope(number)
+    } else {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        branch_scope(&root, branch, base)
+    };
+    let Some(saved) = review_cache::Cache::new(state, &scope).view() else {
+        return Ok(None);
+    };
+    if pr.is_none() && (branch.starts_with("origin/") || base.starts_with("origin/")) {
+        branches(root, true)?;
+    }
+    let review = build_cached(root, branch, base, pr, cancel, |_, _, _| {}, state)?;
+    Ok(saved.bundle(&review, None).map(|bundle| (review, bundle)))
 }
 
 /// Reconstruct the exact patches used for older approvals from local Git objects.

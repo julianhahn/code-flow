@@ -31,6 +31,13 @@ struct Recent {
     title: String,
 }
 
+#[derive(Serialize, Deserialize)]
+struct LastReview {
+    branch: String,
+    pr: Option<u64>,
+    base: String,
+}
+
 pub struct App {
     window: gtk::Window,
     root: PathBuf,
@@ -318,6 +325,19 @@ impl App {
         }
         eprintln!("Review clone: {}", self.root.display());
         self.watch_pr_revision();
+        if let Ok(bytes) = fs::read(self.state_dir.join("last-review.json")) {
+            if let Ok(saved) = serde_json::from_slice::<LastReview>(&bytes) {
+                self.base.set_text(&saved.base);
+                if let Some(pr) = saved.pr {
+                    self.mode.set_active(Some(1));
+                    self.pr.set_text(&pr.to_string());
+                } else {
+                    self.mode.set_active(Some(0));
+                    self.branch.set_text(&saved.branch);
+                }
+                self.load();
+            }
+        }
     }
 
     fn error(&self, error: String) {
@@ -674,14 +694,57 @@ impl App {
         self.status.set_text("Loading PR overview…");
         let root = self.root.clone();
         let name = branch.clone();
+        let base = self.base.text().trim().to_owned();
         self.task(
             true,
-            move || backend::overview(&root, &name, number.as_deref()),
-            move |app, metadata| {
+            move || {
+                let metadata = backend::overview(&root, &name, number.as_deref())?;
+                let cached = backend::resume_review(
+                    &root,
+                    &name,
+                    &base,
+                    metadata.as_ref(),
+                    &AtomicBool::new(false),
+                );
+                Ok((metadata, cached))
+            },
+            move |app, (metadata, cached)| {
                 app.selection.replace(Some((branch, metadata)));
                 app.show_overview();
+                match cached {
+                    Ok(Some((review, bundle))) => {
+                        app.cancel.replace(Some(Arc::new(AtomicBool::new(false))));
+                        app.sync_busy();
+                        app.progress.start();
+                        app.draw_map(&review, bundle.as_deref(), false, None);
+                    }
+                    Ok(None) => {}
+                    Err(error) => app.error(format!("Could not resume review: {error}")),
+                }
             },
         );
+    }
+
+    fn remember_open_map(&self) {
+        let selection = self.selection.borrow();
+        let Some((branch, pr)) = selection.as_ref() else {
+            return;
+        };
+        let saved = LastReview {
+            branch: branch.clone(),
+            pr: pr.as_ref().and_then(|pr| pr["number"].as_u64()),
+            base: self.base.text().trim().to_owned(),
+        };
+        let result = (|| -> io::Result<()> {
+            let mut pending = tempfile::NamedTempFile::new_in(&self.state_dir)?;
+            serde_json::to_writer(&mut pending, &saved)?;
+            pending.flush()?;
+            pending.persist(self.state_dir.join("last-review.json"))?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            eprintln!("Could not remember the open review: {error}");
+        }
     }
 
     fn discard_map(&self) {
@@ -888,6 +951,7 @@ impl App {
                                 Ok((review, Some(bundle))) if app.map_visible() => {
                                     match app.present_diagrams(&review,&bundle,false) {
                                         Ok(()) => {
+                                            app.remember_open_map();
                                             app.status.set_text(&format!("Diagrams ready · {} changed files · {}",review.files.len(),short(&review.head)));
                                             app.pinned.take();
                                             app.finish_generation();
@@ -1053,7 +1117,10 @@ impl App {
                     app.diagrams.show();
                 }
                 app.progress.finish();
-                if !generating { app.finish_generation(); }
+                if !generating {
+                    if !app.fallback_view.get() { app.remember_open_map(); }
+                    app.finish_generation();
+                }
             }),
         );
     }
@@ -1145,10 +1212,18 @@ fn review_bundle(
     progress: &dyn Fn(backend::authored::Progress<'_>),
     pi_selection: &backend::pi::Selection,
 ) -> backend::Result<Option<Vec<u8>>> {
-    if !by_flow || review.files.is_empty() {
-        return Ok(None);
+    let kind = match (by_flow, pi_mode) {
+        (false, _) => backend::ViewKind::Diff,
+        (true, None) => backend::ViewKind::Flows,
+        (true, Some(backend::authored::Mode::Overview)) => backend::ViewKind::Overview,
+        (true, Some(backend::authored::Mode::Diagrams)) => backend::ViewKind::Diagrams,
+    };
+    if let Some(bundle) = backend::saved_bundle(review, kind) {
+        return Ok(bundle);
     }
-    if let Some(mode) = pi_mode {
+    let bundle = if !by_flow || review.files.is_empty() {
+        None
+    } else if let Some(mode) = pi_mode {
         if mode == backend::authored::Mode::Diagrams {
             if let Err(e) = Canvas::restore_earlier_box_approvals(root, review, cancel) {
                 eprintln!("Could not restore earlier box approvals: {e}");
@@ -1156,10 +1231,19 @@ fn review_bundle(
         }
         let bundle =
             backend::authored::generate(root, review, cancel, progress, pi_selection, mode)?;
-        Ok(Some(bundle))
+        Some(bundle)
     } else {
-        backend::generate_flows(root, &review.merge, &review.head, Some(cancel)).map(Some)
+        Some(backend::generate_flows(
+            root,
+            &review.merge,
+            &review.head,
+            Some(cancel),
+        )?)
+    };
+    if !cancel.load(Ordering::Relaxed) {
+        backend::save_review_view(review, kind, bundle.as_deref());
     }
+    Ok(bundle)
 }
 
 fn bounded(text: &str, limit: usize) -> (&str, bool) {

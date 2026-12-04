@@ -118,6 +118,54 @@ impl Fixture {
 }
 
 #[test]
+fn reuses_saved_diff_and_view_until_remote_head_changes() {
+    let f = Fixture::new();
+    let state = f.temp.path().join("state");
+    git(&f.source, &["switch", "-c", "topic"]);
+    fs::write(f.source.join("review.txt"), "first change\n").unwrap();
+    let first = f.commit("First change");
+    git(&f.source, &["push", "-q", "origin", "topic"]);
+    branches(&f.clone, true).unwrap();
+    let cancel = AtomicBool::new(false);
+    let branch = "origin/topic";
+    let base = "origin/main";
+    let review = build_cached(&f.clone, branch, base, None, &cancel, |_, _, _| {}, &state).unwrap();
+    assert_eq!(review.head, first);
+    review_cache::Cache::new(&state, &review.scope)
+        .save_view(&review, ViewKind::Diff, None)
+        .unwrap();
+    let reused = std::cell::Cell::new(false);
+    build_cached(
+        &f.clone,
+        branch,
+        base,
+        None,
+        &cancel,
+        |_, status, _| {
+            if status == "Opening saved diff…" {
+                reused.set(true);
+            }
+        },
+        &state,
+    )
+    .unwrap();
+    assert!(reused.get());
+    let resumed = resume_cached(&f.clone, branch, base, None, &cancel, &state)
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.0.files, review.files);
+    assert!(resumed.1.is_none());
+
+    fs::write(f.source.join("review.txt"), "second change\n").unwrap();
+    let second = f.commit("Second change");
+    git(&f.source, &["push", "-q", "origin", "topic"]);
+    assert!(resume_cached(&f.clone, branch, base, None, &cancel, &state)
+        .unwrap()
+        .is_none());
+    assert_eq!(git(&f.clone, &["rev-parse", "origin/topic"]), second);
+}
+
+#[test]
 fn a_failed_middle_diagram_preserves_complete_diff_and_resumes_only_missing_work() {
     const CHILD: &str = "CODE_FLOW_RESUME_TEST_CHILD";
     if let Some(root) = env::var_os(CHILD) {

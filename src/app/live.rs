@@ -151,6 +151,12 @@ fn map_and_code_keeps_the_action_with_its_diff() {
     until("show the flow map", 10, || app.map_visible());
     wait_frame();
     let board = app.board.borrow().clone().unwrap();
+    let bundle_bytes = serde_json::to_vec(&bundle).unwrap();
+    backend::save_review_view(&review, backend::ViewKind::Diagrams, Some(&bundle_bytes));
+    assert_eq!(
+        backend::saved_bundle(&review, backend::ViewKind::Diagrams),
+        Some(Some(bundle_bytes))
+    );
     let columns = mapped_widget(board.widget.upcast_ref(), &|pane: &gtk::Paned| {
         pane.widget_name() == "code-flow-review-columns"
     })
