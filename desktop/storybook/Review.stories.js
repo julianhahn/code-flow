@@ -1,0 +1,45 @@
+import * as ui from "./components.js";
+
+export default { title: "Code Flow/Review", tags: ["visual"] };
+
+const story = (render, dark = false, tight = false) => ({render: () => ui.scene(render(), dark, tight)});
+export const Dashboard = story(ui.dashboard);
+export const PullRequestOverview = story(ui.overview);
+export const ReviewSource = story(ui.statusBar);
+export const FlowNavigation = story(ui.flowBar);
+export const ReviewProgress = story(() => ui.progress());
+export const MapToolbar = story(ui.mapToolbar);
+export const SelectedMapCard = story(() => ui.cardFrame(ui.mapCard(ui.card, true)), false, true);
+export const ApprovedMapCard = story(() => ui.cardFrame(ui.mapCard(ui.nextCard)), false, true);
+export const SelectedMapCardDark = story(() => ui.cardFrame(ui.mapCard(ui.card, true)), true, true);
+export const ConnectedMap = story(() => {
+  const map = ui.connectedMap();
+  map.classList.add("capture-map");
+  return map;
+}, false, true);
+export const FlowMap = story(ui.mapScene);
+export const EvidenceCard = story(ui.evidenceCard);
+export const ChangedFileFolders = story(ui.folders);
+export const StepHeader = story(ui.stepHeader);
+export const DiffToolbar = story(ui.diffToolbar);
+export const Diff = story(() => {
+  const panel = ui.diffView();
+  panel.classList.add("capture-diff");
+  return panel;
+}, false, true);
+export const DiffSelection = story(() => {
+  const panel = ui.diffView();
+  panel.classList.add("capture-diff", "selected-code");
+  return panel;
+}, false, true);
+export const ReviewFooter = story(ui.reviewFooter);
+export const Chat = story(() => ui.sideBar("Chat"));
+export const SidebarFiles = story(() => ui.sideBar("Files"));
+export const Conversations = story(() => ui.sideBar("Conversations"));
+export const Notes = story(() => ui.sideBar("Notes"));
+export const RefreshNotice = story(ui.refreshNotice);
+export const Shortcuts = story(ui.help);
+export const EditPreview = story(ui.editPreview);
+export const Review = story(() => ui.fullReview());
+export const ReviewWithSidebar = story(() => ui.fullReview("Chat"));
+export const ReviewDark = story(() => ui.fullReview("Chat"), true);

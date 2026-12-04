@@ -2,7 +2,7 @@ name: Desktop
 
 on:
   pull_request:
-    branches: [main, codex/rust-core-release]
+    branches: [main, codex/rust-core-release, codex/native-desktop-updates]
   push:
     branches: [main]
     tags: ['v*.*.*']
@@ -70,11 +70,39 @@ jobs:
         run: cargo test --workspace --release --locked
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/code-flow-tests
+      - name: Prepare Windows screenshot directories
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/native-captures" | Out-Null
+          "CODE_FLOW_NATIVE_CAPTURES=$env:RUNNER_TEMP/native-captures" >> $env:GITHUB_ENV
       - name: Package the native executable
         env:
           PLATFORM: ${{ matrix.platform }}
         shell: bash
         run: bash scripts/package-desktop.sh "$PLATFORM"
+      - name: Test the offline desktop review service
+        shell: bash
+        run: |
+          binary=target/release/code-flow
+          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
+          python tests/desktop_service.py "$binary"
+      - name: Compare Windows map card renders with Storybook
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CODE_FLOW_CHROMIUM = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          npm --prefix desktop/storybook ci
+          npm --prefix desktop/storybook run build
+          npm --prefix desktop/storybook run capture -- "$env:RUNNER_TEMP/storybook-captures"
+          python -m pip install Pillow
+          python tests/visual/windows_parity.py "$env:RUNNER_TEMP/storybook-captures" "$env:CODE_FLOW_NATIVE_CAPTURES" "$env:RUNNER_TEMP/visual-comparisons"
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-visual-comparisons
+          path: ${{ runner.temp }}/visual-comparisons
+          if-no-files-found: ignore
       - name: Test the packaged Linux installer
         if: runner.os == 'Linux'
         shell: bash

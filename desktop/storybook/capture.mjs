@@ -1,0 +1,38 @@
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import { mkdir, readFile } from "node:fs/promises";
+import { extname, resolve, sep } from "node:path";
+
+const root = resolve("storybook-static");
+const destination = resolve(process.argv[2] ?? "visual-output");
+const mime = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json"};
+const server = createServer(async (req, res) => {
+  const name = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
+  const path = resolve(root, "." + name);
+  if (!path.startsWith(root + sep)) { res.writeHead(404).end(); return; }
+  try {
+    res.writeHead(200, {"Content-Type": mime[extname(path)] ?? "application/octet-stream"});
+    res.end(await readFile(path));
+  } catch { res.destroy(); }
+});
+await new Promise((ok, fail) => server.once("error", fail).listen(0, "127.0.0.1", ok));
+let browser;
+try {
+  const origin = "http://127.0.0.1:" + server.address().port;
+  await mkdir(destination, {recursive: true});
+  const index = JSON.parse(await readFile(resolve(root, "index.json"), "utf8"));
+  browser = await chromium.launch({executablePath: process.env.CODE_FLOW_CHROMIUM || undefined});
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 1});
+  for (const story of Object.values(index.entries).filter(entry => entry.type === "story")) {
+    await page.goto(origin + "/iframe.html?id=" + story.id + "&viewMode=story");
+    const component = page.locator("#storybook-root .scene");
+    await component.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const selector = story.id.includes("map-card") ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
+    const target = selector ? component.locator(selector) : component;
+    await target.screenshot({path: resolve(destination, story.id + ".png"), animations: "disabled"});
+  }
+} finally {
+  await browser?.close();
+  server.close();
+}

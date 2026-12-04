@@ -1,0 +1,15 @@
+{
+  "name": "code-flow-storybook",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "storybook": "storybook dev --port 6006",
+    "build": "storybook build",
+    "capture": "node capture.mjs"
+  },
+  "devDependencies": {
+    "@storybook/html-vite": "11.0.2",
+    "playwright": "1.65.2",
+    "storybook": "11.0.2"
+  }
+}

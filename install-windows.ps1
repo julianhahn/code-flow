@@ -50,6 +50,10 @@ try {
     $desktopClient = Join-Path $PSScriptRoot 'payload/code-flow-winforms.exe'
     if (Test-Path -LiteralPath $desktopClient -PathType Leaf) {
         Copy-Item -LiteralPath $desktopClient -Destination $Destination -Force
+        $renderer = Join-Path $PSScriptRoot 'payload/code-flow-map.dll'
+        if (Test-Path -LiteralPath $renderer -PathType Leaf) {
+            Copy-Item -LiteralPath $renderer -Destination $Destination -Force
+        }
         $null = New-Item -ItemType File -Path (Join-Path $Destination 'desktop-install') -Force
     }
     # The desktop launch gets the same Git, Node and Pi configuration as this shell.

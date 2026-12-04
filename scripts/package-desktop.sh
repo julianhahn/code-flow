@@ -21,9 +21,23 @@ case "$platform" in
         ;;
     windows-x64)
         compiler="$(cygpath -u "$SYSTEMROOT")/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        node desktop/windows/generate-palette.mjs "$stage/palette.h"
+        g++ -std=c++17 -O2 -Wall -Wextra -I "$stage" -shared -static \
+            desktop/windows/map-renderer.cpp -o "$stage/payload/code-flow-map.dll" \
+            -ld3d11 -ld2d1 -ldwrite -ldxgi -lcomctl32
+        g++ -std=c++17 -O2 -Wall -Wextra -municode -static \
+            desktop/windows/map-renderer-visual.cpp -L "$stage/payload" -l:code-flow-map.dll \
+            -o "$stage/payload/map-renderer-visual.exe" -lgdi32
+        if [[ -n "${CODE_FLOW_NATIVE_CAPTURES:-}" ]]; then
+            "$stage/payload/map-renderer-visual.exe" "$CODE_FLOW_NATIVE_CAPTURES"
+        fi
+        rm -- "$stage/palette.h" "$stage/payload/map-renderer-visual.exe"
         MSYS2_ARG_CONV_EXCL='*' "$compiler" /nologo /target:winexe /codepage:65001 \
             /reference:System.Web.Extensions.dll "/win32icon:$(cygpath -w code-flow.ico)" \
-            "/out:$(cygpath -w "$stage/payload/code-flow-winforms.exe")" "$(cygpath -w desktop/windows/ReviewWindow.cs)"
+            "/win32manifest:$(cygpath -w desktop/windows/ReviewWindow.manifest)" \
+            "/out:$(cygpath -w "$stage/payload/code-flow-winforms.exe")" \
+            "$(cygpath -w desktop/windows/ReviewWindow.cs)" "$(cygpath -w desktop/windows/MapSurface.cs)" \
+            "$(cygpath -w desktop/windows/DiffSurface.cs)"
         ;;
 esac
 install -m 755 "$installer" "$stage/$installer"

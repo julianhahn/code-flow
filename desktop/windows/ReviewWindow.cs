@@ -19,8 +19,10 @@ sealed class ReviewWindow : Form
     readonly Label heading = new Label { AutoSize = false, Dock = DockStyle.Fill };
     readonly Label path = new Label { AutoSize = false, Dock = DockStyle.Fill, AutoEllipsis = true };
     readonly ComboBox steps = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly MapSurface surface = new MapSurface();
     readonly TreeView map = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
     readonly RichTextBox diff = CodeView();
+    readonly DiffSurface codeSurface = new DiffSurface();
     readonly RichTextBox conversation = CodeView();
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
@@ -28,6 +30,7 @@ sealed class ReviewWindow : Form
     readonly Button update = new Button { AutoSize = true, Visible = false };
     Process backend;
     bool painting, busy;
+    Dictionary<string, object> visualState;
     int index;
     List<Dictionary<string, object>> items = new List<Dictionary<string, object>>();
 
@@ -56,7 +59,7 @@ sealed class ReviewWindow : Form
         Controls.Add(side);
         var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(6) };
         Controls.Add(toolbar);
-        toolbar.BringToFront();
+        side.BringToFront();
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
         baseRef.Visible = false;
@@ -67,7 +70,33 @@ sealed class ReviewWindow : Form
 
         var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
         side.Panel1.Controls.Add(body);
+        var mapBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(3), WrapContents = false };
+        var mapMode = Button("List", () => { });
+        mapMode.Click += (sender, e) => {
+            if (!surface.Available) return;
+            surface.Visible = !surface.Visible;
+            map.Visible = !surface.Visible;
+            mapMode.Text = surface.Visible ? "List" : "Map";
+        };
+        mapBar.Controls.AddRange(new Control[] { new Label { AutoSize = true, Text = "Flow map", Padding = new Padding(3) },
+            Button("−", () => surface.Zoom(0.8f)), Button("+", () => surface.Zoom(1.25f)),
+            Button("Fit", surface.Fit), mapMode });
+        body.Panel1.Controls.Add(mapBar);
+        body.Panel1.Controls.Add(surface);
         body.Panel1.Controls.Add(map);
+        surface.BringToFront();
+        surface.Picked += hit => {
+            if (hit.Card >= items.Count) return;
+            if (hit.Approval != 0) {
+                var action = Request("approve", "index", hit.Card);
+                action.Add("value", !Equals(Value(items[hit.Card], "approved"), true));
+                SendReview(action);
+            } else {
+                var action = Request("select", "index", hit.Card);
+                action.Add("step", Math.Max(0, hit.Step));
+                SendReview(action);
+            }
+        };
         var reader = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 5 };
         heading.Font = new Font(Font.FontFamily, 17, FontStyle.Bold);
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
@@ -79,10 +108,23 @@ sealed class ReviewWindow : Form
         reader.Controls.Add(heading);
         reader.Controls.Add(steps);
         reader.Controls.Add(path);
-        reader.Controls.Add(diff);
+        var codeView = new Panel { Dock = DockStyle.Fill };
+        codeView.Controls.Add(diff);
+        codeView.Controls.Add(codeSurface);
+        codeSurface.BringToFront();
+        reader.Controls.Add(codeView);
         var nav = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true };
         reader.Controls.Add(nav);
-        nav.Controls.AddRange(new Control[] { Button("Previous", () => MoveSelection(-1)), Button("Next", () => MoveSelection(1)), approve });
+        var textView = Button("Text view", () => { });
+        textView.Click += (sender, e) => {
+            if (!codeSurface.Available) return;
+            codeSurface.Visible = !codeSurface.Visible;
+            diff.Visible = !codeSurface.Visible;
+            textView.Text = codeSurface.Visible ? "Text view" : "Code view";
+            if (diff.Visible && visualState != null)
+                RenderDiff(Field(visualState, "diff"), Value(visualState, "row"), ArrayField(visualState, "syntax"));
+        };
+        nav.Controls.AddRange(new Control[] { Button("Previous", () => MoveSelection(-1)), Button("Next", () => MoveSelection(1)), textView, approve });
         approve.Click += (sender, e) => Approve();
 
         var chat = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(9), ColumnCount = 1, RowCount = 3 };
@@ -103,7 +145,16 @@ sealed class ReviewWindow : Form
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
         Shown += (sender, e) => {
-            body.SplitterDistance = Math.Max(220, body.Width / 3);
+            body.SplitterDistance = Math.Max(220, body.Width * 2 / 5);
+            // Creating the HWND initializes the GPU surface before the first response.
+            var mapHandle = surface.Handle;
+            surface.Visible = surface.Available;
+            map.Visible = !surface.Available;
+            mapMode.Visible = surface.Available;
+            var diffHandle = codeSurface.Handle;
+            codeSurface.Visible = codeSurface.Available;
+            diff.Visible = !codeSurface.Available;
+            textView.Visible = codeSurface.Available;
             side.SplitterDistance = Math.Max(350, side.Width * 3 / 4);
             Send(Request("check-update"), result => {
                 if (result == null) return;
@@ -125,10 +176,12 @@ sealed class ReviewWindow : Form
                 return;
             switch (e.KeyCode) {
                 case Keys.Enter: case Keys.V: case Keys.Space:
-                    if (e.Modifiers != Keys.None || diff.ContainsFocus || conversation.ContainsFocus) return;
+                    if (e.Modifiers != Keys.None || codeSurface.ContainsFocus || diff.ContainsFocus || conversation.ContainsFocus) return;
                     Approve(); break;
-                case Keys.Left: if (diff.ContainsFocus) return; MoveSelection(-1); break;
-                case Keys.Right: if (diff.ContainsFocus) return; MoveSelection(1); break;
+                case Keys.Left: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; MoveSelection(-1); break;
+                case Keys.Right: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; MoveSelection(1); break;
+                case Keys.Up: if (!surface.ContainsFocus) return; MoveStep(-1); break;
+                case Keys.Down: if (!surface.ContainsFocus) return; MoveStep(1); break;
                 default: return;
             }
             e.SuppressKeyPress = true;
@@ -236,6 +289,13 @@ sealed class ReviewWindow : Form
     { Send(request, data => { if (data != null) Render(data); }); }
 
     void MoveSelection(int offset) { SelectItem(index + offset); }
+
+    void MoveStep(int offset)
+    {
+        int step = steps.SelectedIndex + offset;
+        if (step < 0 || step >= steps.Items.Count) MoveSelection(offset);
+        else SendReview(Request("step", "index", step));
+    }
     void SelectItem(int selected)
     {
         if (selected >= 0 && selected < items.Count)
@@ -253,7 +313,7 @@ sealed class ReviewWindow : Form
         string prompt = question.Text.Trim();
         if (prompt.Length == 0 || busy) return;
         var request = Request("ask", "question", prompt);
-        request.Add("selection", diff.SelectedText);
+        request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
         conversation.AppendText("You\n" + prompt + "\n\n");
         question.Clear();
         Send(request, data => {
@@ -282,6 +342,7 @@ sealed class ReviewWindow : Form
     void Render(Dictionary<string, object> data)
     {
         painting = true;
+        visualState = data;
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
         if (!target.Focused) {
             var pr = Field(data, "pr");
@@ -290,6 +351,25 @@ sealed class ReviewWindow : Form
             baseRef.Text = Field(data, "base");
         }
         index = Convert.ToInt32(Value(data, "selected"));
+        if (surface.Available) {
+            int evidence = 0;
+            var cards = items.Select((item, id) => {
+                bool box = Field(item, "kind") == "box";
+                int slot = box ? 0 : evidence++;
+                return new MapSurface.Card {
+                    Id = id, Title = Field(item, "title"), Path = Field(item, "path").Split('/').Last(),
+                    Group = box ? Convert.ToInt32(Value(item, "group")) : int.MaxValue,
+                    Depth = box ? Convert.ToInt32(Value(item, "depth")) : slot / 2,
+                    Column = box ? Convert.ToInt32(Value(item, "column")) : slot % 2,
+                    Steps = ArrayField(item, "steps").Select(Convert.ToString).ToArray(),
+                    Approved = Equals(Value(item, "approved"), true)
+                };
+            }).ToList();
+            var edges = ArrayField(data, "connections").Cast<System.Collections.IEnumerable>()
+                .Select(pair => pair.Cast<object>().Select(Convert.ToInt32).ToArray());
+            surface.ShowReview(Field(data, "head") + Field(data, "base") + items.Count, cards, edges,
+                index, Convert.ToInt32(Value(data, "step")));
+        }
         status.Text = Field(data, "approved") + " / " + Field(data, "boxes") + " boxes approved";
         map.BeginUpdate();
         map.Nodes.Clear();
@@ -320,7 +400,22 @@ sealed class ReviewWindow : Form
         approve.Enabled = active != null;
         bool marked = active != null && Equals(Value(itemSelected, "approved"), true);
         approve.Text = marked ? "Undo approval" : "Approve and continue";
-        RenderDiff(Field(data, "diff"), Value(data, "row"), ArrayField(data, "syntax"));
+        var tokens = ArrayField(data, "syntax");
+        if (codeSurface.Available) {
+            var code = ArrayField(data, "code_rows").Cast<Dictionary<string, object>>().Select(row =>
+                new DiffSurface.Line { Number = Field(row, "number"), Sign = Field(row, "sign"),
+                    Kind = Field(row, "kind"), Text = Field(row, "text") }).ToList();
+            var spans = tokens.Cast<System.Collections.IEnumerable>().Select(span => {
+                var values = span.Cast<object>().ToArray();
+                return new DiffSurface.Token {
+                    Kind = Convert.ToString(values[0]), Row = Convert.ToInt32(values[1]),
+                    First = Convert.ToInt32(values[4]), Last = Convert.ToInt32(values[5])
+                };
+            });
+            codeSurface.ShowDiff(Field(data, "head") + Field(data, "base") + "|" + path.Text,
+                code, spans, Value(data, "row") == null ? -1 : Convert.ToInt32(Value(data, "row")));
+        }
+        if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
         painting = false;
     }
 
@@ -344,8 +439,8 @@ sealed class ReviewWindow : Form
             if (row >= lines.Length) continue;
             int first = Convert.ToInt32(span[2]);
             int last = Convert.ToInt32(span[3]);
-            int start = Utf16Index(lines[row], first);
-            int end = Utf16Index(lines[row], last);
+            int start = DiffSurface.Utf16Index(lines[row], first);
+            int end = DiffSurface.Utf16Index(lines[row], last);
             diff.Select(diff.GetFirstCharIndexFromLine(row) + start, end - start);
             switch (Convert.ToString(span[0])) {
                 case "definition": case "call": diff.SelectionColor = Color.FromArgb(0, 76, 146); break;
@@ -359,14 +454,6 @@ sealed class ReviewWindow : Form
         int position = focusedRow < 0 ? 0 : diff.GetFirstCharIndexFromLine(focusedRow);
         diff.Select(Math.Max(0, position), 0);
         diff.ScrollToCaret();
-    }
-
-    static int Utf16Index(string line, int count)
-    {
-        int position = 0;
-        for (int i = 0; i < count && position < line.Length; i++)
-            position += Char.IsHighSurrogate(line[position]) && position + 1 < line.Length ? 2 : 1;
-        return position;
     }
 
     [STAThread]
