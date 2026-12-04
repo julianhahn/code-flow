@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+
+sealed class DiffSurface : Control
+{
+    const string Library = "code-flow-map.dll";
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct Hit
+    {
+        public int Row, Column;
+    }
+
+    [DllImport(Library)] static extern bool cf_map_attach(IntPtr window);
+    [DllImport(Library)] static extern void cf_map_theme(IntPtr window, bool dark);
+    [DllImport(Library)] static extern void cf_map_commit(IntPtr window);
+    [DllImport(Library)] static extern void cf_diff_begin(IntPtr window);
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern void cf_diff_row(IntPtr window, string number, string sign, string text, int kind);
+    [DllImport(Library)] static extern void cf_diff_token(IntPtr window, int row, int first, int last, int kind);
+    [DllImport(Library)] static extern void cf_diff_focus(IntPtr window, int row);
+    [DllImport(Library)] static extern void cf_diff_scroll(IntPtr window, float dx, float dy);
+    [DllImport(Library)] static extern Hit cf_diff_hit(IntPtr window, float x, float y);
+    [DllImport(Library)] static extern void cf_diff_select(IntPtr window, int firstRow, int firstColumn, int lastRow, int lastColumn);
+
+    public sealed class Line
+    {
+        public string Number, Sign, Text, Kind, File;
+    }
+
+    public sealed class Token
+    {
+        public string Kind;
+        public int Row, First, Last;
+    }
+
+    public bool Available { get; private set; }
+    public event Action<string, int, int> DefinitionRequested;
+    string revision;
+    IList<Line> lines = new List<Line>();
+    Hit anchor = new Hit { Row = -1 }, end = new Hit { Row = -1 };
+    Point mouse;
+    readonly Timer selectionScroll = new Timer { Interval = 16 };
+
+    public DiffSurface()
+    {
+        Dock = DockStyle.Fill;
+        TabStop = true;
+        Cursor = Cursors.IBeam;
+        AccessibleName = "Code changes";
+        AccessibleDescription = "Control-click a name to open its definition. Control+C copies selected code. Use Text view for keyboard access.";
+        SetStyle(ControlStyles.Selectable | ControlStyles.Opaque, true);
+        selectionScroll.Tick += (sender, args) => {
+            if (!Capture || !Available) {
+                selectionScroll.Stop();
+                return;
+            }
+            float offset = mouse.Y < 0 ? Math.Max(-48, mouse.Y)
+                : mouse.Y >= ClientSize.Height ? Math.Min(48, mouse.Y - ClientSize.Height + 1) : 0;
+            if (offset != 0) {
+                cf_diff_scroll(Handle, 0, offset);
+                Extend(mouse);
+            }
+        };
+        Disposed += (sender, args) => selectionScroll.Dispose();
+    }
+
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_capture(IntPtr window, string path);
+
+    public bool CaptureFrame(string path)
+    {
+        return Available && cf_map_capture(Handle, path);
+    }
+
+    public void SetDark(bool dark)
+    {
+        if (Available) cf_map_theme(Handle, dark);
+    }
+
+    protected override void OnHandleCreated(EventArgs args)
+    {
+        base.OnHandleCreated(args);
+        try { Available = cf_map_attach(Handle); }
+        catch (DllNotFoundException) { Available = false; }
+        catch (BadImageFormatException) { Available = false; }
+        revision = null;
+        if (Available) {
+            cf_diff_begin(Handle);
+            cf_map_theme(Handle, SystemColors.Window.GetBrightness() < 0.45f);
+        }
+    }
+
+    public void ShowDiff(string key, IList<Line> source, IEnumerable<Token> tokens, int focus)
+    {
+        if (!IsHandleCreated || !Available) return;
+        if (revision != key) {
+            revision = key;
+            lines = source;
+            anchor = end = new Hit { Row = -1 };
+            cf_diff_begin(Handle);
+            foreach (var line in lines) {
+                var kind = line.Kind == "inserted" ? 1 : line.Kind == "deleted" ? 2 :
+                    line.Kind == "heading" ? 3 : line.Kind == "metadata" ? 4 : 0;
+                cf_diff_row(Handle, line.Number, line.Sign, line.Text, kind);
+            }
+            foreach (var token in tokens) {
+                if (token.Row < 0 || token.Row >= lines.Count) continue;
+                int kind;
+                switch (token.Kind) {
+                    case "keyword": kind = 0; break;
+                    case "definition": case "call": kind = 1; break;
+                    case "string": kind = 2; break;
+                    case "constant": kind = 3; break;
+                    case "comment": kind = 4; break;
+                    case "type": kind = 5; break;
+                    default: continue;
+                }
+                var text = lines[token.Row].Text;
+                cf_diff_token(Handle, token.Row, Utf16Index(text, token.First), Utf16Index(text, token.Last), kind);
+            }
+        }
+        cf_diff_focus(Handle, focus);
+        cf_map_commit(Handle);
+    }
+
+    public static int Utf16Index(string line, int count)
+    {
+        int position = 0;
+        for (int i = 0; i < count && position < line.Length; i++)
+            position += Char.IsHighSurrogate(line[position]) && position + 1 < line.Length ? 2 : 1;
+        return position;
+    }
+
+    public string SelectedFile
+    {
+        get {
+            if (anchor.Row < 0 || end.Row < 0) return null;
+            var first = lines[anchor.Row].File;
+            return first == lines[end.Row].File ? first : "";
+        }
+    }
+
+    public string SelectedText
+    {
+        get {
+            if (anchor.Row < 0 || end.Row < 0) return "";
+            Hit first, last;
+            SortedSelection(out first, out last);
+            var text = new StringBuilder();
+            for (int index = first.Row; index <= last.Row; index++) {
+                string line = lines[index].Text;
+                int begin = index == first.Row ? Math.Min(first.Column, line.Length) : 0;
+                int finish = index == last.Row ? Math.Min(last.Column, line.Length) : line.Length;
+                if (index != first.Row) text.AppendLine();
+                text.Append(line, begin, Math.Max(0, finish - begin));
+            }
+            return text.ToString();
+        }
+    }
+
+    void SortedSelection(out Hit first, out Hit last)
+    {
+        bool forward = anchor.Row < end.Row || (anchor.Row == end.Row && anchor.Column <= end.Column);
+        first = forward ? anchor : end;
+        last = forward ? end : anchor;
+    }
+
+    void Extend(Point point)
+    {
+        end = cf_diff_hit(Handle, point.X, point.Y);
+        Hit first, last;
+        SortedSelection(out first, out last);
+        cf_diff_select(Handle, first.Row, first.Column, last.Row, last.Column);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (!Available || e.Button != MouseButtons.Left) return;
+        Focus();
+        var hit = cf_diff_hit(Handle, e.X, e.Y);
+        if (ModifierKeys == Keys.Control && hit.Row >= 0 && hit.Row < lines.Count) {
+            var line = lines[hit.Row];
+            int number;
+            if (line.Kind != "deleted" && int.TryParse(line.Number, out number) &&
+                hit.Column >= 0 && hit.Column < line.Text.Length) {
+                char character = line.Text[hit.Column];
+                if (Char.IsLetterOrDigit(character) || character == '_' || character == '$') {
+                    if (DefinitionRequested != null) DefinitionRequested(line.File, number, hit.Column + 1);
+                    return;
+                }
+            }
+        }
+        Capture = true;
+        selectionScroll.Start();
+        mouse = e.Location;
+        anchor = hit;
+        Extend(e.Location);
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        mouse = e.Location;
+        if (Available && Capture) Extend(mouse);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (!Available || !Capture) return;
+        Extend(e.Location);
+        Capture = false;
+        selectionScroll.Stop();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!Available) return;
+        float offset = -e.Delta * 0.45f;
+        bool horizontal = ModifierKeys == Keys.Shift;
+        cf_diff_scroll(Handle, horizontal ? offset : 0, horizontal ? 0 : offset);
+        if (Capture) Extend(mouse);
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys keys)
+    {
+        if (keys == (Keys.Control | Keys.C)) {
+            var text = SelectedText;
+            if (text.Length != 0) Clipboard.SetText(text);
+            return true;
+        }
+        return base.ProcessCmdKey(ref message, keys);
+    }
+}

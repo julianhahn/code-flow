@@ -92,7 +92,7 @@ impl ReviewSession {
         Ok(())
     }
 
-    fn set_rows(
+    pub(super) fn set_rows(
         &self,
         file: usize,
         patch: &FilePatch,

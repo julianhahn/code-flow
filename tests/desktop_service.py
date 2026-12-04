@@ -1,0 +1,176 @@
+"""Exercise the native clients' Rust service against the offline review fixture."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "visual"))
+from fixture import prepare
+
+
+def seed_diagram(workspace):
+    state = workspace / "state" / "code-flow" / "review-cache-v1"
+    (cached,) = state.glob("*/diff.json")
+    comparison = json.loads(cached.read_text(encoding="utf-8"))
+    path = "apps/docs-frontend/src/Review.tsx"
+    nodes = [
+        {"id": "review", "title": "Open the review", "file": path, "layer": "Editor",
+         "sequence": 0, "depth": 0, "anchors": [
+             {"kind": "call", "line": 1, "show": "Open the publishing controls."},
+             {"kind": "return", "line": 2, "show": "Show the publish button."},
+         ]},
+        {"id": "publish", "title": "Apply the change", "file": "pkgs/docs-worker/src/publish.ts",
+         "layer": "Worker", "sequence": 0, "depth": 1, "anchors": [
+             {"kind": "return", "line": 1, "show": "Mark the document as published."},
+         ]},
+    ]
+    edges = [{"from": "review", "to": "publish", "kind": "call", "label": "Publish"}]
+    bundle = {
+        "format": "flowgen-pr-review-v1", "head": comparison["head"], "merge": comparison["merge"],
+        "flows": [{
+            "title": "Publish the document",
+            "graph": {"nodes": nodes, "edges": edges},
+            "steps": [{"purpose": "Publish the document", "node": "review",
+                       "files": [file["path"] for file in comparison["files"]]}],
+        }],
+    }
+    cached.with_name("view.json").write_text(json.dumps({
+        **{key: comparison[key] for key in ["head", "merge", "base"]},
+        "kind": "Diagrams", "bundle": json.dumps(bundle),
+    }), encoding="utf-8")
+
+
+def exercise(binary, workspace):
+    env = prepare(workspace)
+    env["CODE_FLOW_REPO"] = "plancraft/plancraft"
+    env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "plancraft-review")
+
+    def exchange(*requests, expect_error=False):
+        result = subprocess.run(
+            [str(binary), "--desktop-service"],
+            input="".join(json.dumps(request) + "\n" for request in requests),
+            text=True,
+            encoding="utf-8",
+            stdout=subprocess.PIPE,
+            env=env,
+            timeout=90,
+            check=True,
+        )
+        messages = [json.loads(response) for response in result.stdout.splitlines()]
+        assert len(messages) == len(requests), messages
+        if expect_error:
+            return messages[-1]["error"]
+        return [message["ok"] for message in messages]
+
+    _, board = exchange(
+        {"op": "ping"},
+        {"op": "open", "branch": "origin/feature/publishing", "base": "origin/main"},
+    )
+    assert board["head"]
+    file = next(index for index, item in enumerate(board["items"])
+                if item["kind"] == "file" and item["path"].endswith("/Review.tsx"))
+    _, focused, advanced, again, undone = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": file},
+        {"op": "approve", "value": True},
+        {"op": "select", "index": file},
+        {"op": "approve", "value": False},
+    )
+    assert focused["path"].endswith("/Review.tsx"), focused["path"]
+    assert "Publish" in focused["diff"]
+    assert any(span[0] == "definition" for span in focused["syntax"]), focused["syntax"]
+    ordered_files = [entry["index"] for entry in board["folder_map"]["files"]]
+    assert advanced["selected"] == ordered_files[ordered_files.index(file) + 1]
+    assert again["items"][file]["approved"] is True
+    assert undone["items"][file]["approved"] is False
+    (resumed,) = exchange({"op": "resume"})
+    assert resumed["head"] == board["head"]
+    assert resumed["items"][file]["approved"] is False
+
+    seed_diagram(workspace)
+    graph, focus, approved, unfocused = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": 0, "step": 1},
+        {"op": "approve", "index": 0, "value": True},
+        {"op": "approve", "index": 0, "value": False},
+    )
+    assert graph["connections"] == [[0, 1]]
+    assert graph["items"][0]["steps"][1] == "Show the publish button."
+    assert focus["path"].endswith("Review.tsx") and focus["row"] is not None
+    assert focus["code_rows"][focus["row"]]["kind"] == "inserted"
+    assert approved["items"][0]["approved"] is True and approved["selected"] == 1
+    assert unfocused["items"][0]["approved"] is False and unfocused["selected"] == 0
+    _, first, second_step, next_box, previous_step = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": 0, "step": 0},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": -1},
+    )
+    assert (first["selected"], first["step"]) == (0, 0)
+    assert (second_step["selected"], second_step["step"]) == (0, 1)
+    assert (next_box["selected"], next_box["step"]) == (1, 0)
+    assert (previous_step["selected"], previous_step["step"]) == (0, 1)
+    _, folder, filtered, selected_spec = exchange(
+        {"op": "resume"},
+        {"op": "folders"},
+        {"op": "folders", "hide_specs": True},
+        {"op": "select", "index": next(i for i, item in enumerate(graph["items"]) if item["path"].endswith("model.spec.ts"))},
+    )
+    assert folder["active_flow"] is None and folder["path"].endswith("document.ts")
+    assert [entry["column"] for entry in folder["folder_map"]["files"]] == [
+        "DBTypes", "DBTypes", "DBTypes", "Frontend", "Shared", "Backend", "Other",
+    ]
+    assert filtered["folder_map"]["visible"] == 6 and filtered["folder_map"]["hide_specs"]
+    assert selected_spec["path"].endswith("model.spec.ts") and not selected_spec["folder_map"]["hide_specs"]
+    _, _, cached_folder = exchange(
+        {"op": "resume"}, {"op": "folders"},
+        {"op": "navigate", "unit": "box", "direction": 1, "known_folder": folder["folder_map"]["key"]},
+    )
+    assert "files" not in cached_folder["folder_map"]
+    assert cached_folder["path"].endswith("model.spec.ts")
+    assert "changed file" in exchange(
+        {"op": "resume"},
+        {"op": "definition", "path": "../source.ts", "line": 1, "column": 1},
+        expect_error=True,
+    )
+
+    (review,) = exchange({"op": "resume", "flow_diff": True})
+    flow = review["flow_diff"]
+    assert sum(row["kind"] == "heading" for row in flow["rows"]) > 1
+    assert flow["rows"][flow["row"]]["file"].endswith("Review.tsx")
+    _, cached = exchange(
+        {"op": "resume", "flow_diff": True},
+        {"op": "select", "index": 1, "flow_diff": True, "known_flow": flow["key"]},
+    )
+    assert cached["flow_diff"]["key"] == flow["key"]
+    assert "rows" not in cached["flow_diff"] and cached["flow_diff"]["row"] > flow["row"]
+    evidence = next(entry for entry in review["evidence"] if entry["path"] == "README.md")
+    assert evidence["changed"] == 1
+    assert any("Old publishing guide" in row for row in evidence["rows"])
+    _, picked, accepted, reverted = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": evidence["index"], "evidence": True, "flow_diff": True},
+        {"op": "evidence-approve", "indices": [evidence["index"]], "value": True},
+        {"op": "evidence-approve", "indices": [evidence["index"]]},
+    )
+    assert picked["evidence_focus"] and picked["flow_diff"]["row"] is not None
+    assert accepted["items"][evidence["index"]]["approved"]
+    assert not reverted["items"][evidence["index"]]["approved"]
+    assert accepted["approved"] == reverted["approved"]
+    _, _, dark = exchange({"op": "resume"}, {"op": "theme", "light": False}, {"op": "resume"})
+    assert dark["light_mode"] is False
+    file_index = next(i for i, item in enumerate(dark["items"])
+                      if item["kind"] == "file" and item["path"].endswith("Review.tsx"))
+    restored, marked = exchange(
+        {"op": "resume"},
+        {"op": "approve", "index": file_index, "value": True, "stay": True},
+    )
+    assert marked["selected"] == restored["selected"]
+    assert marked["items"][file_index]["approved"] is True
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="code-flow-service-") as directory:
+        exercise(Path(sys.argv[1]).resolve(), Path(directory))

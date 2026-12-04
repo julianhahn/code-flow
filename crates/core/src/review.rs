@@ -84,6 +84,27 @@ pub fn is_spec(path: &str) -> bool {
         || parts.any(|p| matches!(p, "spec" | "specs" | "__tests__" | "__snapshots__"))
 }
 
+pub fn folder_order(files: &[FilePatch], hide_specs: bool) -> Vec<(usize, usize)> {
+    let mut order: Vec<_> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| !hide_specs || !is_spec(&file.path))
+        .map(|(index, file)| {
+            let column = COLUMNS
+                .iter()
+                .position(|&name| name == group(&file.path))
+                .unwrap();
+            (column, index)
+        })
+        .collect();
+    order.sort_by(|&(column, index), &(other_column, other_index)| {
+        column
+            .cmp(&other_column)
+            .then(files[index].path.cmp(&files[other_index].path))
+    });
+    order
+}
+
 pub struct PatchText {
     pub content: String,
     pub preview: PatchPreview,

@@ -1,0 +1,152 @@
+"""Capture full native windows in an isolated offline review and compare Storybook."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from zipfile import ZipFile
+
+from PIL import Image, ImageChops, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from desktop_service import prepare, seed_diagram
+
+
+def capture(package, output):
+    with tempfile.TemporaryDirectory(prefix="code-flow-full-window-") as name:
+        workspace = Path(name)
+        env = prepare(workspace)
+        env["CODE_FLOW_REPO"] = "plancraft/plancraft"
+        env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "plancraft-review")
+        with ZipFile(package) as archive:
+            for filename in ["code-flow.exe", "code-flow-winforms.exe", "code-flow-map.dll"]:
+                member = f"payload/{filename}"
+                if member not in archive.namelist():
+                    member = "./" + member
+                (workspace / filename).write_bytes(archive.read(member))
+
+        def call(*commands):
+            host = workspace / "code-flow.exe"
+            responses = subprocess.check_output(
+                [str(host), "--desktop-service"], env=env, encoding="utf-8",
+                input="".join(json.dumps(command) + "\n" for command in commands), timeout=70,
+            )
+            return [json.loads(line)["ok"] for line in responses.splitlines()]
+
+        call({"op": "open", "branch": "origin/feature/publishing", "base": "origin/main"})
+        seed_diagram(workspace)
+        call({"op": "resume"}, {"op": "approve", "index": 0, "value": True}, {"op": "select", "index": 0})
+        state = workspace / "state" / "code-flow"
+        cached, = (state / "review-cache-v1").glob("*/diff.json")
+        scope = json.loads(cached.read_text(encoding="utf-8"))["scope"]
+        conversation = state / "chats" / hashlib.sha256(scope.encode()).hexdigest()
+        conversation.mkdir(parents=True)
+        messages = [
+            {"role": "user", "text": "What changes when the document is ready?"},
+            {"role": "assistant", "text": "**The publish button** appears after the controls open.\n\n| Step | Result |\n| --- | --- |\n| Open | Show the button |"},
+        ]
+        (conversation / "conversation.jsonl").write_text(
+            "".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
+        for flags in ([], ["--capture-sidebar-wide"]):
+            subprocess.run(
+                [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), *flags],
+                env=env, check=True, timeout=30,
+            )
+        # Windows needs an executable shim. Exercise the real gh entry point with
+        # the same pinned fixture metadata used by the GTK screenshot suite.
+        source = workspace / "FixtureGitHub.cs"
+        source.write_text(
+            "using System; using System.IO; static class FixtureGitHub { "
+            "static int Main(string[] args) { "
+            'if (args.Length < 3 || args[0] != "pr" || args[1] != "view" || args[2] != "42") return 1; '
+            'Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("CODE_FLOW_PR_FIXTURE"))); '
+            "return 0; } }",
+            encoding="utf-8",
+        )
+        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        subprocess.run([str(compiler), "/nologo", f"/out:{workspace / 'gh.exe'}", str(source)],
+                       env=env, check=True, timeout=30)
+        env["CODE_FLOW_PR_FIXTURE"] = str(workspace / "pr.json")
+        # The Rust service runs gh from the review clone. Keep the fixture first
+        # on PATH and separate from the user's configured GitHub executable.
+        env["PATH"] = str(workspace) + os.pathsep + env["PATH"]
+        pr, = call({"op": "open", "pr": 42})
+        assert pr["overview"]["state"] == "Open" and pr["overview"]["decision"] == "Approved"
+        assert pr["overview"]["checks"] == "Checks: no failures" and pr["overview"]["files"] == 7
+        assert pr["overview"]["additions"] == 12 and pr["overview"]["deletions"] == 4
+        pr_cache, = [entry for entry in (state / "review-cache-v1").glob("*/diff.json") if entry != cached]
+        pr_cache.with_name("view.json").write_bytes(cached.with_name("view.json").read_bytes())
+        subprocess.run(
+            [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), "--capture-pr-overview"],
+            env=env, check=True, timeout=30,
+        )
+
+
+def compare(storybook, native, output):
+    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
+                    "folders-filtered": 178, "folders-dark": 178,
+                    "pull-request-overview": 119, "pull-request-overview-dark": 119}
+    for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
+                 "middle-drag"):
+        case_heights[case] = 178
+    for case, chrome_height in case_heights.items():
+        html_file = storybook / f"code-flow-review--window-fixture-{case}.png"
+        native_file = native / f"native-{case}.png"
+        html = Image.open(html_file).convert("RGB")
+        actual = Image.open(native_file).convert("RGB")
+        if html.size != actual.size:
+            raise SystemExit(f"{case}: Storybook {html.size}, Windows {actual.size}")
+        width, height = html.size
+        diff = ImageChops.difference(html, actual)
+        header = diff.crop((0, 0, width, chrome_height))
+        def drift(image):
+            points = image.tobytes()
+            return sum(max(rgb) > 24 for rgb in zip(points[::3], points[1::3], points[2::3])) / (
+                image.width * image.height
+            )
+
+        changed = drift(header)
+        full = drift(diff)
+        print(f"{case}: {changed:.1%} header drift · {full:.1%} full-window drift")
+        sheet = Image.new("RGB", (width, 2 * height + 52), "#eef1f5")
+        labels = ImageDraw.Draw(sheet)
+        for index, (title, shot) in enumerate([("Storybook", html), ("Windows client", actual)]):
+            top = index * (height + 26)
+            labels.text((10, top + 7), title, fill="#192534")
+            sheet.paste(shot, (0, top + 26))
+        sheet.save(output / f"full-window-{case}-comparison.png")
+        diff.save(output / f"full-window-{case}-difference.png")
+        if changed > 0.18 or full > 0.18:
+            raise SystemExit(f"{case}: the complete window has drifted")
+
+    def card_top_left(case):
+        image = Image.open(native / f"native-{case}.png").convert("RGB")
+        # Find the selected card's blue outline inside the map, excluding its toolbar.
+        points = [(x, y) for y in range(218, 350) for x in range(10, 440)
+                  if image.getpixel((x, y)) == (7, 90, 182)]
+        if not points:
+            raise SystemExit(f"{case}: selected card outline not found")
+        return min(x for x, _ in points), min(y for _, y in points)
+
+    before = card_top_left("review")
+    after = card_top_left("middle-drag")
+    if tuple(end - start for start, end in zip(before, after)) != (96, 64):
+        raise SystemExit(f"Middle-drag card displacement differs from (96, 64): {before} → {after}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("storybook", type=Path)
+    parser.add_argument("output", type=Path)
+    sources = parser.add_mutually_exclusive_group(required=True)
+    sources.add_argument("--package", type=Path)
+    sources.add_argument("--native", type=Path)
+    args = parser.parse_args()
+    args.output = args.output.resolve()
+    args.output.mkdir(parents=True, exist_ok=True)
+    if args.package:
+        capture(args.package, args.output)
+    compare(args.storybook, args.native or args.output, args.output)

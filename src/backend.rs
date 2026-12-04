@@ -880,6 +880,23 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
     Ok(())
 }
 
+pub(crate) fn pull_request_status(pr: &Value) -> (&str, &str) {
+    let state = match pr["state"].as_str().unwrap_or_default() {
+        "OPEN" if pr["isDraft"] == true => "Draft",
+        "OPEN" => "Open",
+        "CLOSED" => "Closed",
+        "MERGED" => "Merged",
+        state => state,
+    };
+    let decision = match pr["reviewDecision"].as_str().unwrap_or_default() {
+        "APPROVED" => "Approved",
+        "CHANGES_REQUESTED" => "Changes requested",
+        "REVIEW_REQUIRED" => "Review required",
+        _ => "No review decision",
+    };
+    (state, decision)
+}
+
 pub fn checks_summary(checks: &Value) -> String {
     let Some(items) = checks.as_array().filter(|a| !a.is_empty()) else {
         return "Checks: none reported".into();

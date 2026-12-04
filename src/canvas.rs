@@ -12,6 +12,7 @@ mod flow_patch;
 mod review_widgets;
 pub(crate) use model::patch_hunks;
 mod input;
+mod native_markdown;
 pub(crate) mod native_review;
 use code_flow_core::review as model;
 mod pan;
@@ -36,7 +37,7 @@ pub(crate) fn review_diff_text(raw: &str) -> gtk::TextView {
     patch_view::set_patch(&text.buffer().unwrap(), &patch, &patch.content, 0);
     text
 }
-pub use model::{group, is_spec, FilePatch, COLUMNS};
+pub use model::{is_spec, FilePatch, COLUMNS};
 use model::{PatchText, Rect};
 use session::ReviewSession;
 use std::{

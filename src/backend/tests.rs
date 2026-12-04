@@ -561,6 +561,14 @@ fn pull_request_uses_pinned_base_even_when_clone_is_stale_and_branch_moves() {
 #[test]
 fn overview_text_is_bounded_and_checks_preserve_unknowns() {
     assert_eq!(
+        pull_request_status(&json!({"state":"OPEN","isDraft":true,"reviewDecision":"CHANGES_REQUESTED"})),
+        ("Draft", "Changes requested")
+    );
+    assert_eq!(
+        pull_request_status(&json!({"state":"MERGED"})),
+        ("Merged", "No review decision")
+    );
+    assert_eq!(
         checks_summary(
             &json!([{"status":"IN_PROGRESS"},{"state":"unexpected"},{"conclusion":"SKIPPED"},{"conclusion":"CANCELLED"},{"conclusion":"SUCCESS"}])
         ),
