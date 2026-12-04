@@ -169,19 +169,23 @@ export function fixtureReview(side, dark = false, marked = 0) {
   const syntaxByRow = Map.groupBy(publishing.syntax, span => span[1]);
   const diff = publishing.rows.map((row, i) => {
     const pieces = [];
-    let last = 0;
     const source = Array.from(row.text);
+    const styles = new Array(source.length).fill("");
     for (const [kind, , from, to] of syntaxByRow.get(i) ?? []) {
-      pieces.push(source.slice(last, from).join(""));
-      pieces.push(node("span", "syntax-" + kind, source.slice(from, to).join("")));
-      last = to;
+      if (kind !== "source") styles.fill(kind, from, to);
     }
-    pieces.push(source.slice(last).join(""));
+    for (let start = 0; start < source.length;) {
+      let end = start + 1;
+      while (end < source.length && styles[end] === styles[start]) end++;
+      const text = source.slice(start, end).join("");
+      pieces.push(styles[start] ? node("span", "syntax-" + styles[start], text) : text);
+      start = end;
+    }
     const style = i === publishing.selected ? "focused" : row.kind;
     return row.kind === "heading" || row.kind === "metadata"
       ? node("div", "code-line file-" + row.kind, pieces)
       : node("div", "code-line " + style, node("span", "number", row.number?.toString() ?? ""),
-          node("span", "sign", row.sign), pieces);
+          node("span", "sign", row.sign), node("span", "line-source", pieces));
   });
   const inspector = node("section", "code-pane",
     node("header", "step-header",
