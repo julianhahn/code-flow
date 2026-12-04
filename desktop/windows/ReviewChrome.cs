@@ -32,7 +32,8 @@ static class ReviewStyle
         if (control is ReviewButton) control.Invalidate();
         else {
             control.ForeColor = Ink;
-            control.BackColor = Equals(control.Tag, "panel") || control is TextBox || control is RichTextBox || control is ComboBox ||
+            control.BackColor = Equals(control.Tag, "selected") ? Selected :
+                Equals(control.Tag, "panel") || control is TextBox || control is RichTextBox || control is ComboBox ||
                 control is TabControl || control is TabPage || control is TreeView ? Panel : Canvas;
         }
         foreach (Control child in control.Controls) Apply(child);

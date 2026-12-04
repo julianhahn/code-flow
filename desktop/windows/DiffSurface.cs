@@ -39,6 +39,7 @@ sealed class DiffSurface : Control
     }
 
     public bool Available { get; private set; }
+    public event Action<string, int, int> DefinitionRequested;
     string revision;
     IList<Line> lines = new List<Line>();
     Hit anchor = new Hit { Row = -1 }, end = new Hit { Row = -1 };
@@ -51,7 +52,7 @@ sealed class DiffSurface : Control
         TabStop = true;
         Cursor = Cursors.IBeam;
         AccessibleName = "Code changes";
-        AccessibleDescription = "Select code with the mouse. Control+C copies the selection. Use Text view for keyboard access to the code.";
+        AccessibleDescription = "Control-click a name to open its definition. Control+C copies selected code. Use Text view for keyboard access.";
         SetStyle(ControlStyles.Selectable | ControlStyles.Opaque, true);
         selectionScroll.Tick += (sender, args) => {
             if (!Capture || !Available) {
@@ -181,10 +182,23 @@ sealed class DiffSurface : Control
         base.OnMouseDown(e);
         if (!Available || e.Button != MouseButtons.Left) return;
         Focus();
+        var hit = cf_diff_hit(Handle, e.X, e.Y);
+        if (ModifierKeys == Keys.Control && hit.Row >= 0 && hit.Row < lines.Count) {
+            var line = lines[hit.Row];
+            int number;
+            if (line.Kind != "deleted" && int.TryParse(line.Number, out number) &&
+                hit.Column >= 0 && hit.Column < line.Text.Length) {
+                char character = line.Text[hit.Column];
+                if (Char.IsLetterOrDigit(character) || character == '_' || character == '$') {
+                    if (DefinitionRequested != null) DefinitionRequested(line.File, number, hit.Column + 1);
+                    return;
+                }
+            }
+        }
         Capture = true;
         selectionScroll.Start();
         mouse = e.Location;
-        anchor = cf_diff_hit(Handle, e.X, e.Y);
+        anchor = hit;
         Extend(e.Location);
     }
 

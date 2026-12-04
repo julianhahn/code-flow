@@ -19,6 +19,9 @@ __declspec(dllexport) BOOL cf_map_attach(HWND window);
 __declspec(dllexport) void cf_map_begin(HWND window);
 __declspec(dllexport) BOOL cf_map_add_card(HWND window, int id, float x, float y,
     LPCWSTR title, LPCWSTR path, LPCWSTR steps, int approved, int selected, int active);
+__declspec(dllexport) BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int approved);
+__declspec(dllexport) void cf_map_select_evidence(HWND window, int id, int checked);
+__declspec(dllexport) void cf_map_evidence_header(HWND window, float x, float y, int count, int lines, int covered);
 __declspec(dllexport) float cf_map_height(HWND window, int id);
 __declspec(dllexport) void cf_map_place(HWND window, int id, float x, float y);
 __declspec(dllexport) void cf_map_approve(HWND window, int id, int value);

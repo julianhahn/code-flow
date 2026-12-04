@@ -627,5 +627,78 @@
       6
     ]
   ],
-  "selected": 2
+  "selected": 2,
+  "evidence": [
+    {
+      "approved": false,
+      "changed": 1,
+      "index": 2,
+      "path": "README.md",
+      "rows": [
+        "File change",
+        "deleted file mode 100644",
+        "@@ -1 +0,0 @@",
+        "-Old publishing guide."
+      ]
+    },
+    {
+      "approved": false,
+      "changed": 0,
+      "index": 3,
+      "path": "apps/docs-frontend/src/Review.tsx",
+      "rows": [
+        "File change",
+        "new file mode 100644"
+      ]
+    },
+    {
+      "approved": false,
+      "changed": 3,
+      "index": 4,
+      "path": "libs/dbtypes/src/document.ts",
+      "rows": [
+        "@@ -1,3 +1,4 @@",
+        "-  status: \"draft\";",
+        "+  status: \"draft\" | \"published\";",
+        "+  publishedAt?: string;"
+      ]
+    },
+    {
+      "approved": false,
+      "changed": 3,
+      "index": 5,
+      "path": "libs/dbtypes/src/model.spec.ts",
+      "rows": [
+        "File change",
+        "new file mode 100644",
+        "@@ -0,0 +1,3 @@",
+        "+describe(\"document publishing\", () => {",
+        "+  it(\"publishes a document\");",
+        "+});"
+      ]
+    },
+    {
+      "approved": false,
+      "changed": 2,
+      "index": 6,
+      "path": "libs/dbtypes/src/model.ts",
+      "rows": [
+        "@@ -1 +1 @@",
+        "-export const model = \"legacy\";",
+        "+export const model = \"document\";"
+      ]
+    },
+    {
+      "approved": false,
+      "changed": 1,
+      "index": 7,
+      "path": "pkgs/docs-shared/src/format.ts",
+      "rows": [
+        "File change",
+        "new file mode 100644",
+        "@@ -0,0 +1 @@",
+        "+export const format = (name: string) => name.trim();"
+      ]
+    }
+  ]
 }

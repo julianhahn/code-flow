@@ -62,3 +62,13 @@ export const WindowFixtureDark = story(() => ui.fixtureReview(true, true), true)
 export const WindowFixtureDashboard = story(() => ui.fixtureScreen("dashboard"));
 export const WindowFixtureOverview = story(() => ui.fixtureScreen("overview"));
 export const WindowFixtureFolders = story(() => ui.fixtureScreen("folders"));
+
+export const WindowFixtureFiles = story(() => ui.fixtureReview("Files"));
+export const WindowFixtureConversations = story(() => ui.fixtureReview("Conversations"));
+export const WindowFixtureNotes = story(() => ui.fixtureReview("Notes"));
+export const WindowFixtureRefresh = story(() => ui.fixtureDialog("refresh"));
+export const WindowFixtureShortcuts = story(() => ui.fixtureDialog("shortcuts"));
+export const WindowFixtureEdit = story(() => ui.fixtureDialog("edit"));
+export const WindowFixtureEvidence = story(() => ui.fixtureReview(false, false, 2));
+export const WindowFixtureDefinition = story(() => ui.fixtureDialog("definition"));
+export const WindowFixtureSidebar4k = { ...story(() => ui.fixtureReview(true)), name: "Window Fixture Sidebar 4k" };

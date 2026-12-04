@@ -16,6 +16,10 @@ sealed class MapSurface : Control
     [DllImport(Library)] static extern void cf_map_begin(IntPtr window);
     [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_add_card(IntPtr window,
         int id, float x, float y, string title, string path, string steps, int approved, int selected, int active);
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern bool cf_map_add_evidence(
+        IntPtr window, int id, string path, string preview, int approved);
+    [DllImport(Library)] static extern void cf_map_select_evidence(IntPtr window, int id, int marked);
+    [DllImport(Library)] static extern void cf_map_evidence_header(IntPtr window, float x, float y, int count, int lines, int covered);
     [DllImport(Library)] static extern float cf_map_height(IntPtr window, int id);
     [DllImport(Library)] static extern void cf_map_place(IntPtr window, int id, float x, float y);
     [DllImport(Library)] static extern void cf_map_approve(IntPtr window, int id, int value);
@@ -35,13 +39,16 @@ sealed class MapSurface : Control
         public int Id, Group, Column, Depth;
         public string Title, Path;
         public string[] Steps;
-        public bool Approved;
+        public bool Approved, Evidence, Selectable;
+        public int Changed;
     }
 
     public event Action<Hit> Picked;
     public event Action<int> ZoomChanged;
     public bool Available { get; private set; }
     string revision;
+    float evidenceStart;
+    IList<Card> evidenceCards;
     Point lastMouse;
     Point origin;
     bool panning, dragged;
@@ -75,41 +82,71 @@ sealed class MapSurface : Control
         catch (DllNotFoundException) { Available = false; }
         catch (BadImageFormatException) { Available = false; }
         revision = null;
-        if (Available) cf_map_theme(Handle, SystemColors.Window.GetBrightness() < 0.45f);
+        if (Available) {
+            cf_map_theme(Handle, SystemColors.Window.GetBrightness() < 0.45f);
+            cf_map_zoom(Handle, 0, 0, 0.9f);
+            NotifyZoom();
+        }
     }
 
-    public void ShowReview(string key, IList<Card> cards, IEnumerable<int[]> edges, int focus, int step)
+    int coveredLines;
+
+    public void ShowReview(string key, IList<Card> cards, IEnumerable<int[]> edges, int focus, int step, ISet<int> marked, int covered)
     {
         if (!IsHandleCreated || !Available) return;
         if (revision != key) {
             revision = key;
             cf_map_begin(Handle);
             foreach (var card in cards) {
-                cf_map_add_card(Handle, card.Id, 0, 0, card.Title, card.Path,
+                if (card.Evidence) cf_map_add_evidence(Handle, card.Id, card.Path,
+                    string.Join("\n", card.Steps), card.Approved ? 1 : 0);
+                else cf_map_add_card(Handle, card.Id, 0, 0, card.Title, card.Path,
                     string.Join("\n", card.Steps), card.Approved ? 1 : 0, 0, -1);
             }
-            float left = 24;
-            foreach (var group in cards.GroupBy(card => card.Group)) {
+            float left = 5;
+            foreach (var group in cards.Where(card => !card.Evidence).GroupBy(card => card.Group)) {
                 var columns = group.Select(card => card.Column).Distinct().OrderBy(column => column).ToList();
                 var positions = columns.Select((column, index) => new { column, index })
                     .ToDictionary(pair => pair.column, pair => pair.index);
-                float top = 22;
+                float top = 30;
                 foreach (var row in group.GroupBy(card => card.Depth).OrderBy(row => row.Key)) {
                     float height = 0;
                     foreach (var card in row) {
                         cf_map_place(Handle, card.Id, left + positions[card.Column] * 462, top);
                         height = Math.Max(height, cf_map_height(Handle, card.Id));
                     }
-                    top += height + 76;
+                    top += height + 88;
                 }
-                left += 462 * columns.Count + 56;
+                left += 430 * columns.Count;
+            }
+            evidenceStart = left;
+            evidenceCards = cards.Where(card => card.Evidence).ToList();
+            float evidenceTop = evidenceCards.Any(card => card.Selectable) ? 104 : 30;
+            foreach (var row in evidenceCards.GroupBy(card => card.Depth)) {
+                float height = 0;
+                foreach (var card in row) {
+                    cf_map_place(Handle, card.Id, evidenceStart + card.Column * 402, evidenceTop);
+                    height = Math.Max(height, cf_map_height(Handle, card.Id));
+                }
+                evidenceTop += height + 12;
             }
             foreach (var edge in edges) if (edge.Length == 2) cf_map_connect(Handle, edge[0], edge[1]);
         }
         foreach (var card in cards)
             cf_map_approve(Handle, card.Id, card.Approved ? 1 : 0);
+        coveredLines = covered;
+        MarkEvidence(marked);
         cf_map_focus(Handle, focus, step);
         if (!panning) cf_map_center(Handle, focus);
+        cf_map_commit(Handle);
+    }
+
+    public void MarkEvidence(ISet<int> marked)
+    {
+        if (!Available || evidenceCards == null || !evidenceCards.Any(card => card.Selectable)) return;
+        foreach (var card in evidenceCards)
+            cf_map_select_evidence(Handle, card.Id, marked.Contains(card.Id) ? 1 : 0);
+        cf_map_evidence_header(Handle, evidenceStart, 30, marked.Count, evidenceCards.Sum(card => card.Changed), coveredLines);
         cf_map_commit(Handle);
     }
 
@@ -180,7 +217,7 @@ sealed class MapSurface : Control
         panning = false;
         if (!leftGesture || dragged) return;
         var hit = cf_map_hit(Handle, e.X, e.Y);
-        if (hit.Card >= 0 && Picked != null) Picked(hit);
+        if (hit.Card != -1 && Picked != null) Picked(hit);
     }
 
     protected override void OnMouseDoubleClick(MouseEventArgs e)

@@ -7,6 +7,8 @@ using System.Windows.Forms;
 
 sealed partial class ReviewWindow
 {
+    Button generateDiagrams;
+
     static Button Compact(string title, int width, Action action)
     {
         var control = Button(title, action);
@@ -115,6 +117,11 @@ sealed partial class ReviewWindow
         github.Enabled = false;
         Fill(context, github, 1);
         Fill(context, update, 2);
+        generateDiagrams = Button("Generate diagrams", () => SendReview(Request("generate-diagrams")));
+        generateDiagrams.Visible = false;
+        var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        generateArea.Controls.Add(generateDiagrams);
+        context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
         var flows = flowControls = Row(84, 359, 96, 67, 0, 200, 104, 96);
@@ -163,13 +170,14 @@ sealed partial class ReviewWindow
         string merge = Field(data, "merge");
         if (merge.Length > 10) merge = merge.Substring(0, 10);
         if (head.Length > 10) head = head.Substring(0, 10);
-        meter.Total = Convert.ToInt32(Value(data, "boxes"));
-        meter.Done = Convert.ToInt32(Value(data, "approved"));
+        var flowStats = Value(data, "flow_stats") as Dictionary<string, object>;
+        meter.Total = Convert.ToInt32(Value(flowStats ?? data, "boxes"));
+        meter.Done = Convert.ToInt32(Value(flowStats ?? data, "approved"));
         meter.AccessibleName = meter.Done + " of " + meter.Total + " boxes approved";
         meter.Invalidate();
         int fileCount = items.Count(item => Field(item, "kind") == "file");
         revision.Text = fileCount + " files · " + merge + " → " + head + (meter.Total > 0 ? " · Flow diagrams" : " · Diff map");
-        files.Text = fileCount + " files";
+        files.Text = (flowStats == null ? fileCount : Convert.ToInt32(Value(flowStats, "files"))) + " files";
         github.Visible = github.Enabled = Field(data, "pr").Length != 0;
         flowStarts.Clear();
         flowPicker.Items.Clear();
@@ -181,9 +189,12 @@ sealed partial class ReviewWindow
             }
         }
         if (flowPicker.Items.Count == 0) flowPicker.Items.Add("Changed files");
-        var current = items.Count > index ? Field(items[index], "flow") : "";
+        var activeFlow = Value(data, "active_flow");
+        var activeBox = items.FirstOrDefault(item => Field(item, "kind") == "box" && Equals(Value(item, "group"), activeFlow));
+        var current = activeBox != null ? Field(activeBox, "flow") : items.Count > index ? Field(items[index], "flow") : "";
         flowPicker.SelectedIndex = Math.Max(0, flowPicker.Items.IndexOf(current));
         flowPicker.Enabled = flowStarts.Count != 0;
+        generateDiagrams.Visible = fileCount > 0 && flowStarts.Count == 0;
         flowNumber.Text = flowStarts.Count == 0 ? "Diff map" :
             "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowStarts.Count;
         bool multipleFlows = flowStarts.Count > 1;
@@ -308,13 +319,14 @@ sealed partial class ReviewWindow
     {
         if (items.Count <= index) return;
         var item = items[index];
-        MessageBox.Show(this, Field(item, "title") + "\n\n" + Field(item, "summary"), Field(item, "flow"));
+        ShowReviewDialog("Flow details", Field(item, "title") + "\n\n" + Field(item, "summary"), null);
     }
+
+    const string ShortcutDescription = "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition";
 
     void ShowHelp()
     {
-        MessageBox.Show(this, "← / →   Previous or next box\n↑ / ↓   Previous or next step\nSpace / V   Approve box\nEnter   Open the typed review",
-            "Keyboard shortcuts");
+        ShowReviewDialog("Keyboard shortcuts", ShortcutDescription, null);
     }
 
     void ViewOnGitHub()

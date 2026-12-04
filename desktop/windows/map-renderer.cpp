@@ -37,8 +37,11 @@ struct Card {
     bool approved;
     bool selected;
     int active;
+    bool evidence = false;
+    bool chosen = false;
+    std::vector<wchar_t> signs;
     float height() const {
-        float height = design::cardHeader + 6.0f;
+        float height = evidence ? 48.0f : design::cardHeader + 6.0f;
         for (const auto &step : steps) height += step.height;
         return height;
     }
@@ -97,6 +100,9 @@ struct Renderer {
     ComPtr<IDWriteFactory> fonts;
     ComPtr<IDWriteTextFormat> title_format, body_format, meta_format, code_format, gutter_format, sign_format;
     std::vector<Card> cards;
+    Layout evidence_title, evidence_summary, evidence_action;
+    float evidence_x = 0, evidence_y = 0;
+    int evidence_count = 0;
     std::vector<Edge> edges;
     std::vector<DiffRow> code_rows;
     std::unordered_map<unsigned, ComPtr<ID2D1SolidColorBrush>> colors;
@@ -267,12 +273,63 @@ struct Renderer {
             color(rgb), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
+    void approval_mark(const Card &card, float x, float y) {
+        const auto &p = palette();
+        auto check = RoundedRect(RectF(x + 0.5f, y + 0.5f, x + 15.5f, y + 15.5f), 4, 4);
+        context->FillRoundedRectangle(check, color(card.approved ? 0x075ab6 : p.canvas));
+        context->DrawRoundedRectangle(check, color(card.approved ? 0x075ab6 : 0x8295a9), 1);
+        if (!card.approved) return;
+        auto white = color(0xffffff);
+        context->DrawLine(Point2F(x + 4, y + 8), Point2F(x + 7, y + 11), white, 2);
+        context->DrawLine(Point2F(x + 7, y + 11), Point2F(x + 12, y + 5), white, 2);
+    }
+
+    void draw_evidence(const Card &card) {
+        const auto &p = palette();
+        const auto r = card.bounds();
+        auto panel = RoundedRect(RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), 8, 8);
+        context->FillRoundedRectangle(panel, color(p.panel));
+        context->DrawRoundedRectangle(panel, color(card.selected || card.chosen ? p.accent : p.line), card.selected ? 2 : 1);
+        auto select = D2D1::Ellipse(Point2F(r.left + 16, r.top + 17), 6, 6);
+        context->DrawEllipse(select, color(card.chosen ? p.accent : p.muted), 1.5f);
+        if (card.chosen) context->FillEllipse(D2D1::Ellipse(select.point, 3.5f, 3.5f), color(p.accent));
+        text(card.title, r.left + 28, r.top + 5, p.ink);
+        approval_mark(card, r.right - 26, r.top + 9);
+        if (zoom < 0.55f && !card.selected) return;
+        context->FillRectangle(RectF(r.left + 1, r.top + 34, r.right - 1, r.bottom - 8), color(p.canvas));
+        float y = r.top + 38;
+        for (size_t i = 0; i < card.steps.size(); i++) {
+            const auto sign = card.signs[i];
+            if (sign == L'+' || sign == L'-') {
+                context->FillRectangle(RectF(r.left + 1, y, r.right - 1, y + card.steps[i].height),
+                    color(sign == L'+' ? p.inserted : p.deleted));
+            }
+            text(card.steps[i], r.left + 12, y, p.ink);
+            y += card.steps[i].height;
+        }
+    }
+
+    void draw_evidence_header() {
+        if (!evidence_title.text || zoom < 0.47f) return;
+        const auto &p = palette();
+        text(evidence_title, evidence_x, evidence_y, p.ink);
+        text(evidence_summary, evidence_x, evidence_y + 43, p.muted);
+        auto button = RoundedRect(RectF(evidence_x + 235, evidence_y, evidence_x + 386, evidence_y + 36), 6, 6);
+        context->FillRoundedRectangle(button, color(evidence_count ? p.selected : p.panel));
+        context->DrawRoundedRectangle(button, color(p.line), 1);
+        text(evidence_action, evidence_x + 248, evidence_y + 1, evidence_count ? p.accent : p.muted);
+    }
+
     void draw_card(const Card &card) {
+        if (card.evidence) {
+            draw_evidence(card);
+            return;
+        }
         const auto &p = palette();
         const auto rect = card.bounds();
         auto outline = RoundedRect(rect, design::cardRadius, design::cardRadius);
         context->FillRoundedRectangle(outline, color(p.panel));
-        if (card.approved) {
+        if (card.approved && !card.selected) {
             // Round the top corners, then fill the lower part of the header.
             const auto header = RectF(rect.left + 1, rect.top + 1, rect.right - 1,
                 rect.top + design::cardHeader);
@@ -286,16 +343,7 @@ struct Renderer {
         text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
         const bool show_steps = card.selected || zoom >= 0.55f;
         if (show_steps) text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
-        const float check_x = rect.right - 1 - design::cardInset - 16;
-        const float check_y = rect.top + 11.0f;
-        auto check = RoundedRect(RectF(check_x + 0.5f, check_y + 0.5f, check_x + 15.5f, check_y + 15.5f), 4, 4);
-        context->FillRoundedRectangle(check, color(card.approved ? 0x075ab6 : p.canvas));
-        context->DrawRoundedRectangle(check, color(card.approved ? 0x075ab6 : 0x8295a9), 1);
-        if (card.approved) {
-            auto white = color(0xffffff);
-            context->DrawLine(Point2F(check_x + 4, check_y + 8), Point2F(check_x + 7, check_y + 11), white, 2);
-            context->DrawLine(Point2F(check_x + 7, check_y + 11), Point2F(check_x + 12, check_y + 5), white, 2);
-        }
+        approval_mark(card, rect.right - 1 - design::cardInset - 16, rect.top + 11);
         if (!show_steps) return;
         float top = rect.top + design::cardHeader;
         for (size_t step = 0; step < card.steps.size(); ++step) {
@@ -438,6 +486,7 @@ struct Renderer {
                 std::min(from.y, to.y) > visible.bottom || std::max(from.y + from.height(), to.y + to.height()) < visible.top) continue;
             draw_edge(from, to);
         }
+        draw_evidence_header();
         for (const auto &card : cards) {
             auto rect = card.bounds();
             if (rect.left > visible.right || rect.right < visible.left || rect.top > visible.bottom || rect.bottom < visible.top) continue;
@@ -555,6 +604,7 @@ void cf_map_begin(HWND window) {
         renderer->cards.clear();
         renderer->edges.clear();
         renderer->by_id.clear();
+        renderer->evidence_title = {};
     }
 }
 
@@ -565,7 +615,7 @@ BOOL cf_map_add_card(HWND window, int id, float x, float y,
     Card card{id, x, y,
         renderer->layout(title, renderer->title_format.Get(), design::cardWidth - 48, 24),
         renderer->layout(path, renderer->meta_format.Get(), design::cardWidth - 26, 18),
-        {}, approved != 0, selected != 0, active};
+        {}, approved != 0, selected != 0, active, false, false, {}};
     std::wstring labels(steps);
     for (size_t start = 0; start < labels.size();) {
         auto end = labels.find(L'\n', start);
@@ -577,6 +627,43 @@ BOOL cf_map_add_card(HWND window, int id, float x, float y,
     renderer->by_id.emplace(id, renderer->cards.size());
     renderer->cards.push_back(std::move(card));
     return true;
+}
+
+BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int approved) {
+    auto renderer = get(window);
+    if (!renderer || !path || !preview || renderer->by_id.count(id)) return false;
+    Card card{id, 0, 0,
+        renderer->layout(path, renderer->code_format.Get(), design::cardWidth - 64, 24),
+        {}, {}, approved != 0, false, -1, true, false, {}};
+    std::wstring code(preview);
+    for (size_t start = 0; start < code.size();) {
+        auto end = code.find(L'\n', start);
+        card.signs.push_back(code[start]);
+        card.steps.push_back(renderer->layout(code.substr(start, end == std::wstring::npos ? end : end - start),
+            renderer->code_format.Get(), design::cardWidth - 24, 17));
+        if (end == std::wstring::npos) break;
+        start = end + 1;
+    }
+    renderer->by_id.emplace(id, renderer->cards.size());
+    renderer->cards.push_back(std::move(card));
+    return true;
+}
+
+void cf_map_select_evidence(HWND window, int id, int checked) {
+    if (auto renderer = get(window); renderer && renderer->by_id.count(id))
+        renderer->cards[renderer->by_id.at(id)].chosen = checked != 0;
+}
+
+void cf_map_evidence_header(HWND window, float x, float y, int count, int lines, int covered) {
+    if (auto renderer = get(window)) {
+        renderer->evidence_title = renderer->layout(L"Other changes in this flow", renderer->title_format.Get(), 235, 36);
+        renderer->evidence_summary = renderer->layout(std::to_wstring(lines) + L" changed lines shown here · " +
+            std::to_wstring(covered) + L" covered by flow cards", renderer->meta_format.Get(), 440, 16);
+        renderer->evidence_action = renderer->layout(L"Approve selected (" + std::to_wstring(count) + L")", renderer->body_format.Get(), 130, 35);
+        renderer->evidence_x = x;
+        renderer->evidence_y = y;
+        renderer->evidence_count = count;
+    }
 }
 
 float cf_map_height(HWND window, int id) {
@@ -655,8 +742,8 @@ void cf_map_center(HWND window, int id) {
         const auto screen = renderer->viewport();
         const auto left = card.left * renderer->zoom + renderer->offset_x;
         const auto top = card.top * renderer->zoom + renderer->offset_y;
-        if (left < 12 || top < 12 || left > screen.width - 80 || top > screen.height - 50) {
-            renderer->offset_x = 24 - card.left * renderer->zoom;
+        if (left < 2 || top < 12 || left > screen.width - 80 || top > screen.height - 50) {
+            renderer->offset_x = 12 - card.left * renderer->zoom;
             renderer->offset_y = 22 - card.top * renderer->zoom;
         }
         redraw(window);
@@ -686,9 +773,18 @@ MapHit cf_map_hit(HWND window, float x, float y) {
     if (auto renderer = get(window)) {
         x = (renderer->dip(x) - renderer->offset_x) / renderer->zoom;
         y = (renderer->dip(y) - renderer->offset_y) / renderer->zoom;
+        if (renderer->evidence_title.text && renderer->evidence_count && renderer->zoom >= 0.47f &&
+            contains(RectF(renderer->evidence_x + 235, renderer->evidence_y, renderer->evidence_x + 386, renderer->evidence_y + 36), x, y))
+            return {-2, -1, 0};
         for (auto card = renderer->cards.rbegin(); card != renderer->cards.rend(); ++card) {
             if (!contains(card->bounds(), x, y)) continue;
             float dx = x - card->x, dy = y - card->y;
+            if (card->evidence) {
+                if (contains(RectF(1, 2, 29, 33), dx, dy)) return {card->id, -1, 2};
+                if (contains(RectF(design::cardWidth - 31, 2, design::cardWidth, 34), dx, dy))
+                    return {card->id, -1, 1};
+                return {card->id, -1, 0};
+            }
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
             if (!card->selected && renderer->zoom < 0.55f) return {card->id, -1, 0};

@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 sealed partial class ReviewWindow
@@ -24,22 +26,68 @@ sealed partial class ReviewWindow
             Render(data);
             Directory.CreateDirectory(captureDirectory);
             CaptureWindow("review");
+            selectedEvidence.UnionWith(evidenceItems.Take(2));
+            surface.MarkEvidence(selectedEvidence);
+            CaptureWindow("evidence");
+            selectedEvidence.Clear();
+            surface.MarkEvidence(selectedEvidence);
             ToggleChat();
-            CaptureWindow("sidebar");
-            lightMode.Checked = false;
-            CaptureWindow("dark");
-            lightMode.Checked = true;
-            ShowOverview(false);
-            CaptureWindow("overview");
-            ShowOverview(true);
-            CaptureWindow("dashboard");
-            ShowFolders();
-            CaptureWindow("folders");
-            Close();
+            Send(Request("history"), CaptureSidebarWindows, false);
         });
     }
 
-    void CaptureWindow(string name)
+    void CaptureSidebarWindows(Dictionary<string, object> data)
+    {
+        if (data != null) DisplayHistory(data);
+        CaptureWindow("sidebar");
+        var standard = ClientSize;
+        ClientSize = new Size(3840, 2160);
+        side.SplitterDistance = (int)(side.Width * 0.775);
+        CaptureWindow("sidebar-4k");
+        ClientSize = standard;
+        side.SplitterDistance = (int)(side.Width * 0.775);
+        ShowSidebar("Files");
+        CaptureWindow("files");
+        ShowSidebar("Conversations");
+        RenderThreads(new object[] { new Dictionary<string, object> {
+            {"id", "sample"}, {"title", "Review comment"},
+            {"comments", new object[] { new Dictionary<string, object> {
+                {"author", new Dictionary<string, object> {{"login", "Reviewer"}}},
+                {"body", "Can we make this condition easier to read?"}
+            } }}
+        } });
+        CaptureWindow("conversations");
+        ShowSidebar("Notes");
+        RenderNotes(new Dictionary<string, object> {
+            {"text", "Check that the publication updates the document status."},
+            {"version", "fixture"}, {"spans", new object[0]}
+        });
+        CaptureWindow("notes");
+        ShowSidebar("Chat");
+        lightMode.Checked = false;
+        CaptureWindow("dark");
+        lightMode.Checked = true;
+        ShowRevisionNotice("fixture");
+        CaptureWindow("refresh");
+        HideRevisionNotice();
+        using (var help = BuildReviewDialog("Keyboard shortcuts", ShortcutDescription, null))
+            CaptureWindow("shortcuts", help);
+        using (var edit = BuildReviewDialog("Review proposed edit", "plancraft/plancraft · #42 · feature/publishing",
+            "@@ -1 +1 @@\n-export const publish = () => false;\n+export const publish = () => true;"))
+            CaptureWindow("edit", edit);
+        using (var definition = BuildReviewDialog("publish", "pkgs/docs-worker/src/publish.ts:1",
+            "export const publish = () => true;", false))
+            CaptureWindow("definition", definition);
+        ShowOverview(false);
+        CaptureWindow("overview");
+        ShowOverview(true);
+        CaptureWindow("dashboard");
+        ShowFolders();
+        CaptureWindow("folders");
+        Close();
+    }
+
+    void CaptureWindow(string name, Form dialog = null)
     {
         PerformLayout();
         var output = Path.Combine(captureDirectory, "native-" + name + ".png");
@@ -52,7 +100,74 @@ sealed partial class ReviewWindow
                 CompositeScene(bitmap, surface, surface.CaptureFrame, "map");
                 CompositeScene(bitmap, codeSurface, codeSurface.CaptureFrame, "diff");
             }
+            CaptureRichText(bitmap, this, Point.Empty, ClientRectangle);
+            if (dialog != null) {
+                dialog.Opacity = 0;
+                dialog.Show(this);
+                var content = dialog.Controls[0];
+                using (var modal = new Bitmap(content.Width, content.Height))
+                using (var graphics = Graphics.FromImage(bitmap))
+                using (var shade = new SolidBrush(Color.FromArgb(85, 25, 37, 52))) {
+                    content.DrawToBitmap(modal, new Rectangle(0, 0, modal.Width, modal.Height));
+                    CaptureRichText(modal, content, Point.Empty, content.ClientRectangle);
+                    graphics.FillRectangle(shade, 0, 0, bitmap.Width, bitmap.Height);
+                    graphics.DrawImageUnscaled(modal, (bitmap.Width - modal.Width) / 2, (bitmap.Height - modal.Height) / 2);
+                }
+                dialog.Hide();
+            }
             bitmap.Save(output);
+        }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TextBounds
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct TextPage
+    {
+        public IntPtr Surface, Target;
+        public TextBounds Content, Page;
+        public int First, Last;
+    }
+
+    const int FormatRange = 0x0439;
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr param, ref TextPage page);
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr param, IntPtr page);
+
+    static void CaptureRichText(Bitmap bitmap, Control parent, Point origin, Rectangle clip)
+    {
+        foreach (Control child in parent.Controls) {
+            if (!child.Visible) continue;
+            var position = new Point(origin.X + child.Left, origin.Y + child.Top);
+            var bounds = Rectangle.Intersect(clip, new Rectangle(position, child.ClientSize));
+            if (bounds.IsEmpty || bounds.Width <= 0 || bounds.Height <= 0) continue;
+            var text = child as RichTextBox;
+            if (text == null) {
+                CaptureRichText(bitmap, child, position, bounds);
+                continue;
+            }
+            if (text.TextLength == 0) continue;
+            using (var graphics = Graphics.FromImage(bitmap))
+            using (var background = new SolidBrush(text.BackColor)) {
+                graphics.SetClip(bounds);
+                graphics.FillRectangle(background, bounds);
+                float xScale = 1440f / graphics.DpiX, yScale = 1440f / graphics.DpiY;
+                var area = new TextBounds {
+                    Left = (int)((position.X + 2) * xScale), Top = (int)((position.Y + 1) * yScale),
+                    Right = (int)((position.X + child.Width - 2) * xScale),
+                    Bottom = (int)((position.Y + child.Height) * yScale)
+                };
+                var hdc = graphics.GetHdc();
+                try {
+                    var page = new TextPage { Surface = hdc, Target = hdc, Content = area, Page = area,
+                        First = text.GetCharIndexFromPosition(Point.Empty), Last = -1 };
+                    SendMessage(text.Handle, FormatRange, new IntPtr(1), ref page);
+                    SendMessage(text.Handle, FormatRange, IntPtr.Zero, IntPtr.Zero);
+                } finally { graphics.ReleaseHdc(hdc); }
+            }
         }
     }
 

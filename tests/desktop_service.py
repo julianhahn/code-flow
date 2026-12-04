@@ -46,7 +46,7 @@ def exercise(binary, workspace):
     env["CODE_FLOW_REPO"] = "plancraft/plancraft"
     env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "plancraft-review")
 
-    def exchange(*requests):
+    def exchange(*requests, expect_error=False):
         result = subprocess.run(
             [str(binary), "--desktop-service"],
             input="".join(json.dumps(request) + "\n" for request in requests),
@@ -59,6 +59,8 @@ def exercise(binary, workspace):
         )
         messages = [json.loads(response) for response in result.stdout.splitlines()]
         assert len(messages) == len(requests), messages
+        if expect_error:
+            return messages[-1]["error"]
         return [message["ok"] for message in messages]
 
     _, board = exchange(
@@ -98,6 +100,22 @@ def exercise(binary, workspace):
     assert focus["code_rows"][focus["row"]]["kind"] == "inserted"
     assert approved["items"][0]["approved"] is True and approved["selected"] == 1
     assert unfocused["items"][0]["approved"] is False and unfocused["selected"] == 0
+    _, first, second_step, next_box, previous_step = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": 0, "step": 0},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": -1},
+    )
+    assert (first["selected"], first["step"]) == (0, 0)
+    assert (second_step["selected"], second_step["step"]) == (0, 1)
+    assert (next_box["selected"], next_box["step"]) == (1, 0)
+    assert (previous_step["selected"], previous_step["step"]) == (0, 1)
+    assert "changed file" in exchange(
+        {"op": "resume"},
+        {"op": "definition", "path": "../source.ts", "line": 1, "column": 1},
+        expect_error=True,
+    )
 
     (review,) = exchange({"op": "resume", "flow_diff": True})
     flow = review["flow_diff"]
@@ -109,6 +127,19 @@ def exercise(binary, workspace):
     )
     assert cached["flow_diff"]["key"] == flow["key"]
     assert "rows" not in cached["flow_diff"] and cached["flow_diff"]["row"] > flow["row"]
+    evidence = next(entry for entry in review["evidence"] if entry["path"] == "README.md")
+    assert evidence["changed"] == 1
+    assert any("Old publishing guide" in row for row in evidence["rows"])
+    _, picked, accepted, reverted = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": evidence["index"], "evidence": True, "flow_diff": True},
+        {"op": "evidence-approve", "indices": [evidence["index"]], "value": True},
+        {"op": "evidence-approve", "indices": [evidence["index"]]},
+    )
+    assert picked["evidence_focus"] and picked["flow_diff"]["row"] is not None
+    assert accepted["items"][evidence["index"]]["approved"]
+    assert not reverted["items"][evidence["index"]]["approved"]
+    assert accepted["approved"] == reverted["approved"]
     _, _, dark = exchange({"op": "resume"}, {"op": "theme", "light": False}, {"op": "resume"})
     assert dark["light_mode"] is False
     file_index = next(i for i, item in enumerate(dark["items"])

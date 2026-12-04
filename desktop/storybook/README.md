@@ -19,6 +19,6 @@ In the Windows developer shell, set `CODE_FLOW_NATIVE_CAPTURES` to an existing o
 
 ## Full review windows
 
-The Desktop workflow also opens the actual Windows package with an offline fixture and captures the entire client area at 1920 × 1009. It renders six states using the same fixture in Storybook. These cover the review, open sidebar, dark theme, dashboard, overview, and changed files screen. The native capture draws the window controls offscreen and composites the actual Direct3D frames for the map and diff. It captures no desktop pixels from other windows.
+The Desktop workflow also opens the actual Windows package with an offline fixture and captures the entire client area at 1920 × 1009, plus the open chat at 3840 × 2160. The shared fixture covers the review, grouped evidence selection, dark theme, dashboard, overview, changed files, all four sidebar tabs, revision notice, shortcuts, definition and proposed edits. The native capture draws the window controls offscreen and composites the actual Direct3D frames for the map and diff.
 
 Run `python tests/visual/windows_full_window.py STORYBOOK_CAPTURES OUTPUT --package dist/code-flow-windows-x64.zip` from the repository root with Pillow and the Windows package runtime installed. Examine the complete window and the header comparison before accepting visual changes. The workflow uploads the pairs and difference images.

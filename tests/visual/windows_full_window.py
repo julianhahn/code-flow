@@ -1,5 +1,6 @@
 """Capture full native windows in an isolated offline review and compare Storybook."""
 import argparse
+import hashlib
 import json
 import subprocess
 import sys
@@ -37,6 +38,17 @@ def capture(package, output):
         call({"op": "open", "branch": "origin/feature/publishing", "base": "origin/main"})
         seed_diagram(workspace)
         call({"op": "resume"}, {"op": "approve", "index": 0, "value": True}, {"op": "select", "index": 0})
+        state = workspace / "state" / "code-flow"
+        cached, = (state / "review-cache-v1").glob("*/diff.json")
+        scope = json.loads(cached.read_text(encoding="utf-8"))["scope"]
+        conversation = state / "chats" / hashlib.sha256(scope.encode()).hexdigest()
+        conversation.mkdir(parents=True)
+        messages = [
+            {"role": "user", "text": "What changes when the document is ready?"},
+            {"role": "assistant", "text": "**The publish button** appears after the controls open.\n\n| Step | Result |\n| --- | --- |\n| Open | Show the button |"},
+        ]
+        (conversation / "conversation.jsonl").write_text(
+            "".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
         subprocess.run(
             [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output)],
             env=env, check=True, timeout=30,
@@ -45,6 +57,8 @@ def capture(package, output):
 
 def compare(storybook, native, output):
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 119}
+    for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k"):
+        case_heights[case] = 178
     for case, chrome_height in case_heights.items():
         html_file = storybook / f"code-flow-review--window-fixture-{case}.png"
         native_file = native / f"native-{case}.png"

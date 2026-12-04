@@ -26,14 +26,18 @@ try {
   for (const story of Object.values(index.entries).filter(entry => entry.type === "story")) {
     const fullWindow = story.id.startsWith("code-flow-review--window-") ||
       ["code-flow-review--review", "code-flow-review--review-with-sidebar", "code-flow-review--review-dark"].includes(story.id);
-    await page.setViewportSize(fullWindow ? {width: 1920, height: 1009} : {width: 1440, height: 900});
+    const wide = story.id.endsWith("sidebar-4-k");
+    const viewport = wide ? {width: 3840, height: 2160}
+      : fullWindow ? {width: 1920, height: 1009} : {width: 1440, height: 900};
+    await page.setViewportSize(viewport);
     await page.goto(origin + "/iframe.html?id=" + story.id + "&viewMode=story");
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
     const selector = (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
     const target = selector ? component.locator(selector) : component;
-    await target.screenshot({path: resolve(destination, story.id + ".png"), animations: "disabled"});
+    const name = wide ? story.id.replace(/-4-k$/, "-4k") : story.id;
+    await target.screenshot({path: resolve(destination, name + ".png"), animations: "disabled"});
   }
 } finally {
   await browser?.close();

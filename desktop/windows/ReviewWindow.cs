@@ -18,6 +18,7 @@ sealed partial class ReviewWindow : Form
     readonly Label status = new Label { AutoSize = true, Padding = new Padding(6) };
     readonly Label heading = new Label { AutoSize = false, Dock = DockStyle.Fill };
     readonly Label path = new Label { AutoSize = false, Dock = DockStyle.Fill, AutoEllipsis = true };
+    readonly Label diffCounts = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleRight };
     readonly ComboBox steps = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     readonly MapSurface surface = new MapSurface();
     readonly TreeView map = new TreeView { Dock = DockStyle.Fill, HideSelection = false, FullRowSelect = true };
@@ -33,7 +34,7 @@ sealed partial class ReviewWindow : Form
     TableLayoutPanel flowRow, flowControls, chrome, contextRow;
     readonly Panel sidebarContent = new Panel { Dock = DockStyle.Fill };
     readonly List<string> chatText = new List<string>();
-    readonly Label sidebarMessage = new Label();
+    readonly Panel sidebarView = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12) };
     string displayedChat;
     string codeKey;
     readonly string captureDirectory;
@@ -66,6 +67,11 @@ sealed partial class ReviewWindow : Form
     bool painting, busy;
     Dictionary<string, object> visualState;
     int index;
+    readonly HashSet<int> selectedEvidence = new HashSet<int>();
+    readonly List<int> evidenceItems = new List<int>();
+    int evidencePivot = -1;
+    bool focusedEvidence;
+    string evidenceKey;
     List<Dictionary<string, object>> items = new List<Dictionary<string, object>>();
 
     static RichTextBox CodeView()
@@ -101,6 +107,8 @@ sealed partial class ReviewWindow : Form
         Controls.Add(workspace);
         workspace.Controls.Add(side);
         SetupHeader();
+        SetupRevisionNotice();
+        codeSurface.DefinitionRequested += ShowDefinition;
         workspace.Controls.Add(home);
         home.SendToBack();
         home.Visible = false;
@@ -153,18 +161,7 @@ sealed partial class ReviewWindow : Form
         body.Panel1.Controls.Add(surface);
         body.Panel1.Controls.Add(map);
         surface.BringToFront();
-        surface.Picked += hit => {
-            if (hit.Card >= items.Count) return;
-            if (hit.Approval != 0) {
-                var action = Request("approve", "index", hit.Card);
-                action.Add("value", !Equals(Value(items[hit.Card], "approved"), true));
-                SendReview(action);
-            } else {
-                var action = Request("select", "index", hit.Card);
-                action.Add("step", Math.Max(0, hit.Step));
-                SendReview(action);
-            }
-        };
+        surface.Picked += PickMapItem;
         var reader = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = ReviewStyle.Panel };
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
@@ -197,12 +194,16 @@ sealed partial class ReviewWindow : Form
         details.Margin = new Padding(13, 0, 10, 0);
         details.AutoEllipsis = true;
         reader.Controls.Add(details);
-        var pathBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(9, 4, 9, 4), Margin = Padding.Empty };
+        var pathBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Padding = new Padding(9, 4, 9, 4), Margin = Padding.Empty };
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         path.Font = ReviewStyle.Mono;
         path.TextAlign = ContentAlignment.MiddleLeft;
         pathBar.Controls.Add(path);
+        diffCounts.Font = ReviewStyle.Mono;
+        diffCounts.AutoSize = true;
+        pathBar.Controls.Add(diffCounts);
         reader.Controls.Add(pathBar);
         var codeView = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 8, 0) };
         codeView.Controls.Add(diff);
@@ -248,6 +249,7 @@ sealed partial class ReviewWindow : Form
         heading.Text = "Open a pull request or branch";
         Shown += (sender, e) => {
             body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
+            if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
             // Creating the HWND initializes the GPU surface before the first response.
             var mapHandle = surface.Handle;
             surface.Visible = surface.Available;
@@ -271,20 +273,23 @@ sealed partial class ReviewWindow : Form
             });
         };
         FormClosed += (sender, e) => {
+            watchRevision.Dispose();
             if (backend == null) return;
+            if (chatToken != null) StopChat();
             try { backend.StandardInput.Close(); } catch (IOException) { }
         };
         KeyDown += (sender, e) => {
-            if (ActiveControl == target || ActiveControl == baseRef || question.ContainsFocus || steps.ContainsFocus || mode.ContainsFocus)
+            if (home.Visible || target.ContainsFocus || baseRef.ContainsFocus || side.Panel2.ContainsFocus ||
+                steps.ContainsFocus || mode.ContainsFocus || flowPicker.ContainsFocus)
                 return;
             switch (e.KeyCode) {
                 case Keys.Enter: case Keys.V: case Keys.Space:
                     if (e.Modifiers != Keys.None || codeSurface.ContainsFocus || diff.ContainsFocus || conversation.ContainsFocus) return;
                     Approve(); break;
-                case Keys.Left: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; MoveSelection(-1); break;
-                case Keys.Right: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; MoveSelection(1); break;
-                case Keys.Up: if (!surface.ContainsFocus) return; MoveStep(-1); break;
-                case Keys.Down: if (!surface.ContainsFocus) return; MoveStep(1); break;
+                case Keys.Left: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; Navigate(-1, e.Control ? "flow" : "box"); break;
+                case Keys.Right: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; Navigate(1, e.Control ? "flow" : "box"); break;
+                case Keys.Up: if (diff.ContainsFocus) return; MoveStep(-1); break;
+                case Keys.Down: if (diff.ContainsFocus) return; MoveStep(1); break;
                 default: return;
             }
             e.SuppressKeyPress = true;
@@ -384,24 +389,28 @@ sealed partial class ReviewWindow : Form
         SendReview(request);
     }
 
-    void SendReview(Dictionary<string, object> request)
+    void SendReview(Dictionary<string, object> request, Action afterRender = null)
     {
         request["flow_diff"] = true;
         if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
         Send(request, data => {
             if (data != null) Render(data);
             else ShowOverview(true);
+            if (afterRender != null) afterRender();
         });
     }
 
-    void MoveSelection(int offset) { SelectItem(index + offset); }
-
-    void MoveStep(int offset)
+    void Navigate(int direction, string unit)
     {
-        int step = steps.SelectedIndex + offset;
-        if (step < 0 || step >= steps.Items.Count) MoveSelection(offset);
-        else SendReview(Request("step", "index", step));
+        if (items.Count == 0) return;
+        var request = Request("navigate", "direction", direction);
+        request.Add("unit", unit);
+        SendReview(request);
     }
+
+    void MoveSelection(int offset) { Navigate(offset, "box"); }
+    void MoveStep(int offset) { Navigate(offset, "step"); }
+
     void SelectItem(int selected)
     {
         if (selected >= 0 && selected < items.Count)
@@ -410,6 +419,14 @@ sealed partial class ReviewWindow : Form
 
     void Approve()
     {
+        if (selectedEvidence.Count > 0) {
+            SendEvidenceApproval(selectedEvidence.ToArray(), true);
+            return;
+        }
+        if (focusedEvidence && evidenceItems.Contains(index)) {
+            SendEvidenceApproval(new[] { index }, null);
+            return;
+        }
         if (index >= 0 && index < items.Count)
             SendReview(Request("approve", "value", !Equals(Value(items[index], "approved"), true)));
     }
@@ -418,6 +435,7 @@ sealed partial class ReviewWindow : Form
     {
         painting = true;
         if (visualState == null) lightMode.Checked = !Equals(Value(data, "light_mode"), false);
+        if (visualState != null && Field(visualState, "head") != Field(data, "head")) HideRevisionNotice();
         visualState = data;
         ShowBoard();
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
@@ -428,25 +446,7 @@ sealed partial class ReviewWindow : Form
             baseRef.Text = Field(data, "base");
         }
         index = Convert.ToInt32(Value(data, "selected"));
-        if (surface.Available) {
-            int evidence = 0;
-            var cards = items.Select((item, id) => {
-                bool box = Field(item, "kind") == "box";
-                int slot = box ? 0 : evidence++;
-                return new MapSurface.Card {
-                    Id = id, Title = Field(item, "title"), Path = Field(item, "path").Split('/').Last(),
-                    Group = box ? Convert.ToInt32(Value(item, "group")) : int.MaxValue,
-                    Depth = box ? Convert.ToInt32(Value(item, "depth")) : slot / 2,
-                    Column = box ? Convert.ToInt32(Value(item, "column")) : slot % 2,
-                    Steps = ArrayField(item, "steps").Select(Convert.ToString).ToArray(),
-                    Approved = Equals(Value(item, "approved"), true)
-                };
-            }).ToList();
-            var edges = ArrayField(data, "connections").Cast<System.Collections.IEnumerable>()
-                .Select(pair => pair.Cast<object>().Select(Convert.ToInt32).ToArray());
-            surface.ShowReview(Field(data, "head") + Field(data, "base") + items.Count, cards, edges,
-                index, Convert.ToInt32(Value(data, "step")));
-        }
+        RenderMap(data);
         status.Text = "";
         UpdateChrome(data);
         chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
@@ -478,9 +478,19 @@ sealed partial class ReviewWindow : Form
         var itemSelected = active != null ? items[index] : null;
         heading.Text = steps.SelectedItem as string ?? (active != null ? Field(itemSelected, "title") : "No changes in this review");
         path.Text = Field(data, "path");
+        var counts = Value(data, "flow_stats") as Dictionary<string, object> ?? data;
+        diffCounts.Text = path.Text.Length == 0 ? "" : "+" + Field(counts, "additions") + " / −" + Field(counts, "deletions");
         approve.Enabled = active != null;
         bool marked = active != null && Equals(Value(itemSelected, "approved"), true);
-        approve.Text = marked ? "✓ Box approved" : active != null && Field(itemSelected, "kind") == "file" ? "Mark viewed" : "Approve box";
+        if (focusedEvidence && visualState != null) {
+            var selected = ArrayField(visualState, "evidence").Cast<Dictionary<string, object>>()
+                .FirstOrDefault(item => Convert.ToInt32(Value(item, "index")) == index);
+            if (selected != null) marked = Equals(Value(selected, "approved"), true);
+        }
+        bool fileSelected = active != null && Field(itemSelected, "kind") == "file";
+        approve.Text = focusedEvidence ? (marked ? "✓ Approved" : "Approve changes")
+            : fileSelected ? (marked ? "✓ Viewed" : "Mark viewed")
+            : marked ? "✓ Box approved" : "Approve box";
         approve.Primary = !marked;
         boxLabel.Text = active != null ? Field(itemSelected, "title") : "";
         details.Text = active != null ? Field(itemSelected, "summary") : "";
