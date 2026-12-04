@@ -50,6 +50,10 @@ plutil -replace CFBundleName -string "$display_name" "$bundle/Contents/Info.plis
 plutil -replace CFBundleDisplayName -string "$display_name" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "dev.julianhahn.$id.rust" "$bundle/Contents/Info.plist"
 cp "$payload" "$bundle/Contents/MacOS/code-flow-native"
+if [[ -x "$root/payload/code-flow-appkit" ]]; then
+    cp "$root/payload/code-flow-appkit" "$bundle/Contents/MacOS/code-flow-appkit"
+    touch "$bundle/Contents/MacOS/desktop-install"
+fi
 {
     echo '#!/bin/bash'
     printf 'export PATH=%q\n' "$PATH"
@@ -57,7 +61,11 @@ cp "$payload" "$bundle/Contents/MacOS/code-flow-native"
     for name in XDG_STATE_HOME XDG_DATA_HOME CODE_FLOW_REVIEW_ROOT CODE_FLOW_PROTECTED_ROOT CODE_FLOW_REPO CODE_FLOW_ROOT CODE_FLOW_WINDOW_TITLE CODE_FLOW_TYPESCRIPT CODE_FLOW_ACP_EXECUTABLE; do
         if [[ -n "${!name:-}" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
     done
-    echo 'exec "$(dirname "$0")/code-flow-native" "$@"'
+    echo 'bin="$(dirname "$0")"'
+    echo 'if [[ -x "$bin/code-flow-appkit" && ( $# == 0 || "$1" == "--desktop-smoke" ) ]]; then'
+    echo '    exec "$bin/code-flow-appkit" "$@"'
+    echo 'fi'
+    echo 'exec "$bin/code-flow-native" "$@"'
 } > "$bundle/Contents/MacOS/code-flow"
 chmod +x "$bundle/Contents/MacOS/code-flow"
 plutil -lint "$bundle/Contents/Info.plist"
