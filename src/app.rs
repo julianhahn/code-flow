@@ -325,6 +325,7 @@ impl App {
         }
         eprintln!("Review clone: {}", self.root.display());
         self.watch_pr_revision();
+        self.check_desktop_update();
         if let Ok(bytes) = fs::read(self.state_dir.join("last-review.json")) {
             if let Ok(saved) = serde_json::from_slice::<LastReview>(&bytes) {
                 self.base.set_text(&saved.base);
@@ -338,6 +339,51 @@ impl App {
                 self.load();
             }
         }
+    }
+
+    fn check_desktop_update(self: &Rc<Self>) {
+        let (send, receive) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = send.send(crate::desktop_update::check().ok().flatten());
+        });
+        glib::timeout_add_local(Duration::from_millis(150), clone!(@weak self as app => @default-return ControlFlow::Break, move || {
+            match receive.try_recv() {
+                Ok(Some(update)) => {
+                    let Some(row) = app.status.parent().and_downcast::<gtk::Box>() else {
+                        return ControlFlow::Break;
+                    };
+                    let button = gtk::Button::with_label(&format!("Install Code Flow {}", update.version));
+                    row.pack_end(&button, false, false, 0);
+                    button.show();
+                    let version = update.version;
+                    button.connect_clicked(clone!(@weak app => move |button| {
+                        button.set_sensitive(false);
+                        button.set_label("Preparing update…");
+                        let version = version.clone();
+                        let (send, receive) = mpsc::channel();
+                        thread::spawn(move || {
+                            let _ = send.send(crate::desktop_update::stage(&version).map_err(|error| error.to_string()));
+                        });
+                        glib::timeout_add_local(Duration::from_millis(150), clone!(@weak app, @weak button => @default-return ControlFlow::Break, move || {
+                            match receive.try_recv() {
+                                Ok(Ok(())) => gtk::main_quit(),
+                                Ok(Err(error)) => {
+                                    app.error(error);
+                                    button.set_label("Retry update");
+                                    button.set_sensitive(true);
+                                }
+                                Err(mpsc::TryRecvError::Empty) => return ControlFlow::Continue,
+                                Err(mpsc::TryRecvError::Disconnected) => {}
+                            }
+                            ControlFlow::Break
+                        }));
+                    }));
+                    ControlFlow::Break
+                }
+                Err(mpsc::TryRecvError::Empty) => ControlFlow::Continue,
+                _ => ControlFlow::Break,
+            }
+        }));
     }
 
     fn error(&self, error: String) {

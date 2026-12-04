@@ -1238,3 +1238,7 @@ impl Canvas {
         true
     }
 }
+
+pub(super) fn ordered_nodes(graph: &Graph) -> Vec<usize> {
+    navigation::BoxNavigation::new(graph).review_order
+}

@@ -12,14 +12,19 @@ lib="$data/$id/bin"
 entry="$data/applications/$id.desktop"
 icon="$data/icons/hicolor/scalable/apps/$id.svg"
 destinations=("$lib/code-flow" "$icon" "$bin/$id" "$entry")
+payload="$root/payload/code-flow"
+prebuilt=0
+if [[ -x "$payload" ]]; then
+    prebuilt=1
+    destinations+=("$lib/desktop-install")
+fi
 for dest in "${destinations[@]}"; do
     if [[ -e "$dest" || -L "$dest" ]]; then
         echo "$dest already exists. Move it aside to install this build." >&2
         exit 1
     fi
 done
-payload="$root/payload/code-flow"
-if [[ ! -x "$payload" ]]; then
+if ((prebuilt == 0)); then
     cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
     payload="$root/target/release/code-flow"
 fi

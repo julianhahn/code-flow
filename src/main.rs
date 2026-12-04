@@ -4,6 +4,7 @@ mod app;
 mod backend;
 mod canvas;
 mod chat;
+mod desktop_update;
 use code_flow_core::flow_model;
 mod flow_viewer;
 mod theme;
@@ -57,6 +58,8 @@ fn session_log() -> io::Result<PathBuf> {
 }
 
 enum Mode {
+    DesktopService,
+    ApplyUpdate,
     Review,
     Flow(Option<PathBuf>),
     Validate(PathBuf),
@@ -91,6 +94,8 @@ fn arguments() -> anyhow::Result<(Mode, PathBuf)> {
         };
         return Ok((Mode::PrFlows(number, mode), root));
     }
+    if command == "--desktop-service" { return Ok((Mode::DesktopService, root)); }
+    if command == "--desktop-apply-update" { return Ok((Mode::ApplyUpdate, root)); }
     let validate = command == "--validate-flow";
     anyhow::ensure!(
         validate || command == "--flow",
@@ -140,6 +145,8 @@ fn arguments() -> anyhow::Result<(Mode, PathBuf)> {
 fn run() -> anyhow::Result<()> {
     let (mode, root) = arguments()?;
     match mode {
+        Mode::DesktopService => return canvas::native_review::serve(),
+        Mode::ApplyUpdate => return desktop_update::apply(),
         Mode::Help => {
             println!("code-flow\ncode-flow --pr-flows PR_NUMBER\ncode-flow --pi-pr-flows PR_NUMBER\ncode-flow --flow [FILE] [--root CHECKOUT]\ncode-flow --validate-flow FILE [--root CHECKOUT]");
             return Ok(());
@@ -167,6 +174,7 @@ fn run() -> anyhow::Result<()> {
         }
         _ => {}
     }
+    let _installation = desktop_update::hold_installation()?;
     if let Err(e) = session_log() {
         eprintln!("Could not start session log: {e}");
     }

@@ -2,7 +2,7 @@ name: Desktop
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/rust-core-release]
   push:
     branches: [main]
     tags: ['v*.*.*']
@@ -83,6 +83,8 @@ jobs:
           tar -xzf dist/code-flow-linux-x64.tar.gz -C "$work"
           XDG_BIN_HOME="$work/bin" XDG_DATA_HOME="$work/share" bash "$work/install-linux.sh"
           cmp "$work/payload/code-flow" "$work/share/code-flow/bin/code-flow"
+          test -f "$work/share/code-flow/bin/desktop-install"
+          printf '{"op":"ping"}\n' | "$work/bin/code-flow" --desktop-service | jq -e '.ok.version'
       - name: Test the packaged macOS installer
         if: runner.os == 'macOS'
         shell: bash
@@ -91,7 +93,11 @@ jobs:
           tar -xzf dist/code-flow-macos-arm64.tar.gz -C "$work"
           bash "$work/install-macos.sh" "$work/Code Flow.app"
           cmp "$work/payload/code-flow" "$work/Code Flow.app/Contents/MacOS/code-flow-native"
+          cmp "$work/payload/code-flow-appkit" "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
           plutil -lint "$work/Code Flow.app/Contents/Info.plist"
+          codesign --verify "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
+          printf '{"op":"ping"}\n' | "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-service | jq -e '.ok.version'
+          XDG_STATE_HOME="$work/state" "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-smoke
       - name: Test the packaged Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -104,6 +110,10 @@ jobs:
           $packaged = (Get-FileHash -LiteralPath (Join-Path $work 'payload/code-flow.exe')).Hash
           $installed = (Get-FileHash -LiteralPath (Join-Path $destination 'code-flow.exe')).Hash
           if ($packaged -ne $installed) { throw 'Installed executable differs from the package.' }
+          $client = Join-Path $destination 'code-flow-winforms.exe'
+          if (!(Test-Path -LiteralPath $client)) { throw 'Missing Windows review client.' }
+          $gui = Start-Process -FilePath $client -ArgumentList '--desktop-smoke' -WindowStyle Hidden -PassThru
+          if (!$gui.WaitForExit(15000) -or $gui.ExitCode -ne 0) { throw 'Windows client startup failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: code-flow-${{ matrix.platform }}
@@ -118,6 +128,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -128,6 +140,11 @@ jobs:
           pattern: code-flow-*
           path: dist
           merge-multiple: true
+      - name: Attest the three downloads
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/code-flow-*
       - name: Publish the three packages
         env:
           GH_TOKEN: ${{ github.token }}

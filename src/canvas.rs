@@ -12,6 +12,7 @@ mod flow_patch;
 mod review_widgets;
 pub(crate) use model::patch_hunks;
 mod input;
+pub(crate) mod native_review;
 use code_flow_core::review as model;
 mod pan;
 mod patch_view;
