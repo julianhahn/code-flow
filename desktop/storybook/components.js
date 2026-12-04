@@ -54,6 +54,7 @@ export function mapCard(data, selected = false) {
 }
 
 export const cardFrame = (...children) => node("div", "card-frame", children);
+export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
 export const statusBar = () => node("section", "status-bar", bar(
   picker("Review source", "Pull request", "Branch"), input("Pull request", "27698"),
   button("Home"), button("Refresh"), button("Sidebar"), button("?")),

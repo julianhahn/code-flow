@@ -43,6 +43,9 @@ progress::-webkit-progress-value { background: #075ab6; border-radius: 4px; }
 .board.capture-map { min-height: 0; width: 660px; height: 500px; }
 .board { min-height: 480px; height: calc(100vh - 250px); }
 .card-frame { width: 440px; height: 302px; padding: 22px 24px; }
+.compact-map { padding: 11px 12px; background-size: 8px 8px; }
+.compact-map .card { transform: scale(.5); transform-origin: top left; }
+.compact-map small, .compact-map li { visibility: hidden; }
 .placed { position: absolute; }
 .first { inset: 22px auto auto 24px; }
 .second { inset: 362px auto auto 220px; }

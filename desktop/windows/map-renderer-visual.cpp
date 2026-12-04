@@ -47,6 +47,9 @@ int verify(HWND window, const std::wstring &output) {
     cf_map_add_card(window, 1, card_x, card_y, L"Return the updated invoice", L"italianInvoiceDiscount.ts",
         L"Return the discount positions and updated totals.", 1, 0, -1);
     if (!capture(L"approved-map-card")) return 11;
+    cf_map_zoom(window, 0, 0, 0.5f);
+    if (!capture(L"zoomed-out-map")) return 16;
+    cf_map_zoom(window, 0, 0, 2.0f);
     cf_map_place(window, 1, 220, 362);
     selected_card(window);
     cf_map_connect(window, 0, 1);
@@ -103,16 +106,20 @@ void benchmark(HWND window) {
 } // namespace
 
 int wmain(int argc, wchar_t **argv) {
-    if (argc != 2 && argc != 3) return 1;
+    if (argc != 2 && argc != 3 && argc != 5) return 1;
+    const bool perf = argc >= 3 && std::wcscmp(argv[2], L"--benchmark") == 0;
+    if (argc >= 3 && !perf) return 1;
+    const int bench_width = argc == 5 ? _wtoi(argv[3]) : 1390;
+    const int bench_height = argc == 5 ? _wtoi(argv[4]) : 840;
+    if (perf && (bench_width < 200 || bench_height < 200 || bench_width > 7680 || bench_height > 4320)) return 1;
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
     WNDCLASSW cls{};
     cls.hInstance = GetModuleHandleW(nullptr);
     cls.lpfnWndProc = DefWindowProcW;
     cls.lpszClassName = L"Code Flow render test";
     RegisterClassW(&cls);
-    bool perf = argc == 3 && std::wcscmp(argv[2], L"--benchmark") == 0;
     HWND window = CreateWindowExW(WS_EX_TOOLWINDOW, cls.lpszClassName, cls.lpszClassName,
-        WS_POPUP, 60, 60, perf ? 1390 : width, perf ? 840 : height,
+        WS_POPUP, 60, 60, perf ? bench_width : width, perf ? bench_height : height,
         nullptr, nullptr, cls.hInstance, nullptr);
     if (!window) return 2;
     if (!cf_map_attach(window)) return 3;

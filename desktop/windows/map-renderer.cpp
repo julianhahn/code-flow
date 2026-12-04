@@ -80,6 +80,8 @@ struct Renderer {
     float zoom = 1.0f, offset_x = 0.0f, offset_y = 0.0f;
     UINT width = 0, height = 0;
     bool dark = false;
+    UINT grid_size = 0;
+    float grid_dpi = 0;
     bool diff_mode = false;
     int diff_focus = -1;
     float diff_width = 0, scroll_x = 0, scroll_y = 0;
@@ -97,7 +99,7 @@ struct Renderer {
     std::vector<Card> cards;
     std::vector<Edge> edges;
     std::vector<DiffRow> code_rows;
-    std::unordered_map<unsigned, ComPtr<ID2D1SolidColorBrush>> token_brushes;
+    std::unordered_map<unsigned, ComPtr<ID2D1SolidColorBrush>> colors;
     std::unordered_map<int, size_t> by_id;
 
     HRESULT setup() {
@@ -220,7 +222,7 @@ struct Renderer {
     void reset_device() {
         if (context) context->SetTarget(nullptr);
         background.Reset();
-        token_brushes.clear();
+        colors.clear();
         target.Reset();
         brush.Reset();
         context.Reset();
@@ -230,24 +232,32 @@ struct Renderer {
         graphics.Reset();
     }
 
-    bool tile() {
-        // The entire background grid is a single tiled texture draw per frame.
-        constexpr int size = 16;
-        UINT32 pixels[size * size]{};
+    bool tile(UINT size) {
+        // Match the tile to the device pixel grid. Resampling a single-pixel
+        // dot at fractional zoom can otherwise leave seams across the viewport.
+        if (background && grid_size == size && grid_dpi == dpi) return true;
+        background.Reset();
+        std::vector<UINT32> pixels(size * size, 0);
         const auto color = palette().dots;
-        pixels[8 * size + 8] = (color & 0x00ffffff) | 0xff000000;
+        pixels[(size / 2) * size + size / 2] = (color & 0x00ffffff) | 0xff000000;
         ComPtr<ID2D1Bitmap> bitmap;
-        HRESULT hr = context->CreateBitmap(D2D1::SizeU(size, size), pixels, size * sizeof(UINT32),
+        HRESULT hr = context->CreateBitmap(D2D1::SizeU(size, size), pixels.data(), size * sizeof(UINT32),
             D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96), &bitmap);
+                D2D1_ALPHA_MODE_PREMULTIPLIED), dpi, dpi), &bitmap);
         if (FAILED(hr)) return false;
         hr = context->CreateBitmapBrush(bitmap.Get(),
             D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP,
                 D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR), &background);
-        return SUCCEEDED(hr);
+        if (FAILED(hr)) return false;
+        grid_size = size;
+        grid_dpi = dpi;
+        return true;
     }
 
     ID2D1SolidColorBrush *color(unsigned rgb) {
+        auto &paint = colors[rgb];
+        if (!paint) context->CreateSolidColorBrush(ColorF(rgb), &paint);
+        if (paint) return paint.Get();
         brush->SetColor(ColorF(rgb));
         return brush.Get();
     }
@@ -274,7 +284,8 @@ struct Renderer {
         outline.rect = RectF(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         context->DrawRoundedRectangle(outline, color(card.selected ? p.accent : p.line), thickness);
         text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
-        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
+        const bool show_steps = card.selected || zoom >= 0.55f;
+        if (show_steps) text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
         const float check_x = rect.right - 1 - design::cardInset - 16;
         const float check_y = rect.top + 11.0f;
         auto check = RoundedRect(RectF(check_x + 0.5f, check_y + 0.5f, check_x + 15.5f, check_y + 15.5f), 4, 4);
@@ -285,6 +296,7 @@ struct Renderer {
             context->DrawLine(Point2F(check_x + 4, check_y + 8), Point2F(check_x + 7, check_y + 11), white, 2);
             context->DrawLine(Point2F(check_x + 7, check_y + 11), Point2F(check_x + 12, check_y + 5), white, 2);
         }
+        if (!show_steps) return;
         float top = rect.top + design::cardHeader;
         for (size_t step = 0; step < card.steps.size(); ++step) {
             const float height = card.steps[step].height;
@@ -323,11 +335,8 @@ struct Renderer {
     }
 
     void paint_token(DiffRow &row, const Token &token) {
-        unsigned rgb = token_color(token.kind);
-        auto &paint = token_brushes[rgb];
-        if (!paint) context->CreateSolidColorBrush(ColorF(rgb), &paint);
-        if (!row.text.text || !paint) return;
-        row.text.text->SetDrawingEffect(paint.Get(), token.range);
+        if (!row.text.text) return;
+        row.text.text->SetDrawingEffect(color(token_color(token.kind)), token.range);
         if (token.kind == 1) row.text.text->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, token.range);
     }
 
@@ -406,10 +415,12 @@ struct Renderer {
             return true;
         }
         context->Clear(ColorF(palette().canvas));
-        if ((background || tile()) && background) {
-            const float spacing = std::max(8.0f, 16.0f * zoom);
-            background->SetTransform(Matrix3x2F::Scale(spacing / 16, spacing / 16)
-                * Matrix3x2F::Translation(std::fmod(offset_x, spacing), std::fmod(offset_y, spacing)));
+        const UINT spacing = static_cast<UINT>(std::lround(std::max(8.0f, 16.0f * zoom) * dpi / 96.0f));
+        if (tile(spacing)) {
+            const auto grid_offset = [&](float offset) {
+                return dip(std::round(std::fmod(offset * dpi / 96.0f, static_cast<float>(spacing))));
+            };
+            background->SetTransform(Matrix3x2F::Translation(grid_offset(offset_x), grid_offset(offset_y)));
             context->FillRectangle(RectF(0, 0, size.width, size.height), background.Get());
         }
         context->SetTransform(Matrix3x2F::Scale(zoom, zoom) * Matrix3x2F::Translation(offset_x, offset_y));
@@ -669,6 +680,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             float dx = x - card->x, dy = y - card->y;
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
+            if (!card->selected && renderer->zoom < 0.55f) return {card->id, -1, 0};
             float top = design::cardHeader;
             for (size_t step = 0; step < card->steps.size(); ++step) {
                 if (dy >= top && dy < top + card->steps[step].height) {

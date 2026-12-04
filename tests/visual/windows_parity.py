@@ -9,6 +9,7 @@ CARDS = {
     "selected-map-card-dark": 0.125,
     "approved-map-card": 0.08,
     "connected-map": 0.08,
+    "zoomed-out-map": 0.08,
     "diff": 0.10,
     "diff-selection": 0.10,
 }

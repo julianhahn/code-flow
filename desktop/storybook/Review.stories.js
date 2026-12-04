@@ -17,6 +17,7 @@ export const ConnectedMap = story(() => {
   map.classList.add("capture-map");
   return map;
 }, false, true);
+export const ZoomedOutMap = story(ui.compactMap, false, true);
 export const FlowMap = story(ui.mapScene);
 export const EvidenceCard = story(ui.evidenceCard);
 export const ChangedFileFolders = story(ui.folders);

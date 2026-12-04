@@ -28,7 +28,7 @@ try {
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
-    const selector = story.id.includes("map-card") ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
+    const selector = (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
     const target = selector ? component.locator(selector) : component;
     await target.screenshot({path: resolve(destination, story.id + ".png"), animations: "disabled"});
   }
