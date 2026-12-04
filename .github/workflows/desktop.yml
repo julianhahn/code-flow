@@ -67,7 +67,7 @@ jobs:
           printf '%s\n' "$bin" >> "$GITHUB_PATH"
           printf 'PKG_CONFIG=%s/pkgconf.exe\nCARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=%s/gcc.exe\n' "$bin" "$bin" >> "$GITHUB_ENV"
       - name: Test the Rust workspace
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --release --locked
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/code-flow-tests
       - name: Package the native executable

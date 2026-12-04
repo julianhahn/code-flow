@@ -1,5 +1,7 @@
 //! ACP v1 stdio client for the Codex review agent.
-use super::{hide_console, str_field, Result};
+#[cfg(windows)]
+use super::hide_console;
+use super::{str_field, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
@@ -254,6 +256,7 @@ impl Client {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        #[cfg(windows)]
         hide_console(command);
         #[cfg(unix)]
         {
