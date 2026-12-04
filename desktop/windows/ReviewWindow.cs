@@ -12,7 +12,7 @@ using System.Windows.Forms;
 sealed partial class ReviewWindow : Form
 {
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-    readonly ComboBox mode = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 112 };
+    readonly ComboBox mode = new ReviewPicker();
     readonly TextBox target = new TextBox { Width = 190 };
     readonly TextBox baseRef = new TextBox { Text = "origin/main", Width = 116 };
     readonly Label status = new Label { AutoSize = true, Padding = new Padding(6) };
@@ -44,7 +44,7 @@ sealed partial class ReviewWindow : Form
     readonly Button update = new ReviewButton { AutoSize = true, Visible = false };
     readonly ReviewMeter meter = new ReviewMeter();
     readonly Label flowNumber = new Label();
-    readonly ComboBox flowPicker = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+    readonly ComboBox flowPicker = new ReviewPicker();
     readonly Label revision = new Label();
     readonly Label boxLabel = new Label();
     readonly Label details = new Label();

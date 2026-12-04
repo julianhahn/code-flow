@@ -182,3 +182,5 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .screen-notice { position: absolute; top: 55px; left: 18%; right: 18%; z-index: 1; }
 .screen-modal { position: absolute; inset: 0; display: grid; place-items: center; background: #19253455; }
 .screen-modal .dialog { width: min(740px, 85vw); }
+
+.publish-review > .flow-bar select { width: 188px; }

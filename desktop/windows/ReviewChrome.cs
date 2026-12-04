@@ -157,3 +157,46 @@ sealed class ReviewEntry : Panel
         }
     }
 }
+
+sealed class ReviewPicker : ComboBox
+{
+    internal ReviewPicker()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList;
+        DrawMode = DrawMode.OwnerDrawFixed;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    protected override void OnDrawItem(DrawItemEventArgs e)
+    {
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        using (var fill = new SolidBrush(selected ? ReviewStyle.Selected : ReviewStyle.Panel))
+            e.Graphics.FillRectangle(fill, e.Bounds);
+        if (e.Index >= 0)
+            TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, e.Bounds, ReviewStyle.Ink,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(ReviewStyle.Panel);
+        var text = new Rectangle(0, 0, Math.Max(0, Width - 24), Height);
+        TextRenderer.DrawText(e.Graphics, Text, Font, text, Enabled ? ReviewStyle.Ink : ReviewStyle.Muted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        float x = Width - 10, y = Height / 2f - 1;
+        using (var ink = new Pen(ReviewStyle.Ink, 1.5f)) {
+            e.Graphics.DrawLine(ink, x - 4, y - 1, x, y + 3);
+            e.Graphics.DrawLine(ink, x, y + 3, x + 4, y - 1);
+        }
+    }
+
+    protected override void WndProc(ref Message message)
+    {
+        if (message.Msg == 0x0318 && message.WParam != IntPtr.Zero) {
+            using (var graphics = Graphics.FromHdc(message.WParam))
+                OnPaint(new PaintEventArgs(graphics, ClientRectangle));
+            return;
+        }
+        base.WndProc(ref message);
+    }
+}

@@ -42,19 +42,6 @@ sealed partial class ReviewWindow
         child.Dock = DockStyle.Fill;
         child.Font = ReviewStyle.Mono;
         child.BackColor = ReviewStyle.Panel;
-        var combo = child as ComboBox;
-        if (combo != null) {
-            combo.FlatStyle = FlatStyle.Flat;
-            combo.DrawMode = DrawMode.OwnerDrawFixed;
-            combo.DrawItem += (sender, e) => {
-                var active = (e.State & DrawItemState.Selected) != 0 && (e.State & DrawItemState.ComboBoxEdit) == 0;
-                using (var fill = new SolidBrush(active ? ReviewStyle.Selected : ReviewStyle.Panel))
-                    e.Graphics.FillRectangle(fill, e.Bounds);
-                if (e.Index >= 0)
-                    TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), ReviewStyle.Mono,
-                        e.Bounds, ReviewStyle.Ink, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-            };
-        }
         border.Layout += (sender, e) => {
             int inset = Math.Max(0, (border.ClientSize.Height - child.PreferredSize.Height) / 2);
             var padding = new Padding(8, inset, 8, 0);
@@ -162,7 +149,7 @@ sealed partial class ReviewWindow
         chrome.Resize += (sender, e) => AlignSidebar();
         flows.Resize += (sender, e) => {
             var width = flows.ClientSize.Width;
-            flows.ColumnStyles[1].Width = Math.Min(359, Math.Max(164, width - 645));
+            SizeFlowPicker();
             flows.ColumnStyles[5].Width = width < 1070 ? 135 : 200;
             flows.ColumnStyles[6].Width = width < 940 ? 0 : 104;
             flows.ColumnStyles[7].Width = width < 850 ? 0 : 96;
@@ -204,6 +191,14 @@ sealed partial class ReviewWindow
         flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
         flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
+        SizeFlowPicker();
+    }
+
+    void SizeFlowPicker()
+    {
+        int claimed = TextRenderer.MeasureText(flowPicker.Text, ReviewStyle.Mono).Width + 52;
+        int available = Math.Max(164, flowControls.ClientSize.Width - 645);
+        flowControls.ColumnStyles[1].Width = Math.Min(Math.Min(359, available), Math.Max(195, claimed));
     }
 
     static string SourceLine(Dictionary<string, object> data, object focused)
