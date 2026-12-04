@@ -5,7 +5,13 @@ platform=${1:?pass linux-x64, macos-arm64, or windows-x64}
 case "$platform" in
     linux-x64) installer=install-linux.sh; binary=code-flow ;;
     macos-arm64) installer=install-macos.sh; binary=code-flow ;;
-    windows-x64) installer=install-windows.ps1; binary=code-flow.exe ;;
+    windows-x64)
+        installer=install-windows.ps1
+        binary=code-flow.exe
+        # Git Bash adds its own MinGW libraries ahead of UCRT64 on PATH.
+        # Resolve the selected compiler first and load its matching DLLs.
+        export PATH="$(dirname "$(command -v x86_64-w64-mingw32-g++)"):$PATH"
+        ;;
     *) echo "Unsupported platform: $platform" >&2; exit 2 ;;
 esac
 target=${CARGO_TARGET_DIR:-"$PWD/target"}
