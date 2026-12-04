@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -49,14 +50,44 @@ def capture(package, output):
         ]
         (conversation / "conversation.jsonl").write_text(
             "".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
+        for flags in ([], ["--capture-sidebar-wide"]):
+            subprocess.run(
+                [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), *flags],
+                env=env, check=True, timeout=30,
+            )
+        # Windows needs an executable shim. Exercise the real gh entry point with
+        # the same pinned fixture metadata used by the GTK screenshot suite.
+        source = workspace / "FixtureGitHub.cs"
+        source.write_text(
+            "using System; using System.IO; static class FixtureGitHub { "
+            "static int Main(string[] args) { "
+            'if (args.Length < 3 || args[0] != "pr" || args[1] != "view" || args[2] != "42") return 1; '
+            'Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("CODE_FLOW_PR_FIXTURE"))); '
+            "return 0; } }",
+            encoding="utf-8",
+        )
+        compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+        subprocess.run([str(compiler), "/nologo", f"/out:{workspace / 'gh.exe'}", str(source)],
+                       env=env, check=True, timeout=30)
+        env["CODE_FLOW_PR_FIXTURE"] = str(workspace / "pr.json")
+        # The Rust service runs gh from the review clone. Keep the fixture first
+        # on PATH and separate from the user's configured GitHub executable.
+        env["PATH"] = str(workspace) + os.pathsep + env["PATH"]
+        pr, = call({"op": "open", "pr": 42})
+        assert pr["overview"]["state"] == "Open" and pr["overview"]["decision"] == "Approved"
+        assert pr["overview"]["checks"] == "Checks: no failures" and pr["overview"]["files"] == 7
+        assert pr["overview"]["additions"] == 12 and pr["overview"]["deletions"] == 4
+        pr_cache, = [entry for entry in (state / "review-cache-v1").glob("*/diff.json") if entry != cached]
+        pr_cache.with_name("view.json").write_bytes(cached.with_name("view.json").read_bytes())
         subprocess.run(
-            [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output)],
+            [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), "--capture-pr-overview"],
             env=env, check=True, timeout=30,
         )
 
 
 def compare(storybook, native, output):
-    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 119}
+    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 119,
+                    "pull-request-overview": 119, "pull-request-overview-dark": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag"):
         case_heights[case] = 178

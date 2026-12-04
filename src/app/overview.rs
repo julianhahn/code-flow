@@ -89,19 +89,7 @@ impl App {
             });
             add(&format!("PULL REQUEST  #{num}"), &["eyebrow"]);
             add(field("title"), &["review-title"]);
-            let state = match field("state") {
-                "OPEN" if pr["isDraft"] == true => "Draft",
-                "OPEN" => "Open",
-                "CLOSED" => "Closed",
-                "MERGED" => "Merged",
-                s => s,
-            };
-            let decision = match field("reviewDecision") {
-                "APPROVED" => "Approved",
-                "CHANGES_REQUESTED" => "Changes requested",
-                "REVIEW_REQUIRED" => "Review required",
-                _ => "No review decision",
-            };
+            let (state, decision) = backend::pull_request_status(pr);
             add(
                 &format!("{state} · {decision}"),
                 &[

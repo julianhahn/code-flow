@@ -38,6 +38,7 @@ sealed partial class ReviewWindow : Form
     string displayedChat;
     string codeKey;
     readonly string captureDirectory;
+    readonly bool captureWideSidebar;
     string displayedTab = "Chat";
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
@@ -92,6 +93,7 @@ sealed partial class ReviewWindow : Form
     {
         int captureIndex = Array.IndexOf(args, "--capture-review");
         captureDirectory = captureIndex >= 0 && captureIndex + 1 < args.Length ? args[captureIndex + 1] : null;
+        captureWideSidebar = args.Contains("--capture-sidebar-wide");
         Text = Environment.GetEnvironmentVariable("CODE_FLOW_WINDOW_TITLE") ?? "Code Flow — Review";
         using (var icon = typeof(ReviewWindow).Assembly.GetManifestResourceStream("CodeFlow.ApplicationIcon.ico"))
             Icon = new Icon(icon);
@@ -99,7 +101,7 @@ sealed partial class ReviewWindow : Form
         if (captureDirectory != null) {
             ShowInTaskbar = false;
             MaximumSize = new Size(4200, 2600);
-            ClientSize = new Size(1920, 1009);
+            ClientSize = captureWideSidebar ? new Size(3840, 2160) : new Size(1920, 1009);
         }
         MinimumSize = new Size(700, 460);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -117,7 +119,7 @@ sealed partial class ReviewWindow : Form
         home.BackColor = ReviewStyle.Panel;
         home.Tag = "panel";
         home.Padding = new Padding(18);
-        var overviewLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+        overviewLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Padding = new Padding(18, 12, 12, 12), AutoScroll = true };
         homeTitle.Font = new Font("Segoe UI", 20, FontStyle.Bold);
         homeTitle.AutoSize = true;
@@ -132,6 +134,7 @@ sealed partial class ReviewWindow : Form
         overviewLayout.Controls.Add(homePurpose);
         overviewLayout.Controls.Add(homeActions);
         home.Controls.Add(overviewLayout);
+        home.Controls.Add(pullRequestOverview);
         target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
 
         var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
@@ -275,7 +278,7 @@ sealed partial class ReviewWindow : Form
                 update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
             }, false, () => {
                 if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
-                else if (captureDirectory != null) CaptureFixture();
+                else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"));
                 else SendReview(Request("resume"));
             });
         };

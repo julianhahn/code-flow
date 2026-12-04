@@ -218,6 +218,27 @@ export function fixtureScreen(view) {
     node("section", "publish-home", heading(title), code(detail), node("div", "bar home-actions", actions)));
 }
 
+export function fixturePullRequestOverview(dark = false) {
+  const chrome = node("section", "status-bar", bar(
+    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
+    button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
+    bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
+      node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
+    bar(button("Open diff map", "primary"), button("View on GitHub"), button("Open flows")));
+  const card = node("article", "pr-overview-card",
+    node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
+    heading("Review document publishing"),
+    node("strong", "pr-state", "Open · Approved"),
+    node("code", "pr-branches", "feature/publishing → main"),
+    node("strong", "pr-checks", "Checks: no failures"),
+    node("div", "pr-statistics", node("strong", "", "7 changed files"),
+      node("strong", "pr-added", "+12 added"), node("strong", "pr-removed", "−4 removed")),
+    node("strong", "pr-purpose-label", "PURPOSE"),
+    body("Let reviewers follow a document from draft to publication."),
+    node("small", "pr-attribution", "From the PR description · Full details and discussion on GitHub"));
+  return node("main", "full-review publish-view pr-overview", chrome, node("section", "pr-overview-body", card));
+}
+
 export function reviewOverlay(content, notice = false) {
   return node("div", "review-overlay-host", fullReview(),
     node("div", notice ? "screen-notice" : "screen-modal", content));

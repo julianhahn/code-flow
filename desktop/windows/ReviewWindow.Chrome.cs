@@ -62,7 +62,7 @@ sealed partial class ReviewWindow
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(chrome);
 
-        var command = Row(137, 0, 61, 71, 51, 45);
+        var command = Row(145, 0, 61, 71, 51, 45);
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
         var source = Row(0, 126);
@@ -112,7 +112,11 @@ sealed partial class ReviewWindow
         chrome.Controls.Add(meta, 0, 1);
 
         var context = contextRow = Row(124, 116, 187, 0);
-        Fill(context, Button("Back to overview", () => ShowOverview(false)), 0);
+        overviewAction = Button("Back to overview", () => {
+            if (pullRequestOverview.Visible) OpenDiffMap();
+            else ShowOverview(false);
+        });
+        Fill(context, overviewAction, 0);
         github = Button("View on GitHub", ViewOnGitHub);
         github.Enabled = false;
         Fill(context, github, 1);
@@ -121,6 +125,10 @@ sealed partial class ReviewWindow
         generateDiagrams.Visible = false;
         var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         generateArea.Controls.Add(generateDiagrams);
+        diagramAction = Compact("Open flows", 96, OpenFlowReview);
+        diagramAction.Height = 38;
+        diagramAction.Visible = false;
+        generateArea.Controls.Add(diagramAction);
         context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
@@ -224,6 +232,10 @@ sealed partial class ReviewWindow
         ShowHomeSurface(!dashboard);
         while (homeActions.Controls.Count > 0) homeActions.Controls[0].Dispose();
         var pr = visualState == null ? null : Value(visualState, "overview") as Dictionary<string, object>;
+        if (!dashboard && pr != null) {
+            ShowPullRequestOverview(pr);
+            return;
+        }
         if (dashboard) {
             homeTitle.Text = "Recent reviews";
             homeDetail.Text = "Open a pull request or branch to start a review.";
@@ -242,12 +254,10 @@ sealed partial class ReviewWindow
                 }
             }, false);
         } else {
-            homeTitle.Text = pr != null ? Field(pr, "title") : "Review overview";
+            homeTitle.Text = "Review overview";
             homeDetail.Text = visualState == null ? "Open a pull request or branch to start a review."
-                : pr != null ? "Pull request #" + Field(visualState, "pr") + "   " +
-                    Field(pr, "source") + " → " + Field(pr, "target")
                 : Field(visualState, "branch") + " → " + Field(visualState, "base");
-            homePurpose.Text = pr != null ? Field(pr, "purpose") : "";
+            homePurpose.Text = "";
             var open = (ReviewButton)Button("Open review", () => {
                 if (visualState == null) OpenReview(); else ShowBoard();
             });
@@ -255,12 +265,12 @@ sealed partial class ReviewWindow
             open.AutoSize = false;
             open.Size = new Size(108, 38);
             homeActions.Controls.Add(open);
-            if (pr != null) homeActions.Controls.Add(Button("View on GitHub", ViewOnGitHub));
         }
     }
 
     void ShowHomeSurface(bool context)
     {
+        HidePullRequestOverview();
         flowRow.Hide();
         contextRow.Visible = context;
         chrome.Height = context ? 119 : 77;
@@ -271,6 +281,7 @@ sealed partial class ReviewWindow
 
     void ShowBoard()
     {
+        HidePullRequestOverview();
         home.Hide();
         flowRow.Show();
         contextRow.Show();

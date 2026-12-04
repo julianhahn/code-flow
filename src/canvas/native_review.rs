@@ -519,6 +519,16 @@ impl Board {
             .count();
         let (code, syntax) = self.diff_rows(file);
         let counts = |old| patch.map_or(0, |patch| patch.edited_lines(old).count());
+        let overview = self.pr_metadata.as_ref().map(|pr| {
+            let (state, decision) = backend::pull_request_status(pr);
+            json!({
+                "title": pr["title"], "state": state, "decision": decision,
+                "source": pr["headRefName"], "target": pr["baseRefName"],
+                "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
+                "checks": backend::checks_summary(&pr["statusCheckRollup"]),
+                "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
+            })
+        });
         json!({
             "pr": self.selection.pr, "branch": self.selection.branch, "base": self.selection.base,
             "light_mode": fs::read_to_string(backend::state_dir().join("appearance"))
@@ -538,12 +548,7 @@ impl Board {
                     "covered": changes.files.iter().map(|file| file.direct_lines).sum::<usize>(),
                 }))
             }),
-            "overview": self.pr_metadata.as_ref().map(|pr| json!({
-                "title": pr["title"], "state": pr["state"],
-                "source": pr["headRefName"], "target": pr["baseRefName"],
-                "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
-                "additions": pr["additions"], "deletions": pr["deletions"],
-            })),
+            "overview": overview,
             "additions": counts(false), "deletions": counts(true),
             "flow_diff": self.flow_diff(request, file, line, old), "diff": content, "row": row, "code_rows": code, "syntax": syntax, "connections": self.connections(), "boxes": boxes, "approved": approved
         })

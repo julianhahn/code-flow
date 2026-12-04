@@ -106,7 +106,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .full-review .status-bar button, .full-review .status-bar select,
 .full-review .status-bar input:not([type=checkbox]), .full-review > .flow-bar button,
 .full-review > .flow-bar select { min-height: 38px; }
-.full-review .status-bar select { width: 130px; }
+.full-review .status-bar select { width: 138px; }
 .status-bar .revision, .theme, .full-review select, .full-review .status-bar input:not([type=checkbox]) { font: 12px Consolas, monospace; }
 .theme { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 .theme input { margin: 0; accent-color: #075ab6; }
@@ -180,6 +180,24 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .publish-home h1 { font-size: 27px; margin-bottom: 12px; }
 .publish-home code { display: block; margin: 0 0 30px; }
 .publish-home .home-actions { flex-wrap: wrap; }
+.pr-overview-body { flex: 1; background: var(--cf-canvas); padding: 16px; }
+.pr-overview .status-bar > :last-child button { padding-inline: 5px; white-space: nowrap; }
+.pr-overview .status-bar > :last-child button:nth-child(1) { width: 117px; }
+.pr-overview .status-bar > :last-child button:nth-child(2) { width: 109px; }
+.pr-overview .status-bar > :last-child button:nth-child(3) { width: 96px; }
+.pr-overview-card { border: 1px solid var(--cf-line); border-radius: 9px; background: var(--cf-panel); padding: 28px; }
+.pr-overview-card > * { display: block; }
+.pr-eyebrow { color: var(--cf-accent); margin-bottom: 10px; white-space: pre; }
+.pr-overview-card h1 { font-size: 27px; margin: 0 0 15px; }
+.pr-state, .pr-branches { margin-bottom: 12px; }
+.pr-state, .pr-checks { width: fit-content; padding: 3px 9px; background: var(--cf-canvas); }
+.pr-branches, .pr-purpose-label, .pr-attribution { color: var(--cf-muted); }
+.pr-checks, .pr-added { color: #226338; }
+.pr-removed { color: #a13636; }
+.dark .pr-checks, .dark .pr-added { color: #8ad5a0; }
+.dark .pr-removed { color: #ffa2a2; }
+.pr-statistics { display: flex; flex-wrap: wrap; gap: 21px; padding: 12px; margin: 16px 0 18px; background: var(--cf-canvas); }
+.pr-overview-card p { margin: 10px 0 14px; }
 
 .review-overlay-host { position: relative; }
 .screen-notice { position: absolute; top: 55px; left: 18%; right: 18%; z-index: 1; }

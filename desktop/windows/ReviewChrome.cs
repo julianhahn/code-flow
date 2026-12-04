@@ -31,8 +31,16 @@ static class ReviewStyle
     {
         if (control is ReviewButton) control.Invalidate();
         else {
-            control.ForeColor = Ink;
-            control.BackColor = Equals(control.Tag, "selected") ? Selected :
+            string tag = control.Tag as string;
+            bool overview = tag != null && tag.StartsWith("overview-", StringComparison.Ordinal);
+            bool light = Panel.GetBrightness() > 0.5f;
+            control.ForeColor = tag == "overview-accent" ? Accent : tag == "overview-muted" ? Muted :
+                tag == "overview-added" || tag == "overview-stat-added"
+                    ? ColorTranslator.FromHtml(light ? "#226338" : "#8AD5A0") :
+                tag == "overview-removed" || tag == "overview-stat-removed"
+                    ? ColorTranslator.FromHtml(light ? "#A13636" : "#FFA2A2") : Ink;
+            control.BackColor = tag == "selected" ? Selected :
+                tag != null && tag.StartsWith("overview-stat", StringComparison.Ordinal) ? Canvas : overview ? Panel :
                 Equals(control.Tag, "panel") || control is TextBox || control is RichTextBox || control is ComboBox ||
                 control is TabControl || control is TabPage || control is TreeView ? Panel : Canvas;
         }

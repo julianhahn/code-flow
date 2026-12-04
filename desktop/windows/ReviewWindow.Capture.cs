@@ -13,7 +13,7 @@ sealed partial class ReviewWindow
         get { return captureDirectory != null; }
     }
 
-    void CaptureFixture()
+    void CaptureFixture(bool prOverviewOnly)
     {
         var request = Request("resume");
         request["flow_diff"] = true;
@@ -25,6 +25,27 @@ sealed partial class ReviewWindow
             }
             Render(data);
             Directory.CreateDirectory(captureDirectory);
+            if (captureWideSidebar) {
+                ToggleChat();
+                Send(Request("history"), history => {
+                    if (history != null) DisplayHistory(history);
+                    CaptureWindow("sidebar-4k");
+                    Close();
+                }, false);
+                return;
+            }
+            if (prOverviewOnly) {
+                if (Value(data, "overview") == null) {
+                    Environment.ExitCode = 1;
+                } else {
+                    ShowOverview(false);
+                    CaptureWindow("pull-request-overview");
+                    lightMode.Checked = false;
+                    CaptureWindow("pull-request-overview-dark");
+                }
+                Close();
+                return;
+            }
             CaptureWindow("review");
             surface.PanDrag(60, 40, true);
             CaptureWindow("middle-drag");
@@ -43,12 +64,6 @@ sealed partial class ReviewWindow
     {
         if (data != null) DisplayHistory(data);
         CaptureWindow("sidebar");
-        var standard = ClientSize;
-        ClientSize = new Size(3840, 2160);
-        side.SplitterDistance = (int)(side.Width * 0.775);
-        CaptureWindow("sidebar-4k");
-        ClientSize = standard;
-        side.SplitterDistance = (int)(side.Width * 0.775);
         ShowSidebar("Files");
         CaptureWindow("files");
         ShowSidebar("Conversations");

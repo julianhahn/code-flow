@@ -62,6 +62,8 @@ export const WindowFixtureDark = story(() => ui.fixtureReview(true, true), true)
 export const WindowFixtureDashboard = story(() => ui.fixtureScreen("dashboard"));
 export const WindowFixtureOverview = story(() => ui.fixtureScreen("overview"));
 export const WindowFixtureFolders = story(() => ui.fixtureScreen("folders"));
+export const WindowFixturePullRequestOverview = story(() => ui.fixturePullRequestOverview());
+export const WindowFixturePullRequestOverviewDark = story(() => ui.fixturePullRequestOverview(true), true);
 
 export const WindowFixtureFiles = story(() => ui.fixtureReview("Files"));
 export const WindowFixtureConversations = story(() => ui.fixtureReview("Conversations"));
