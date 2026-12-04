@@ -8,7 +8,11 @@ id="${CODE_FLOW_DESKTOP_ID:-code-flow}"
 [[ "$id" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Invalid desktop ID.' >&2; exit 2; }
 [[ "$app" = *.app ]] || { echo 'Specify an application path ending in .app.' >&2; exit 2; }
 [[ ! -e "$app" ]] || { echo "$app already exists. Choose another destination." >&2; exit 1; }
-cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+payload="$root/payload/code-flow"
+if [[ ! -x "$payload" ]]; then
+    cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+    payload="$root/target/release/code-flow"
+fi
 mkdir -p "$(dirname "$app")"
 stage=$(mktemp -d "$(dirname "$app")/.code-flow.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -45,12 +49,12 @@ display_name=$(basename "$app" .app)
 plutil -replace CFBundleName -string "$display_name" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string "$display_name" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "dev.julianhahn.$id.rust" "$bundle/Contents/Info.plist"
-cp "$root/target/release/code-flow" "$bundle/Contents/MacOS/code-flow-native"
+cp "$payload" "$bundle/Contents/MacOS/code-flow-native"
 {
     echo '#!/bin/bash'
     printf 'export PATH=%q\n' "$PATH"
     printf 'export PI_CODING_AGENT_DIR=%q\n' "${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
-    for name in XDG_STATE_HOME XDG_DATA_HOME CODE_FLOW_REVIEW_ROOT CODE_FLOW_PROTECTED_ROOT CODE_FLOW_REPO CODE_FLOW_ROOT CODE_FLOW_WINDOW_TITLE CODE_FLOW_TYPESCRIPT; do
+    for name in XDG_STATE_HOME XDG_DATA_HOME CODE_FLOW_REVIEW_ROOT CODE_FLOW_PROTECTED_ROOT CODE_FLOW_REPO CODE_FLOW_ROOT CODE_FLOW_WINDOW_TITLE CODE_FLOW_TYPESCRIPT CODE_FLOW_ACP_EXECUTABLE; do
         if [[ -n "${!name:-}" ]]; then printf 'export %s=%q\n' "$name" "${!name}"; fi
     done
     echo 'exec "$(dirname "$0")/code-flow-native" "$@"'

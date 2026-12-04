@@ -1,5 +1,12 @@
 # Code Flow instructions
 
+## Shared Rust core
+
+- Put reusable review models, deterministic rules, controller decisions, and model-output validation in `crates/core`. Keep that crate free of GUI toolkits and platform APIs.
+- Let clients render state and map native input to shared actions. Put Git, filesystem, network, agent-process, and desktop integration behind host adapters.
+- Preserve flow data formats and approval semantics across clients. Test a shared rule in Rust and exercise its normal entry point in a client when needed.
+- Build and test the workspace on Linux, macOS, and Windows before publishing desktop packages. Keep preview builds distinct from stable releases.
+
 ## macOS and Linux are both required
 
 Every feature, fix, setup step, and instruction must work on both macOS and Linux.

@@ -18,7 +18,10 @@ if (!$GtkPrefix) {
     $GtkPrefix = Split-Path (Split-Path $pkgconf.Source)
 }
 $bin = Join-Path (Resolve-Path -LiteralPath $GtkPrefix).Path 'bin'
-foreach ($item in @('gcc.exe', 'pkgconf.exe', 'libgtk-3-0.dll')) {
+$payload = Join-Path $PSScriptRoot 'payload\code-flow.exe'
+$prebuilt = Test-Path -LiteralPath $payload -PathType Leaf
+$required = if ($prebuilt) { @('libgtk-3-0.dll') } else { @('gcc.exe', 'pkgconf.exe', 'libgtk-3-0.dll') }
+foreach ($item in $required) {
     if (!(Test-Path -LiteralPath (Join-Path $bin $item))) {
         throw "Missing $item in $bin. Supply the MSYS2 UCRT64 prefix with -GtkPrefix."
     }
@@ -36,14 +39,17 @@ try {
     $env:PATH = "$bin;$env:PATH"
     $env:PKG_CONFIG = Join-Path $bin 'pkgconf.exe'
     $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER = Join-Path $bin 'gcc.exe'
-    cargo +stable-x86_64-pc-windows-gnu build --locked --release --manifest-path (Join-Path $PSScriptRoot 'Cargo.toml') --target-dir $target
-    if ($LASTEXITCODE -ne 0) { throw 'The native Windows build failed.' }
+    if (!$prebuilt) {
+        cargo +stable-x86_64-pc-windows-gnu build --locked --release --manifest-path (Join-Path $PSScriptRoot 'Cargo.toml') --target-dir $target
+        if ($LASTEXITCODE -ne 0) { throw 'The native Windows build failed.' }
+        $payload = Join-Path $target 'release\code-flow.exe'
+    }
 
     $null = New-Item -ItemType Directory -Force -Path $Destination
-    Copy-Item -LiteralPath (Join-Path $target 'release\code-flow.exe') -Destination $Destination -Force
+    Copy-Item -LiteralPath $payload -Destination $Destination -Force
     # The desktop launch gets the same Git, Node and Pi configuration as this shell.
     $settings = [ordered]@{ PATH = $env:PATH }
-    foreach ($item in @('PI_CODING_AGENT_DIR','XDG_STATE_HOME','XDG_DATA_HOME','CODE_FLOW_REVIEW_ROOT','CODE_FLOW_PROTECTED_ROOT','CODE_FLOW_REPO','CODE_FLOW_ROOT','CODE_FLOW_TYPESCRIPT')) {
+    foreach ($item in @('PI_CODING_AGENT_DIR','XDG_STATE_HOME','XDG_DATA_HOME','CODE_FLOW_REVIEW_ROOT','CODE_FLOW_PROTECTED_ROOT','CODE_FLOW_REPO','CODE_FLOW_ROOT','CODE_FLOW_TYPESCRIPT','CODE_FLOW_ACP_EXECUTABLE')) {
         $value = [Environment]::GetEnvironmentVariable($item)
         if ($value) { $settings[$item] = $value }
     }

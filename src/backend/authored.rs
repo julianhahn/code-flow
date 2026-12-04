@@ -22,44 +22,17 @@ fn resolve_authored(repo: &Clone<'_>, review: &Review, raw: &Value) -> Result<Ve
     let paths: Vec<_> = review.files.iter().map(|f| f.path.as_str()).collect();
     // Newly authored traces must resolve to real anchored boxes. The canvas
     // can still open saved legacy exports; a file list isn't a successful draft.
-    let renames: Vec<_> = review
-        .files
-        .iter()
-        .filter(|f| f.old_path != f.path)
-        .map(|f| (&f.path, &f.old_path))
-        .collect();
-    let mut input = tempfile::NamedTempFile::new().map_err(|e| e.to_string())?;
-    serde_json::to_writer(
-        &mut input,
-        &json!({"draft":raw["flows"],"manifest":paths,"renames":renames}),
-    )
-    .map_err(|e| e.to_string())?;
-    input.flush().map_err(|e| e.to_string())?;
-    let script = concat!(
-        include_str!("../../flowgen/automatic.mjs"),
-        r#"
-import {readFileSync} from 'node:fs'
-const [path, merge, head] = process.argv.slice(1)
-const {draft, manifest, renames} = JSON.parse(readFileSync(path, 'utf8'))
-const source = pinnedGraphSource('.', merge, head, new Map(renames))
-try { console.log(JSON.stringify(authoredGroups(draft, manifest, source))) }
-catch (e) { console.error('Invalid Flowgen trace: ' + e.message); process.exitCode = 1 }
-"#
+    let read = super::flow_source(
+        repo,
+        &review.merge,
+        &review.head,
+        review
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), file.old_path.as_str())),
     );
-    let bytes = super::run(
-        &repo.root,
-        "node",
-        &[
-            "--input-type=module",
-            "-e",
-            script,
-            input.path().to_str().ok_or("Invalid temporary file path")?,
-            &review.merge,
-            &review.head,
-        ],
-        repo.cancel,
-    )?;
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    code_flow_core::flowgen::authored_groups(&raw["flows"], &paths, read)
+        .map_err(|error| format!("Invalid Flowgen trace: {error:#}"))
 }
 
 fn draft_json(text: &str) -> Result<Value> {
