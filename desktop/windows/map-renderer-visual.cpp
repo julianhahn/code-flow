@@ -49,6 +49,8 @@ int verify(HWND window, const std::wstring &output) {
     if (!capture(L"approved-map-card")) return 11;
     cf_map_zoom(window, 0, 0, 0.5f);
     if (!capture(L"zoomed-out-map")) return 16;
+    const auto compact = cf_map_hit(window, card_x * .5f + 18, (card_y + 65) * .5f);
+    if (compact.card != 1 || compact.step != 0) return 22;
     cf_map_zoom(window, 0, 0, 2.0f);
     cf_map_place(window, 1, 220, 362);
     selected_card(window);

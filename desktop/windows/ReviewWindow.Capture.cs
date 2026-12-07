@@ -15,6 +15,13 @@ sealed partial class ReviewWindow
 
     void CaptureFixture(bool prOverviewOnly)
     {
+        // Exact-number search skips the branch request and failed requests
+        // supply no response. Both must produce an empty option list.
+        if (ArrayField(null, "options").Length != 0) {
+            Environment.ExitCode = 1;
+            Close();
+            return;
+        }
         var request = Request("resume");
         request["flow_diff"] = true;
         Send(request, data => {
@@ -23,13 +30,22 @@ sealed partial class ReviewWindow
                 Close();
                 return;
             }
+            target.Text = "search in progress";
             Render(data);
+            if (target.Text != "search in progress") {
+                Environment.ExitCode = 1;
+                Close();
+                return;
+            }
+            var pr = Field(data, "pr");
+            target.Text = pr.Length == 0 ? Field(data, "branch") : pr;
             Directory.CreateDirectory(captureDirectory);
             if (captureWideSidebar) {
                 ToggleChat();
                 Send(Request("history"), history => {
                     if (history != null) DisplayHistory(history);
                     CaptureWindow("sidebar-4k");
+                    CaptureDividerDrag("divider-4k", false);
                     Close();
                 }, false);
                 return;
@@ -40,17 +56,45 @@ sealed partial class ReviewWindow
                 } else {
                     ShowOverview(false);
                     CaptureWindow("pull-request-overview");
-                    lightMode.Checked = false;
-                    CaptureWindow("pull-request-overview-dark");
+                    Send(Request("pr-options", "query", "document publishing"), results => {
+                        if (ArrayField(results, "options").Length == 0) {
+                            Environment.ExitCode = 1;
+                        } else {
+                            using (var picker = BuildSourcePicker(true, "document publishing", results))
+                                CaptureWindow("pr-finder", picker);
+                        }
+                        lightMode.Checked = false;
+                        CaptureWindow("pull-request-overview-dark");
+                        lightMode.Checked = true;
+                        Send(Request("pr-review-prompt"), prompt => {
+                            ComposePrReview(prompt);
+                            if (side.Panel2Collapsed || !question.Text.StartsWith("Review PR #42")) {
+                                Environment.ExitCode = 1;
+                                Close();
+                                return;
+                            }
+                            CaptureWindow("pr-review-draft");
+                            target.Clear();
+                            ShowOverview(true);
+                            revision.Text = "";
+                            Send(Request("recent"), recent => {
+                                RenderRecent(recent);
+                                CaptureWindow("pr-history");
+                                Close();
+                            }, false);
+                        }, false);
+                    }, false);
+                    return;
                 }
                 Close();
                 return;
             }
             CaptureWindow("review");
+            CaptureDividerDrag("divider", true);
             Send(Request("branch-options", "query", "FEAT PUB"), branches => {
                 if (!ArrayField(branches, "options").Contains("origin/feature/publishing"))
                     throw new InvalidOperationException("The branch picker fixture did not find the review branch.");
-                using (var picker = BuildBranchPicker(branches)) CaptureWindow("branch-picker", picker);
+                using (var picker = BuildSourcePicker(false, fixture: branches)) CaptureWindow("branch-picker", picker);
                 CaptureScrollableDiff();
                 Render(data);
                 ApplyCodeFont(18);
@@ -67,6 +111,44 @@ sealed partial class ReviewWindow
                 CaptureMapWindows();
             }, false);
         });
+    }
+
+    void CaptureDividerDrag(string name, bool bothDirections)
+    {
+        int original = body.SplitterDistance;
+        int originalMapWidth = surface.Width;
+        int originalCodeWidth = codeSurface.Width;
+        int start = body.SplitterRectangle.Left + body.SplitterWidth / 2;
+        int y = body.ClientSize.Height / 2;
+        body.ReplayMouseDown(start, y);
+        int first = (int)(body.Width * 0.60);
+        int final = bothDirections ? (int)(body.Width * 0.36) : first;
+        try {
+            foreach (int distance in new[] { first, final }.Distinct()) {
+                int delta = distance - original;
+                body.ReplayMouseMove(start + delta, y);
+                // The live divider coalesces pointer events on the UI thread.
+                var deadline = System.Diagnostics.Stopwatch.StartNew();
+                while (body.SplitterDistance != distance && deadline.ElapsedMilliseconds < 300) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(1);
+                }
+                if (body.SplitterDistance != distance || surface.Width != originalMapWidth + delta ||
+                    codeSurface.Width != originalCodeWidth - delta) {
+                    var error = "The divider did not resize both panes before release. " +
+                        distance + " / " + body.SplitterDistance + " / " + surface.Width + " / " + codeSurface.Width;
+                    File.WriteAllText(Path.Combine(captureDirectory, "divider-error.txt"), error);
+                    throw new InvalidOperationException(error);
+                }
+                CaptureWindow(name + (distance == first && bothDirections ? "-right" : ""));
+            }
+            body.ReplayMouseUp(start + final - original, y);
+            if (body.SplitterDistance != final || body.Capture)
+                throw new InvalidOperationException("The divider did not stay at the released position.");
+        } finally {
+            body.ReplayMouseUp(body.SplitterDistance + start - original, y);
+            body.SplitterDistance = original;
+        }
     }
 
     void CaptureScrollableDiff()

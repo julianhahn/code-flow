@@ -178,7 +178,7 @@ def check_refresh_approvals(command):
         home = Path(temp)
         env = prepare(home, trace=True)
         (home / "state/code-flow/help-seen").touch()
-        (home / "state/code-flow/sidebar-hidden").touch()
+        (home / "state/code-flow/sidebar-shown").unlink(missing_ok=True)
         nodes = ["Prepare review", "Prepare model", "Format name", "Confirm publication",
                  "Publish request", "Publish document"]
 
@@ -193,10 +193,14 @@ def check_refresh_approvals(command):
             def press(name):
                 assert control("push button", name).do_action(0)
 
+            def show_flow_details():
+                toggle = control("toggle button", "Flow details")
+                click(*midpoint(toggle))
+
             def checked(name):
                 return control("check box", "Approve box: " + name).get_state_set().contains(Atspi.StateType.CHECKED)
 
-            press("Pr · " + TITLE)
+            press("PR · " + TITLE)
             flow = control("push button", "Review by flow")
             folder = control("push button", "Open diff map")
             assert box(flow)[2] < box(folder)[0], "Review by flow should be the first action"
@@ -207,10 +211,10 @@ def check_refresh_approvals(command):
             destination.mkdir(exist_ok=True, parents=True)
             pixels(MAIN).save(destination / "overview-actions.png")
             xdo("key", "Return")
-            control("label", "0 / 6 boxes approved")
+            control("label", "0/6")
             for name in nodes:
                 assert control("check box", "Approve box: " + name).do_action(0)
-            control("label", "6 / 6 boxes approved")
+            control("label", "6/6")
             # Model a reviewer upgrading between pushes. The old install saved
             # the six exact box approvals and the cached flow, without a catalog.
             with sqlite3.connect(home / "state/code-flow/review-progress.sqlite3") as db:
@@ -237,21 +241,24 @@ def check_refresh_approvals(command):
             (home / "pr.json").write_text(json.dumps(pr))
             (home / "flowgen-called").unlink()
             press("Refresh")
-            control("label", "4 / 6 boxes approved")
+            control("label", "4/6")
             assert [name for name in nodes if not checked(name)] == ["Prepare review", "Format name"]
             press("Called box changed")
             inspector_patch(window, 'if (!name) return ""')
             assert checked("Prepare model")
+            show_flow_details()
             press("Review 2 changed boxes")
             delta = control("toggle button", "Since your review")
             assert delta.get_state_set().contains(Atspi.StateType.CHECKED)
             inspector_patch(window, "Missing document")
             pixels(MAIN).save(destination / "changed-boxes.png")
             xdo("key", "v")
+            show_flow_details()
             press("Review 1 changed box")
             inspector_patch(window, 'if (!name) return ""')
             xdo("key", "v")
-            control("label", "6 / 6 boxes approved")
+            control("label", "6/6")
+            show_flow_details()
             until("last changed box still pending", lambda: not find(window, "push button", "Review 1 changed box"))
             until("caller hint still present", lambda: not find(window, "push button", "Called box changed"))
 
@@ -273,13 +280,14 @@ def check_chat_during_authoring(command, env, home):
         def control(role, name):
             return until(name, lambda: find(window, role, name), timeout=15)
 
-        click(*midpoint(control("push button", "Pr · " + TITLE)))
+        click(*midpoint(control("push button", "PR · " + TITLE)))
+        click(*midpoint(control("push button", "Show sidebar")))
         pr = json.loads(metadata.read_text())
         for turn, trigger in enumerate(("Review by flow", "Refresh"), start=1):
             if trigger == "Refresh":
                 # Leave an old file selected as a new head arrives.
                 assert control("push button", "Prepare the review model").do_action(0)
-                control("label", f"PR #42 · {pr['headRefOid'][:10]} · {PATHS['web']}")
+                control("label", f"PR #42 · {pr['headRefOid'][:10]} · {PATHS['web']} · Flow: Publish a document")
                 def git(*args):
                     return subprocess.check_output(["git", *args], cwd=home / "source", env=env, text=True).strip()
                 git("switch", pr["headRefName"])
@@ -291,7 +299,7 @@ def check_chat_during_authoring(command, env, home):
             gate.touch()
             click(*midpoint(control("push button", trigger)))
             until("Flowgen never started", author_started.exists, timeout=15)
-            send = control("push button", "Ask")
+            send = control("push button", "Send")
             panel = send.get_parent().get_parent()
             entry = next(child for child in children(panel) if child.get_role_name() == "text")
             until("Chat input disabled while Flowgen is reading the PR",
@@ -308,8 +316,8 @@ def check_chat_during_authoring(command, env, home):
             context = history[-2]["context"]
             assert context["pr"] == 42 and context["head"] == pr["headRefOid"]
             assert context["file"] is None and context["diff"] is None and not context["selection"]
-            chat_session = Path((home / "chat-session").read_text())
-            assert chat_session.parent == transcript.parent
+            chat_session = transcript.with_name("acp-session.json")
+            assert json.loads(chat_session.read_text())["id"] == "fixture-review"
             assert Path(author_started.read_text()).parent != chat_session.parent
             gate.unlink()
             control("label", f"Diagrams ready · {len(PATHS)} changed files · {pr['headRefOid'][:10]}")
@@ -328,7 +336,7 @@ def check_behavior_graph(command):
         env = prepare(home, trace=True)
         (home / "state/code-flow/help-seen").touch()
         check_chat_during_authoring(command, env, home)
-        (home / "state/code-flow/sidebar-hidden").touch()
+        (home / "state/code-flow/sidebar-shown").unlink(missing_ok=True)
         bundle = subprocess.check_output([*command, "--pi-pr-flows", "42"], env=env)
         flow = json.loads(bundle)["flows"][0]
         graph = flow["graph"]
@@ -358,10 +366,14 @@ def check_behavior_graph(command):
                 return check
 
             def box_count(done):
-                control("label", f"{done} / {len(graph['nodes'])} boxes approved")
+                control("label", f"{done}/{len(graph['nodes'])}")
 
-            activate("Pr · " + TITLE)
-            activate("Review by flow")
+            resume = "Resume PR · " + TITLE
+            if reopened or find(window, "push button", resume):
+                activate(resume)
+            else:
+                activate("PR · " + TITLE)
+                activate("Review by flow")
             box_count(int(reopened))
             if not reopened:
                 control("push button", "Show sidebar")
@@ -383,22 +395,23 @@ def check_behavior_graph(command):
                 xdo("key", "v")
                 checkbox_state("Approve box: Prepare review", True)
                 box_count(1)
-                xdo("key", "j")
+                activate("Select box: Prepare review")
                 control("label", "Receive the document for review")
                 xdo("key", "j")
                 control("label", "Prepare the review model")
                 activate("Follow Prepare the review model to Prepare model")
                 inspector_patch(window, "return format(document.name);")
                 xdo("key", "Up")
-                control("label", "Receive the document for review")
-                xdo("key", "j")
+                control("label", "Prepare the review model")
                 xdo("key", "k")
                 control("label", "Receive the document for review")
+                xdo("key", "Down")
+                control("label", "Prepare the review model")
                 xdo("key", "Down")
                 inspector_patch(window, "return format(document.name);")
                 xdo("key", "Down")
                 inspector_patch(window, "return name.trim();")
-                xdo("key", "Up", "Up", "Right")
+                xdo("key", "Right")
                 inspector_patch(window, "return publishRpc(document);")
                 box_count(1)
                 return
@@ -554,7 +567,7 @@ def run(command):
                 button = until(label, lambda: find(window, "push button", label), timeout=15)
                 click(*midpoint(button))
 
-            press("Pr · " + TITLE)
+            press("PR · " + TITLE)
             press("Review by flow")
             def label_visible(label):
                 try:

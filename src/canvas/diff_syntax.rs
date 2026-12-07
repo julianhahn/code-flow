@@ -1,4 +1,5 @@
 //! Highlight the two sides of a TypeScript hunk independently.
+#[cfg(feature = "gtk-client")]
 use gtk::prelude::*;
 use std::ops::Range;
 use tree_sitter::{Node, Parser};
@@ -253,6 +254,7 @@ fn function(kind: &str) -> bool {
     )
 }
 
+#[cfg(feature = "gtk-client")]
 pub(super) fn style(view: &gtk::TextView) {
     let table = view.buffer().unwrap().tag_table().unwrap();
     for (name, bold) in PALETTE {
@@ -281,6 +283,7 @@ pub(super) fn style(view: &gtk::TextView) {
     }
 }
 
+#[cfg(feature = "gtk-client")]
 pub(super) fn apply(buffer: &gtk::TextBuffer, spans: Vec<Span>) {
     for span in spans {
         let name = format!("syntax-{}", span.kind);

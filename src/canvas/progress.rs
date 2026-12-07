@@ -4,7 +4,9 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fmt::Write};
 
 mod revisions;
-pub(super) use revisions::{BoxChange, BoxChanges};
+pub(super) use revisions::BoxChanges;
+#[cfg(feature = "gtk-client")]
+pub(super) use revisions::BoxChange;
 
 pub(super) struct Progress {
     db: Connection,

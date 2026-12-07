@@ -56,8 +56,20 @@ impl Cache {
         })
     }
 
+    pub(super) fn latest_diff(&self, scope: &str) -> Option<Review> {
+        self.read::<Review>("diff.json").filter(|saved| saved.scope == scope)
+    }
+
     pub(super) fn save_diff(&self, review: &Review) -> Result<()> {
         self.write("diff.json", review)
+    }
+
+    pub(super) fn pr_metadata(&self) -> Option<serde_json::Value> {
+        self.read("pr.json")
+    }
+
+    pub(super) fn save_pr_metadata(&self, metadata: &serde_json::Value) -> Result<()> {
+        self.write("pr.json", metadata)
     }
 
     pub(super) fn view(&self) -> Option<SavedView> {
@@ -98,7 +110,7 @@ impl SavedView {
         }
         let bytes = self.bundle.map(String::into_bytes);
         if let Some(bundle) = &bytes {
-            crate::canvas::Canvas::validate_review(bundle, review).ok()?;
+            crate::canvas::validate_review(bundle, review).ok()?;
         }
         Some(bytes)
     }

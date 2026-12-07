@@ -248,10 +248,10 @@ fn a_failed_middle_diagram_preserves_complete_diff_and_resumes_only_missing_work
                 &AtomicBool::new(false),
                 &|p| {
                     if let authored::Progress::Fallback(bytes, _) = p {
-                        crate::canvas::Canvas::validate_review(bytes, &review).unwrap();
+                        crate::canvas::validate_review(bytes, &review).unwrap();
                         fallback.replace(Some(serde_json::from_slice::<Value>(bytes).unwrap()));
                     } else if let authored::Progress::Ready(bytes, _, _) = p {
-                        crate::canvas::Canvas::validate_review(bytes, &review).unwrap(); // every patch, exactly once
+                        crate::canvas::validate_review(bytes, &review).unwrap(); // every patch, exactly once
                         snapshots
                             .borrow_mut()
                             .push(serde_json::from_slice::<Value>(bytes).unwrap());

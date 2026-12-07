@@ -11,7 +11,7 @@ sealed partial class ReviewWindow
         Dock = DockStyle.Fill, Visible = false, Padding = new Padding(16), AutoScroll = true
     };
     FlowLayoutPanel overviewLayout;
-    Button overviewAction, diagramAction;
+    Button overviewAction, diagramAction, reviewChatAction;
     string reviewRevision;
 
     void ShowPullRequestOverview(Dictionary<string, object> pr)
@@ -26,9 +26,13 @@ sealed partial class ReviewWindow
         reviewRevision = revision.Text;
         revision.Text = "Overview · Details and discussion on GitHub.";
         overviewAction.Text = "Open diff map";
-        ((ReviewButton)overviewAction).Primary = true;
+        ((ReviewButton)overviewAction).Primary = false;
         contextRow.ColumnStyles[2].Width = update.Visible ? 187 : 0;
-        diagramAction.Visible = items.Any(item => Field(item, "kind") == "box");
+        reviewChatAction.Show();
+        diagramAction.Visible = flowStarts.Count > 0;
+        generateDiagrams.Visible = flowStarts.Count == 0 && items.Count > 0;
+        ((ReviewButton)diagramAction).Primary = true;
+        ((ReviewButton)generateDiagrams).Primary = true;
     }
 
     void HidePullRequestOverview()
@@ -43,6 +47,8 @@ sealed partial class ReviewWindow
         ((ReviewButton)overviewAction).Primary = false;
         contextRow.ColumnStyles[2].Width = 187;
         diagramAction.Hide();
+        reviewChatAction.Hide();
+        ((ReviewButton)generateDiagrams).Primary = false;
         revision.Text = reviewRevision;
     }
 

@@ -272,9 +272,17 @@ static gboolean advance(gpointer unused) {
     gtk_window_present(GTK_WINDOW(window));
     break;
   case 1: {
-    GtkWidget *recent = button(window, g_getenv("NATIVE_NAVIGATION")
-                                           ? "Pr · Navigation regression 28118"
-                                           : "Pr · Review document publishing");
+    const char *title = g_getenv("NATIVE_NAVIGATION")
+                            ? "Navigation regression 28118"
+                            : "Review document publishing";
+    gchar *label = g_strconcat("PR · ", title, NULL);
+    GtkWidget *recent = button(window, label);
+    g_free(label);
+    if (!recent) {
+      label = g_strconcat("Pr · ", title, NULL);
+      recent = button(window, label);
+      g_free(label);
+    }
     if (!recent)
       return G_SOURCE_CONTINUE;
     screenshot(window, "dashboard");

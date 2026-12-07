@@ -6,6 +6,7 @@ use super::{
     *,
 };
 
+#[cfg(feature = "gtk-client")]
 use code_flow_core::review::ReviewTarget;
 
 pub(super) struct ReviewSession {
@@ -126,6 +127,7 @@ impl ReviewSession {
     }
 }
 
+#[cfg(feature = "gtk-client")]
 impl Canvas {
     pub fn file_review_marker(&self, i: usize) -> &'static str {
         if self.review.viewed.borrow().contains(&i) {

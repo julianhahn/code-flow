@@ -240,7 +240,7 @@ impl ChangeIndex {
                     }) {
                         let patch = &patches[file];
                         if let Some(rows) =
-                            super::behavior_inspector::BehaviorInspector::anchor_rows(
+                            code_flow_core::review::anchor_rows(
                                 patch,
                                 anchor.line,
                                 base,

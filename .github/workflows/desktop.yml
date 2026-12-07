@@ -70,6 +70,8 @@ jobs:
         run: cargo test --workspace --release --locked
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/code-flow-tests
+      - name: Check that the desktop service builds independently of GTK
+        run: cargo check --locked --release --no-default-features --bin code-flow
       - name: Prepare Windows screenshot directories
         if: runner.os == 'Windows'
         shell: pwsh
@@ -132,15 +134,21 @@ jobs:
           codesign --verify "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
           printf '{"op":"ping"}\n' | "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-service | jq -e '.ok.version'
           XDG_STATE_HOME="$work/state" "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-smoke
+          python3 tests/visual/macos_capture.py "$work/Code Flow.app" "$RUNNER_TEMP/appkit-captures"
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: macos-native-captures
+          path: ${{ runner.temp }}/appkit-captures
+          if-no-files-found: ignore
       - name: Test the packaged Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'code-flow-package-test'
           Expand-Archive -LiteralPath 'dist/code-flow-windows-x64.zip' -DestinationPath $work
-          $gtk = Split-Path (Split-Path $env:PKG_CONFIG)
           $destination = Join-Path $work 'installed'
-          $shortcut = & (Join-Path $work 'install-windows.ps1') -Name 'Code Flow CI' -GtkPrefix $gtk -Destination $destination
+          $shortcut = & (Join-Path $work 'install-windows.ps1') -Name 'Code Flow CI' -Destination $destination
           $packaged = (Get-FileHash -LiteralPath (Join-Path $work 'payload/code-flow.exe')).Hash
           $installed = (Get-FileHash -LiteralPath (Join-Path $destination 'code-flow.exe')).Hash
           if ($packaged -ne $installed) { throw 'Installed executable differs from the package.' }

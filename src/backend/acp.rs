@@ -15,6 +15,7 @@ use wait_timeout::ChildExt;
 const READ_ONLY: &str = "read-only";
 const SESSION_MISSING: &str = "The saved Codex ACP session no longer exists.";
 const TURN_LIMIT: Duration = Duration::from_secs(110);
+const PR_REVIEW_LIMIT: Duration = Duration::from_secs(600);
 
 pub(super) enum Update {
     Runtime(Value),
@@ -26,6 +27,7 @@ pub(super) struct Resume<'a> {
     pub(super) path: &'a Path,
     pub(super) revision: &'a str,
     pub(super) history: &'a str,
+    pub(super) review_defaults: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -166,7 +168,7 @@ fn run_prompt(
         }
     }
     let resumed = existing.is_some();
-    let (session, setup) = if let Some(existing) = existing {
+    let (session, mut setup) = if let Some(existing) = existing {
         existing
     } else {
         let setup = client.call(
@@ -202,6 +204,10 @@ fn run_prompt(
             }
         }
     }
+    if resume.as_ref().is_some_and(|resume| resume.review_defaults) {
+        apply_review_defaults(&mut client, &session, &mut setup, cancel, &mut update)?;
+        client.deadline = Instant::now() + PR_REVIEW_LIMIT;
+    }
     update(Update::Runtime(json!({
         "engine": "acp",
         "model": option_value(&setup, "model").or_else(|| setup["models"]["currentModelId"].as_str()),
@@ -232,12 +238,59 @@ fn run_prompt(
     }
 }
 
-fn option_value<'a>(setup: &'a Value, category: &str) -> Option<&'a str> {
+fn config_option<'a>(setup: &'a Value, category: &str) -> Option<&'a Value> {
     setup["configOptions"]
         .as_array()?
         .iter()
-        .find(|option| option["category"] == category || option["id"] == category)?["currentValue"]
-        .as_str()
+        .find(|option| option["category"] == category || option["id"] == category)
+}
+
+fn option_value<'a>(setup: &'a Value, category: &str) -> Option<&'a str> {
+    config_option(setup, category)?["currentValue"].as_str()
+}
+
+fn apply_review_defaults(
+    client: &mut Client,
+    session: &str,
+    setup: &mut Value,
+    cancel: &AtomicBool,
+    update: &mut impl FnMut(Update),
+) -> Result<()> {
+    for (category, variable) in [
+        ("model", "CODE_FLOW_REVIEW_MODEL"),
+        ("thought_level", "CODE_FLOW_REVIEW_EFFORT"),
+    ] {
+        let explicit = std::env::var(variable).ok().filter(|value| !value.trim().is_empty());
+        let Some(option) = config_option(setup, category) else {
+            if explicit.is_some() {
+                return Err(format!("The ACP adapter does not expose a {category} setting.").into());
+            }
+            continue;
+        };
+        let choices = option["options"].as_array();
+        let automatic = match category {
+            "model" => option["_meta"]["jetbrains"]["air"]["recommendedValue"].as_str(),
+            _ => choices.and_then(|options| options.last()).and_then(|last| last["value"].as_str()),
+        };
+        let Some(value) = explicit.as_deref().map(str::trim).or(automatic) else { continue };
+        if option["currentValue"] == value {
+            continue;
+        }
+        if !choices.is_some_and(|options| options.iter().any(|choice| choice["value"] == value)) {
+            return Err(format!("The ACP adapter does not offer {category} \"{value}\".").into());
+        }
+        let result = client.call(
+            "session/set_config_option",
+            json!({"sessionId": session, "configId": option["id"], "value": value}),
+            cancel,
+            None,
+            update,
+        )?;
+        if result["configOptions"].is_array() {
+            setup["configOptions"] = result["configOptions"].clone();
+        }
+    }
+    Ok(())
 }
 
 struct Client {
@@ -321,7 +374,7 @@ impl Client {
                 return Err(if cancel.load(Ordering::Relaxed) {
                     "Stopped.".into()
                 } else {
-                    "Codex ACP did not finish within 110 seconds.".into()
+                    "Codex ACP reached the time limit for this request.".into()
                 });
             }
             let event = match self.output.recv_timeout(Duration::from_millis(100)) {
@@ -438,6 +491,14 @@ const chunk = (sessionId, text) => send({method:'session/update',params:{
 }});
 let readOnly = false;
 let promptId;
+let model = 'configured-model';
+let effort = 'low';
+const config = () => [
+  {id:'model',currentValue:model,options:[{value:'configured-model'},{value:'recommended-model'}],
+    _meta:{jetbrains:{air:{recommendedValue:'recommended-model'}}}},
+  {id:'reasoning_effort',category:'thought_level',currentValue:effort,
+    options:[{value:'low'},{value:model === 'recommended-model' ? 'max' : 'high'}]},
+];
 lines.on('line', line => {
   const {id, method, params, result, error} = JSON.parse(line);
   if (method === 'initialize') {
@@ -447,7 +508,7 @@ lines.on('line', line => {
     if (scenario === 'resume') process.exit(7);
     if (!params.cwd || params.mcpServers.length) process.exit(3);
     send({id,result:{sessionId:'fixture',modes:{currentModeId:'agent'},
-      configOptions:[{id:'model',currentValue:'configured-model'}]}});
+      configOptions:config()}});
   } else if (method === 'session/load') {
     if (!['resume','missing'].includes(scenario) || params.sessionId !== 'fixture') process.exit(8);
     if (scenario === 'missing') {
@@ -464,7 +525,13 @@ lines.on('line', line => {
       readOnly = true;
       send({id,result:{}});
     }
+  } else if (method === 'session/set_config_option' && scenario === 'review') {
+    if (params.configId === 'model' && params.value === 'recommended-model') model = params.value;
+    else if (params.configId === 'reasoning_effort' && params.value === 'max' && model === 'recommended-model') effort = params.value;
+    else process.exit(11);
+    send({id,result:{configOptions:config()}});
   } else if (method === 'session/prompt') {
+    if (scenario === 'review' && (model !== 'recommended-model' || effort !== 'max')) process.exit(12);
     const text = params.prompt[0].text;
     if (!readOnly || !text.endsWith('test prompt') || params.sessionId !== 'fixture') process.exit(5);
     if (scenario === 'resume' && text !== 'test prompt') process.exit(9);
@@ -514,6 +581,32 @@ lines.on('line', line => {
     }
 
     #[test]
+    fn review_uses_recommended_model_then_its_highest_effort() {
+        let root = tempfile::tempdir().unwrap();
+        let mut runtime = Value::Null;
+        run_prompt(
+            fixture(root.path(), "review"),
+            root.path(),
+            "test prompt",
+            Some(Resume {
+                path: &root.path().join("session.json"),
+                revision: "head:base",
+                history: "",
+                review_defaults: true,
+            }),
+            &AtomicBool::new(false),
+            |event| {
+                if let Update::Runtime(value) = event {
+                    runtime = value;
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(runtime["model"], "recommended-model");
+        assert_eq!(runtime["effort"], "max");
+    }
+
+    #[test]
     fn reloads_saved_sessions_without_replaying_messages_and_recovers_missing_sessions() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("session.json");
@@ -528,6 +621,7 @@ lines.on('line', line => {
                     path: &path,
                     revision: "head:base",
                     history: "previous history",
+                    review_defaults: false,
                 }),
                 &cancel,
                 |event| {
@@ -543,6 +637,7 @@ lines.on('line', line => {
             path: &path,
             revision: "new-head:base",
             history: "",
+            review_defaults: false,
         };
         assert!(changed.load(root.path().to_str().unwrap()).is_none());
     }
@@ -604,7 +699,7 @@ lines.on('line', line => {
             let mut answer = String::new();
             run_prompt(
                 adapter(), &cwd, question,
-                Some(Resume { path: &path, revision: "fixture", history: "" }),
+                Some(Resume { path: &path, revision: "fixture", review_defaults: false, history: "" }),
                 &AtomicBool::new(false),
                 |event| match event {
                     Update::Text(text) => answer.push_str(&text),

@@ -1,9 +1,10 @@
-use super::Graph;
+//! Call order and review traversal shared by native clients.
+use crate::review_layout::Graph;
 use std::collections::HashMap;
 
 /// Locations are (flow, sequence column, call depth, node index). The authored
 /// node array need not be in the order the reviewer reads the diagram.
-pub(super) fn next_changed_box(
+pub fn next_changed_box(
     mut locations: Vec<(usize, usize, usize, usize)>,
     current: Option<(usize, usize)>,
 ) -> Option<(usize, usize)> {
@@ -20,9 +21,9 @@ pub(super) fn next_changed_box(
 }
 
 #[derive(Default)]
-pub(super) struct BoxNavigation {
+pub struct BoxNavigation {
     calls: Vec<Vec<usize>>,
-    pub(super) review_order: Vec<usize>,
+    pub review_order: Vec<usize>,
     pub first: Option<usize>,
 }
 
@@ -117,10 +118,95 @@ fn review_order(graph: &Graph, mut successors: Vec<Vec<(usize, usize)>>) -> Vec<
     order
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReviewStop {
+    pub flow: Option<usize>,
+    pub item: usize,
+    pub evidence: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReviewCursor {
+    pub stop: ReviewStop,
+    pub step: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavigationUnit {
+    Item,
+    Step,
+    Flow,
+}
+
+/// Follow the ordered stops supplied by the comparison, preserving exact reverse traversal.
+pub fn navigate_review(
+    cursor: ReviewCursor,
+    backward: bool,
+    unit: NavigationUnit,
+    stops: impl FnOnce() -> Vec<ReviewStop>,
+    step_count: impl Fn(usize) -> usize,
+) -> Option<ReviewCursor> {
+    if unit == NavigationUnit::Step {
+        let step = if backward {
+            cursor.step.checked_sub(1)
+        } else {
+            cursor.step.checked_add(1).filter(|&step| step < step_count(cursor.stop.item))
+        };
+        if let Some(step) = step {
+            return Some(ReviewCursor { step, ..cursor });
+        }
+    }
+
+    let stops = stops();
+    let switches_flow = unit == NavigationUnit::Flow;
+    let current = stops.iter().position(|stop| {
+        if switches_flow { stop.flow == cursor.stop.flow } else { *stop == cursor.stop }
+    })?;
+    let eligible = |stop: &&ReviewStop| !switches_flow || stop.flow != cursor.stop.flow;
+    let mut stop = if backward {
+        stops[..current].iter().rev().find(eligible)
+    } else {
+        stops[current + 1..].iter().find(eligible)
+    }?;
+    if switches_flow {
+        stop = stops.iter().find(|candidate| candidate.flow == stop.flow)?;
+    }
+    let step = if backward && unit == NavigationUnit::Step {
+        step_count(stop.item).saturating_sub(1)
+    } else {
+        0
+    };
+    Some(ReviewCursor { stop: *stop, step })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cursor_navigation_reverses_across_steps_evidence_and_flows() {
+        let stops = [
+            ReviewStop { flow: Some(0), item: 0, evidence: false },
+            ReviewStop { flow: Some(0), item: 2, evidence: true },
+            ReviewStop { flow: Some(1), item: 1, evidence: false },
+            ReviewStop { flow: Some(1), item: 2, evidence: true },
+        ];
+        let count = |item| [3, 2, 0][item];
+        let start = ReviewCursor { stop: stops[0], step: 2 };
+        let next = navigate_review(start, false, NavigationUnit::Step, || stops.to_vec(), count).unwrap();
+        assert_eq!(next, ReviewCursor { stop: stops[1], step: 0 });
+        assert_eq!(navigate_review(next, true, NavigationUnit::Step, || stops.to_vec(), count), Some(start));
+        let next = navigate_review(next, false, NavigationUnit::Step, || stops.to_vec(), count).unwrap();
+        assert_eq!(next.stop, stops[2]);
+        assert_eq!(
+            navigate_review(next, true, NavigationUnit::Flow, || stops.to_vec(), count),
+            Some(ReviewCursor { stop: stops[0], step: 0 }),
+        );
+        let last = ReviewCursor { stop: stops[3], step: 0 };
+        assert_eq!(navigate_review(last, false, NavigationUnit::Item, || stops.to_vec(), count), None);
+    }
+
 
     #[test]
     fn changed_box_queue_follows_the_drawing_and_crosses_flow_boundaries() {

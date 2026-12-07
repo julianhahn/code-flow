@@ -62,33 +62,32 @@ sealed partial class ReviewWindow
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(chrome);
 
-        var command = Row(145, 0, 61, 71, 51, 45);
+        var command = Row(0, 0, 61, 71, 51, 45);
+        command.ColumnStyles[0].SizeType = SizeType.Absolute;
+        command.ColumnStyles[0].Width = 0;
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
         var source = Row(0, 126, 77);
         source.ColumnStyles[1].Width = 0;
-        source.ColumnStyles[2].Width = 0;
+        source.ColumnStyles[2].Width = 82;
         target.BorderStyle = BorderStyle.None;
         baseRef.BorderStyle = BorderStyle.None;
         Fill(source, Entry(target), 0);
         Fill(source, Entry(baseRef), 1);
-        var browseBranches = Button("Browse", ShowBranchPicker);
-        browseBranches.AccessibleName = "Browse branches";
+        var browseBranches = Button("Find", () => { target.Focus(); SearchReviewSources(); });
+        browseBranches.AccessibleName = "Find a pull request or branch";
         Fill(source, browseBranches, 2);
         mode.SelectedIndexChanged += (sender, e) => {
             bool branchMode = mode.SelectedIndex == 1;
             source.ColumnStyles[1].Width = branchMode ? 126 : 0;
-            source.ColumnStyles[2].Width = branchMode ? 77 : 0;
             source.GetControlFromPosition(1, 0).Visible = branchMode;
-            source.GetControlFromPosition(2, 0).Visible = branchMode;
             source.PerformLayout();
         };
         source.GetControlFromPosition(1, 0).Hide();
-        source.GetControlFromPosition(2, 0).Hide();
-        Fill(command, Entry(mode), 0);
+        target.AccessibleName = "Pull request number, title, or branch";
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
-        Fill(command, Button("Refresh", OpenReview), 3);
+        Fill(command, Button("Refresh", RefreshCurrentReview), 3);
         var sidebarButton = Button("◫", ToggleChat);
         sidebarButton.AccessibleName = "Toggle review sidebar";
         Fill(command, sidebarButton, 4);
@@ -135,10 +134,14 @@ sealed partial class ReviewWindow
         generateDiagrams.Visible = false;
         var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         generateArea.Controls.Add(generateDiagrams);
-        diagramAction = Compact("Open flows", 96, OpenFlowReview);
+        diagramAction = Compact("Review flow", 102, OpenFlowReview);
         diagramAction.Height = 38;
         diagramAction.Visible = false;
         generateArea.Controls.Add(diagramAction);
+        reviewChatAction = Compact("Review with agent", 135, OpenPrReviewChat);
+        reviewChatAction.Height = 38;
+        reviewChatAction.Visible = false;
+        generateArea.Controls.Add(reviewChatAction);
         context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
@@ -224,7 +227,7 @@ sealed partial class ReviewWindow
         flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
         folderAction.Text = showingFolderMap ? "Back to flow" : "Back to folders";
-        folderAction.Enabled = !showingFolderMap || flowStarts.Count != 0;
+        folderAction.Visible = !showingFolderMap || flowStarts.Count != 0;
         SizeFlowPicker();
     }
 
@@ -244,20 +247,50 @@ sealed partial class ReviewWindow
 
     void RenderRecent(Dictionary<string, object> data)
     {
-        if (!home.Visible || homeTitle.Text != "Recent reviews") return;
-        foreach (var item in ArrayField(data, "recent").OfType<Dictionary<string, object>>()) {
-            bool isPullRequest = Field(item, "mode") == "pr";
-            string value = Field(item, "value");
-            string compare = Field(item, "base");
-            var itemButton = Button(Field(item, "title"), () => {
-                mode.SelectedIndex = isPullRequest ? 0 : 1;
-                target.Text = value;
-                if (!isPullRequest) baseRef.Text = compare.Length > 0 ? compare : "origin/main";
-                OpenReview();
-            });
-            itemButton.AccessibleName = (isPullRequest ? "Pull request " : "Branch ") + value;
-            homeActions.Controls.Add(itemButton);
+        if (!home.Visible || homeTitle.Text != "Open a review") return;
+        var history = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Margin = Padding.Empty, Tag = "panel" };
+        var cached = new HashSet<string>(ArrayField(data, "cached_prs").Select(item => Convert.ToString(item)));
+        var last = Value(data, "last") as Dictionary<string, object>;
+        if (Field(last, "pr").Length == 0 && Field(last, "branch").Length > 0) {
+            var resume = (ReviewButton)Button("Resume " + Field(last, "branch"), () => SendReview(Request("resume-cached")));
+            resume.Primary = true;
+            history.Controls.Add(resume);
         }
+        var entries = ArrayField(data, "recent").OfType<Dictionary<string, object>>()
+            .Where(item => Field(item, "mode") == "pr").ToArray();
+        if (entries.Length > 0)
+            history.Controls.Add(new Label { Text = "Pull request history", AutoSize = true,
+                Font = ReviewStyle.Bold, Margin = new Padding(3, 5, 3, 9), Tag = "panel" });
+        foreach (var entry in entries) {
+            string value = Field(entry, "value");
+            ulong number;
+            if (!ulong.TryParse(value, out number)) continue;
+            bool canResume = cached.Contains(value);
+            string title = Field(entry, "title");
+            if (title.Length == 0) title = "Pull request #" + value;
+            var row = new ReviewHistoryRow("#" + value, title) { Size = new Size(760, 52),
+                Margin = new Padding(3, 0, 3, 6), Tag = "panel" };
+            var button = (ReviewButton)Button(canResume ? "Resume" : "Open", () => {
+                if (canResume) SendReview(Request("resume-cached", "pr", number));
+                else OpenPullRequest(number, true);
+            });
+            button.AccessibleName = button.Text + " PR #" + value + " " + title;
+            button.AutoSize = false;
+            button.Bounds = new Rectangle(row.Width - 106, 9, 96, 34);
+            button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            row.Controls.Add(button);
+            history.Controls.Add(row);
+        }
+        homeActions.Controls.Add(history);
+        EventHandler resizeHistory = (sender, args) => {
+            int width = Math.Max(240, Math.Min(760, overviewLayout.ClientSize.Width - overviewLayout.Padding.Horizontal - 28));
+            foreach (var row in history.Controls.OfType<ReviewEntry>()) row.Width = width;
+        };
+        overviewLayout.ClientSizeChanged += resizeHistory;
+        history.Disposed += (sender, args) => overviewLayout.ClientSizeChanged -= resizeHistory;
+        resizeHistory(this, EventArgs.Empty);
+        ReviewStyle.Apply(history);
     }
 
     void ShowOverview(bool dashboard)
@@ -269,21 +302,46 @@ sealed partial class ReviewWindow
             ShowPullRequestOverview(pr);
             return;
         }
+        if (!dashboard && Field(visualState, "pr").Length > 0) {
+            var selection = visualState;
+            var loaded = false;
+            var heading = "Pull request #" + Field(selection, "pr");
+            homeTitle.Text = heading;
+            homeDetail.Text = "Loading PR details…";
+            Action unavailable = () => {
+                if (loaded || visualState != selection || !home.Visible || homeTitle.Text != heading) return;
+                homeDetail.Text = "PR details are unavailable. Your cached review is ready.";
+                homeActions.Controls.Add(Button("Retry", () => ShowOverview(false)));
+                homeActions.Controls.Add(Button("Review flow", ShowBoard));
+            };
+            if (busy) {
+                unavailable();
+                return;
+            }
+            Send(Request("pr-overview"), overview => {
+                if (visualState != selection || !home.Visible || homeTitle.Text != heading || overview == null) return;
+                loaded = true;
+                if (Equals(Value(overview, "revision_changed"), true))
+                    ShowRevisionNotice(Field(overview, "head") + ":" + Field(overview, "base"));
+                else
+                    selection["overview"] = overview;
+                ShowPullRequestOverview(overview);
+            }, true, unavailable);
+            return;
+        }
         if (dashboard) {
-            homeTitle.Text = "Recent reviews";
-            homeDetail.Text = "Open a pull request or branch to start a review.";
-            homePurpose.Text = "";
+            homeTitle.Text = "Open a review";
+            homeDetail.Text = "Search for a pull request or branch.";
             if (captureDirectory != null) {
-                if (visualState != null)
+                if (Field(visualState, "branch").Length > 0)
                     homeActions.Controls.Add(Button(Field(visualState, "branch"), ShowBoard));
             } else {
-                Send(Request("recent"), RenderRecent);
+                Send(Request("recent"), RenderRecent, false);
             }
         } else {
             homeTitle.Text = "Review overview";
             homeDetail.Text = visualState == null ? "Open a pull request or branch to start a review."
                 : Field(visualState, "branch") + " → " + Field(visualState, "base");
-            homePurpose.Text = "";
             var open = (ReviewButton)Button("Open review", () => {
                 if (visualState == null) OpenReview(); else ShowBoard();
             });

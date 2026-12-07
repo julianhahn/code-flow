@@ -45,7 +45,6 @@ progress::-webkit-progress-value { background: #075ab6; border-radius: 4px; }
 .card-frame { width: 440px; height: 302px; padding: 22px 24px; }
 .compact-map { padding: 11px 12px; background-size: 8px 8px; }
 .compact-map .card { transform: scale(.5); transform-origin: top left; }
-.compact-map small, .compact-map li { visibility: hidden; }
 .placed { position: absolute; }
 .first { inset: 22px auto auto 24px; }
 .second { inset: 362px auto auto 220px; }
@@ -254,6 +253,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-map-options { width: 480px; height: 255px; grid-template-rows: 40px 32px 32px 65px 50px; }
 .fixture-map-options label { display: flex; align-items: center; gap: 5px; }
 .fixture-branch-picker { width: 480px; height: 340px; grid-template-rows: 40px 35px 29px minmax(0, 1fr) 44px; }
+.fixture-pr-finder { width: 650px; }
 .fixture-branch-results { border: 1px solid var(--cf-line); font: 12px Consolas, monospace; }
 .fixture-branch-results div { color: white; background: var(--cf-accent); padding: 2px 4px; }
 .fixture-code-options { width: 420px; height: 200px; grid-template-rows: 40px 37px 38px 48px; }
@@ -271,3 +271,16 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-edit-diff pre { margin: 0; }
 
 .fixture-generation-gap { width: 290px; }
+
+.with-pr-history > code { margin-bottom: 20px; }
+.pr-history { display: grid; width: min(760px, 100%); gap: 6px; }
+.pr-history > strong { margin-bottom: 3px; }
+.pr-history-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 98px;
+  align-items: center; min-height: 52px; padding: 6px 8px 6px 12px;
+  background: var(--cf-panel); border: 1px solid var(--cf-line); border-radius: 6px; }
+.pr-history-row > code { color: var(--cf-muted); margin: 0; }
+.pr-history-row > strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pr-history-row > button { height: 34px; }
+
+.pr-overview .status-bar > :last-child button:nth-child(4) { width: 129px; }
+.composer .pr-review-draft-input { flex-basis: 100%; height: 116px; resize: none; }

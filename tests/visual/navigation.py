@@ -178,19 +178,27 @@ class Map:
                 rgb = ImageChops.difference(panel, Image.new("RGB", panel.size, ACCENT)).split()
                 mask = ImageChops.lighter(rgb[0], ImageChops.lighter(rgb[1], rgb[2]))
                 mask = mask.point(lambda component: 255 if component == 0 else 0)
-                outline = mask.getbbox()
-                if not outline:
-                    return False
                 expected = visible[0] - l, visible[1] - t, visible[2] - l, visible[3] - t
-                if any(abs(a - b) > 2 for a, b in zip(outline, expected)):
+                # A text selection in another card can use the same accent.
+                # Measure the perimeter of the expected card, ignoring other pixels.
+                full_right, full_bottom = right, bottom
+                left, top, right, bottom = expected
+                edges = []
+                if l <= x < r:
+                    edges.append((left, top, min(left + 3, right), bottom))
+                if visible[2] == full_right:
+                    edges.append((max(left, right - 3), top, right, bottom))
+                if t <= y < b:
+                    edges.append((left, top, right, min(top + 3, bottom)))
+                if visible[3] == full_bottom:
+                    edges.append((left, max(top, bottom - 3), right, bottom))
+                if not edges:
                     return False
-                width, height = visible[2] - visible[0], visible[3] - visible[1]
-                perimeter = width * sum(t <= edge < b for edge in (y, bottom - 1))
-                perimeter += height * sum(l <= edge < r for edge in (x, right - 1))
-                if mask.histogram()[255] < perimeter * .7:
-                    return False
+                for a, b_edge, c, d in edges:
+                    if mask.crop((a, b_edge, c, d)).histogram()[255] < .65 * max(c - a, d - b_edge):
+                        return False
                 if centered:
-                    for start, end, low, high in ((x, right, l, r), (y, bottom, t, b)):
+                    for start, end, low, high in ((x, full_right, l, r), (y, full_bottom, t, b)):
                         if end - start <= high - low:
                             if start < low - 1 or end > high + 1:
                                 return False
@@ -279,7 +287,7 @@ def open_navigation_map():
     window = until("review window missing from accessibility tree",
                    lambda: find(desktop, "frame", MAIN), timeout=15)
     recent = until("fixture's recent review missing",
-                   lambda: find(window, "push button", "Pr · " + TITLE))
+                   lambda: find(window, "push button", "PR · " + TITLE))
     click(*midpoint(recent))
     button = until("PR overview did not load", lambda: find(window, "push button", "Open diff map"))
     click(*midpoint(button))
@@ -308,8 +316,10 @@ def navigate(_):
     x, y = m.visible_point(m.titles[row[0]])
     overview_zoom = m.zoom()
     xdo("mousemove", x, y, "click", "--repeat", 2, "--delay", 75, 1)
-    time.sleep(.5)
-    assert m.zoom() == overview_zoom, "Plain title double-click changed the zoom"
+    until("Plain title double-click did not zoom into the card",
+          lambda: m.zoom() == max(overview_zoom, 125))
+    m.load_cards()
+    m.fit()
     m.select_title(row[0], center=True)
     until("Ctrl+double-click did not return to card zoom", lambda: m.zoom() == 100)
     m.load_cards()

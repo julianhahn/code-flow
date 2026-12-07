@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,6 +12,7 @@ using System.Windows.Forms;
 
 sealed partial class ReviewWindow : Form
 {
+    [DllImport("code-flow-map.dll")] static extern void cf_map_live_resize(IntPtr window, int width);
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly ComboBox mode = new ReviewPicker();
     readonly TextBox target = new TextBox { Width = 190 };
@@ -41,6 +43,7 @@ sealed partial class ReviewWindow : Form
     readonly bool captureWideSidebar;
     string displayedTab = "Chat";
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
+    readonly LiveReviewSplit body = new LiveReviewSplit { Dock = DockStyle.Fill, SplitterDistance = 150 };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
     readonly ReviewButton approve = new ReviewButton { AutoSize = true };
     readonly Button update = new ReviewButton { AutoSize = true, Visible = false };
@@ -57,7 +60,6 @@ sealed partial class ReviewWindow : Form
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 10, 8) };
     readonly Label homeTitle = new Label();
     readonly Label homeDetail = new Label();
-    readonly Label homePurpose = new Label();
     readonly FlowLayoutPanel homeActions = new FlowLayoutPanel { AutoSize = true };
     readonly Dictionary<string, int> flowStarts = new Dictionary<string, int>();
     Button nextFlow;
@@ -127,18 +129,20 @@ sealed partial class ReviewWindow : Form
         overviewLayout.Controls.Add(homeTitle);
         overviewLayout.Controls.Add(homeDetail);
         homeDetail.Font = ReviewStyle.Mono;
-        homePurpose.AutoSize = true;
-        homePurpose.Font = ReviewStyle.Body;
         homeDetail.Margin = new Padding(3, 10, 3, 12);
-        homePurpose.Margin = new Padding(3, 6, 3, 13);
-        overviewLayout.Controls.Add(homePurpose);
         overviewLayout.Controls.Add(homeActions);
         home.Controls.Add(overviewLayout);
         home.Controls.Add(pullRequestOverview);
-        target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
+        SetupPullRequestSuggestions();
 
-        var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
         side.Panel1.Controls.Add(body);
+        body.ResizeViewport += width => {
+            if (surface.Available && surface.IsHandleCreated) cf_map_live_resize(surface.Handle, width);
+            if (codeSurface.Available && codeSurface.IsHandleCreated) cf_map_live_resize(codeSurface.Handle, width);
+            if (width > 0) StartDividerPreview();
+            else StopDividerPreview();
+        };
+        body.ResizeFrameChanged += DrawDividerPreview;
         var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
             BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };
         mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -268,6 +272,9 @@ sealed partial class ReviewWindow : Form
         approve.Enabled = false;
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
+        ShowHomeSurface(false);
+        homeTitle.Text = "Open a review";
+        homeDetail.Text = "Search for a pull request or branch.";
         Shown += (sender, e) => {
             body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
             if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
@@ -285,17 +292,17 @@ sealed partial class ReviewWindow : Form
                 Close();
                 return;
             }
-            Send(Request("check-update"), result => {
-                if (result == null) return;
-                var version = Field(result, "version");
-                update.Text = "Install Code Flow " + version;
-                update.Visible = true;
-                update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
-            }, false, () => {
-                if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
-                else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"));
-                else SendReview(Request("resume"));
-            });
+            if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
+            else if (captureDirectory != null) {
+                if (!captureWideSidebar && !args.Contains("--capture-pr-overview")) {
+                    Directory.CreateDirectory(captureDirectory);
+                    CaptureWindow("startup-loading");
+                }
+                CaptureFixture(args.Contains("--capture-pr-overview"));
+            } else {
+                ShowOverview(true);
+                CheckForDesktopUpdate();
+            }
         };
         FormClosed += (sender, e) => {
             watchRevision.Dispose();
@@ -333,12 +340,6 @@ sealed partial class ReviewWindow : Form
         var exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "code-flow.exe");
         return new ProcessStartInfo(exe, arguments) { WorkingDirectory = AppDomain.CurrentDomain.BaseDirectory,
             UseShellExecute = false, CreateNoWindow = true };
-    }
-
-    void OpenGtk()
-    {
-        try { Process.Start(BackendInfo("")); Close(); }
-        catch (Exception error) { status.Text = error.Message; }
     }
 
     Dictionary<string, object> Call(Dictionary<string, object> request)
@@ -395,7 +396,7 @@ sealed partial class ReviewWindow : Form
     static object Value(Dictionary<string, object> data, string key)
     {
         object value;
-        return data.TryGetValue(key, out value) ? value : null;
+        return data != null && data.TryGetValue(key, out value) ? value : null;
     }
 
     static string Field(Dictionary<string, object> data, string key)
@@ -404,29 +405,72 @@ sealed partial class ReviewWindow : Form
     static object[] ArrayField(Dictionary<string, object> data, string key)
     { return (Value(data, key) as System.Collections.IEnumerable ?? new object[0]).Cast<object>().ToArray(); }
 
-    void OpenReview()
+    async void CheckForDesktopUpdate()
     {
-        var request = Request("open");
-        if (mode.SelectedIndex == 0) {
-            ulong number;
-            if (!ulong.TryParse(target.Text, out number) || number == 0) {
-                status.Text = "Enter a pull request number.";
-                return;
-            }
-            request.Add("pr", number);
-        } else {
-            request.Add("branch", target.Text.Trim());
-            request.Add("base", baseRef.Text.Trim());
+        Dictionary<string, object> result;
+        try {
+            result = await Task.Run(() => Probe(Request("check-update")));
+        } catch (IOException) {
+            return;
+        } catch (System.ComponentModel.Win32Exception) {
+            return;
         }
+        if (result == null || IsDisposed) return;
+        var version = Field(result, "version");
+        if (version.Length == 0) return;
+        update.Text = "Install Code Flow " + version;
+        update.Visible = true;
+        update.Click += (sender, e) => Send(Request("install-update", "version", version), ignored => Close());
+    }
+
+    void RefreshCurrentReview()
+    {
+        if (visualState == null) return;
+        ulong pr;
+        if (ulong.TryParse(Field(visualState, "pr"), out pr)) {
+            bool overviewVisible = pullRequestOverview.Visible;
+            SendReview(Request("open", "pr", pr), overviewVisible ? (Action)(() => ShowOverview(false)) : null);
+        } else {
+            var request = Request("open", "branch", Field(visualState, "branch"));
+            request.Add("base", baseRef.Text.Trim());
+            SendReview(request);
+        }
+    }
+
+    void OpenReview(bool overview = true)
+    {
+        if (mode.SelectedIndex == 0) {
+            var term = target.Text.Trim();
+            var digits = term.StartsWith("#", StringComparison.Ordinal) ? term.Substring(1) : term;
+            ulong number;
+            if (ulong.TryParse(digits, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) {
+                OpenPullRequest(number, overview);
+            } else {
+                ShowPullRequestPicker(term);
+            }
+            return;
+        }
+        var request = Request("open", "branch", target.Text.Trim());
+        request.Add("base", baseRef.Text.Trim());
         SendReview(request);
+    }
+
+    void OpenPullRequest(ulong number, bool overview)
+    {
+        mode.SelectedIndex = 0;
+        target.Text = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        SendReview(Request("open", "pr", number), overview ? (Action)(() => ShowOverview(false)) : null);
     }
 
     void SendReview(Dictionary<string, object> request, Action afterRender = null)
     {
         request["flow_diff"] = true;
-        if (folderKey != null && Field(request, "op") != "open" && Field(request, "op") != "resume")
-            request["known_folder"] = folderKey;
-        if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
+        string operation = Field(request, "op");
+        if (operation != "open" && operation != "resume" && operation != "resume-cached") {
+            if (folderKey != null) request["known_folder"] = folderKey;
+            request["known_flow"] = codeKey;
+        }
         Send(request, data => {
             if (data != null) Render(data);
             else ShowOverview(true);
@@ -477,12 +521,8 @@ sealed partial class ReviewWindow : Form
         if (int.TryParse(Field(data, "code_font_size"), out codeSize)) ApplyCodeFont(codeSize);
         ShowBoard();
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
-        if (!target.Focused) {
-            var pr = Field(data, "pr");
-            mode.SelectedIndex = pr.Length == 0 ? 1 : 0;
-            target.Text = pr.Length == 0 ? Field(data, "branch") : pr;
-            baseRef.Text = Field(data, "base");
-        }
+        mode.SelectedIndex = Field(data, "pr").Length == 0 ? 1 : 0;
+        if (!baseRef.Focused) baseRef.Text = Field(data, "base");
         index = Convert.ToInt32(Value(data, "selected"));
         RenderMap(data);
         mapOptions.Enabled = true;

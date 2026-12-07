@@ -7,10 +7,9 @@ use crate::theme;
 mod evidence;
 mod evidence_review;
 mod graph_view;
-mod navigation;
 mod routes;
 pub(super) use evidence_review::{EvidenceApproval, EvidenceShortcut};
-use navigation::{next_changed_box, BoxNavigation};
+use code_flow_core::review_navigation::{next_changed_box, BoxNavigation};
 
 pub(super) struct BehaviorGraph {
     header: gtk::Box,
@@ -225,7 +224,8 @@ impl BehaviorGraph {
         changed_boxes.set_tooltip_text(Some(
             "Review changes since your previous review across all flows",
         ));
-        changed_boxes.connect_clicked(glib::clone!(@weak c => move |_| {
+        changed_boxes.connect_clicked(glib::clone!(@weak c, @weak popover => move |_| {
+            popover.popdown();
             if let Some(graph) = c.behavior() { graph.review_changed_box(&c); }
         }));
         let secondary = gtk::Box::new(V, 0);
@@ -1237,8 +1237,4 @@ impl Canvas {
         ui.render(self, f, graph);
         true
     }
-}
-
-pub(super) fn ordered_nodes(graph: &Graph) -> Vec<usize> {
-    navigation::BoxNavigation::new(graph).review_order
 }

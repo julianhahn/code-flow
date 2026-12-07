@@ -1,3 +1,4 @@
+use code_flow_core::review::changed_block;
 use super::{patch_view::set_patch, review_flow::GraphNode};
 use super::{Canvas, Hit, PatchText, Selection, H, V};
 use crate::widgets::{button, display_text, label};
@@ -265,14 +266,6 @@ impl BehaviorInspector {
 
     pub(super) fn in_file_review(&self) -> bool {
         self.widget.is_visible() && self.step_title.borrow().is_none()
-    }
-
-    pub(super) fn anchor_rows(patch: &PatchText, line: usize, old: bool) -> Option<Range<usize>> {
-        let (row, kind) = patch.source_row(line, old)?;
-        if kind == "context" {
-            return None;
-        }
-        Some(changed_block(patch, row))
     }
 
     pub(super) fn highlight_hit(&self, hit: Hit) {
@@ -545,32 +538,6 @@ fn focuses_on_the_first_code_character() {
     assert_eq!(indent_width("    "), 0);
 }
 
-/// A box covers the consecutive additions and removals at a changed anchor.
-/// Keep a replacement together, even when only its head line was referenced.
-/// Long runs remain readable and their remaining rows stay in the file review.
-fn changed_block(patch: &PatchText, row: usize) -> Range<usize> {
-    if patch.source_line(row, true).is_none() && patch.source_line(row, false).is_none() {
-        return patch.excerpt_rows(row);
-    }
-    let hunk = patch.section_rows(row);
-    let changed = |r| patch.review_rows().binary_search(&r).is_ok();
-    let mut first = row;
-    while first > hunk.start && row - first < 10 && changed(first - 1) {
-        first -= 1;
-    }
-    let mut end = row + 1;
-    while end < hunk.end && end - first < 22 && changed(end) {
-        end += 1;
-    }
-    if first > hunk.start && !changed(first - 1) {
-        first -= 1;
-    }
-    if end < hunk.end && !changed(end) {
-        end += 1;
-    }
-    first..end
-}
-
 struct SourceContext {
     text: String,
     focus: usize,
@@ -708,7 +675,7 @@ mod tests {
         let patch = patch_text("@@ -34,10 +36,15 @@\n const vat = isDuplicate()\n toastManager.add({\n     title: t(\n         'failure',\n         'Failed to connect',\n     ),\n+    ...(vat && {\n+        description: t(\n+            'VAT number already registered',\n+        ),\n+    }),\n     data: { state: 'destructive' },\n })\n return 'error'\n@@ -300 +308 @@\n-old\n+unrelated");
         let return_line = 49;
         let row = patch.source_row(return_line, false).unwrap().0;
-        assert!(BehaviorInspector::anchor_rows(&patch, return_line, false).is_none());
+        assert!(code_flow_core::review::anchor_rows(&patch, return_line, false).is_none());
         let SourceContext {
             text: source,
             focus,
@@ -743,7 +710,7 @@ mod tests {
         assert!(before.contains("100001     échec()") && !before.contains("réussi"));
         assert!(after.contains("100001     réussi()") && !after.contains("échec"));
         let mut expected = p.review_rows().to_vec();
-        let block = BehaviorInspector::anchor_rows(&p, 100001, false).unwrap();
+        let block = code_flow_core::review::anchor_rows(&p, 100001, false).unwrap();
         expected.retain(|r| block.contains(r));
         assert_eq!(expected.len(), 2);
     }
@@ -754,7 +721,7 @@ mod tests {
         let (metadata, _) = slice_rows(&p.content, changed_block(&p, 0));
         assert!(metadata.contains("rename from old") && metadata.contains("rename to new"));
         assert!(!metadata.contains("+new"));
-        let txt = BehaviorInspector::anchor_rows(&p, 1, false).unwrap();
+        let txt = code_flow_core::review::anchor_rows(&p, 1, false).unwrap();
         let (excerpt, _) = slice_rows(&p.content, txt);
         assert!(excerpt.contains("-old") && excerpt.contains("+new"));
         assert!(!excerpt.contains("rename") && !excerpt.contains("+next"));
@@ -766,7 +733,7 @@ mod tests {
         let p = patch_text(&format!(
             "@@ -0,0 +1,25 @@\n{additions}@@ -80 +105 @@\n-before\n+after"
         ));
-        let rows = BehaviorInspector::anchor_rows(&p, 9, false).unwrap();
+        let rows = code_flow_core::review::anchor_rows(&p, 9, false).unwrap();
         let reviewed: Vec<_> = p
             .review_rows()
             .iter()
@@ -779,7 +746,7 @@ mod tests {
         assert!(!visible.contains("+value 25"));
         assert!(!visible.contains("-before"));
         assert!(reviewed.len() < p.review_rows().len());
-        assert!(BehaviorInspector::anchor_rows(&p, 50, false).is_none());
+        assert!(code_flow_core::review::anchor_rows(&p, 50, false).is_none());
     }
 
     #[test]

@@ -27,7 +27,7 @@ try {
   for (const story of Object.values(index.entries).filter(entry => entry.type === "story")) {
     const fullWindow = story.id.startsWith("code-flow-review--window-") ||
       ["code-flow-review--review", "code-flow-review--review-with-sidebar", "code-flow-review--review-dark"].includes(story.id);
-    const wide = story.id.endsWith("sidebar-4-k");
+    const wide = story.id.endsWith("sidebar-4-k") || story.id.endsWith("divider-4-k");
     const viewport = wide ? {width: 3840, height: 2160}
       : fullWindow ? {width: 1920, height: 1009} : {width: 1440, height: 900};
     await page.setViewportSize(viewport);

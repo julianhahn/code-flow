@@ -62,6 +62,12 @@ impl Sidebar {
         self.threads.configure(number);
         Ok(())
     }
+    pub fn compose_review(&self, number: u64) {
+        self.assistant.review_draft.set(true);
+        self.assistant.input.set_text(&code_flow_core::review::pull_request_review_prompt(number).replace('\n', " "));
+        self.assistant.input.grab_focus();
+    }
+
     pub fn load_conversations(&self) {
         self.threads.load();
     }
@@ -188,6 +194,7 @@ struct Chat {
     root: PathBuf,
     number: Cell<Option<u64>>,
     busy: Cell<bool>,
+    review_draft: Cell<bool>,
     cancel: Arc<AtomicBool>,
     worker: RefCell<Option<std::thread::JoinHandle<()>>>,
     context: Box<dyn Fn() -> backend::Result<Value>>,
@@ -267,6 +274,7 @@ impl Chat {
             root,
             number: Cell::new(None),
             busy: Cell::new(false),
+            review_draft: Cell::new(false),
             cancel: Arc::new(AtomicBool::new(false)),
             worker: Default::default(),
             context: Box::new(context),
@@ -312,6 +320,7 @@ impl Chat {
     fn configure(&self, number: Option<u64>, history: Vec<Value>) {
         if self.number.replace(number) != number {
             self.draft_context.replace(None);
+            self.review_draft.set(false);
         }
         self.reply.replace(None);
         self.model.set_text(MODEL_HINT);
@@ -414,14 +423,16 @@ impl Chat {
         if question.is_empty() {
             return;
         }
-        let context = match (self.context)() {
+        let mut context = match (self.context)() {
             Ok(c) => c,
             Err(e) => {
                 self.status.set_text(&e);
                 return;
             }
         };
+        context["review_preset"] = json!(self.review_draft.get());
         self.with_fresh_revision(context, move |chat, context| {
+            chat.review_draft.set(false);
             chat.send_question(number, question, context);
         });
     }

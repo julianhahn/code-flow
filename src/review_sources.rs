@@ -21,7 +21,7 @@ pub(crate) fn read_recent(dir: &Path) -> io::Result<Vec<Recent>> {
         Err(e) => Err(e),
     }
 }
-pub(crate) fn remember_recent(dir: &Path, entry: Recent) -> io::Result<()> {
+pub(crate) fn remember_recent(dir: &Path, mut entry: Recent) -> io::Result<()> {
     let lock = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -30,9 +30,15 @@ pub(crate) fn remember_recent(dir: &Path, entry: Recent) -> io::Result<()> {
         .open(dir.join("recent-selections.lock"))?;
     fs2::FileExt::lock_exclusive(&lock)?;
     let mut items = read_recent(dir)?;
+    if entry.title.is_empty() {
+        entry.title = items.iter()
+            .find(|r| r.mode == entry.mode && r.value == entry.value)
+            .map(|r| r.title.clone())
+            .filter(|title| !title.is_empty())
+            .unwrap_or_else(|| format!("Pull request #{}", entry.value));
+    }
     items.retain(|r| r.mode != entry.mode || r.value != entry.value);
     items.insert(0, entry);
-    items.truncate(8);
     let mut pending = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer_pretty(&mut pending, &items)?;
     pending.flush()?;
@@ -95,7 +101,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
         std::thread::scope(|scope| {
-            for n in 1..=8 {
+            for n in 1..=12 {
                 scope.spawn(move || {
                     remember_recent(
                         dir,
@@ -116,7 +122,7 @@ mod tests {
             .map(|r| r.value)
             .collect::<Vec<_>>();
         values.sort();
-        assert_eq!(values, ["1", "2", "3", "4", "5", "6", "7", "8"]);
+        assert_eq!(values, ["1", "10", "11", "12", "2", "3", "4", "5", "6", "7", "8", "9"]);
         let state = dir.join("recent-selections.json");
         fs::write(&state, b"{invalid").unwrap();
         assert!(remember_recent(

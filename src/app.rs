@@ -325,19 +325,6 @@ impl App {
         eprintln!("Review clone: {}", self.root.display());
         self.watch_pr_revision();
         self.check_desktop_update();
-        if let Ok(bytes) = fs::read(self.state_dir.join("last-review.json")) {
-            if let Ok(saved) = serde_json::from_slice::<LastReview>(&bytes) {
-                self.base.set_text(&saved.base);
-                if let Some(pr) = saved.pr {
-                    self.mode.set_active(Some(1));
-                    self.pr.set_text(&pr.to_string());
-                } else {
-                    self.mode.set_active(Some(0));
-                    self.branch.set_text(&saved.branch);
-                }
-                self.load();
-            }
-        }
     }
 
     fn check_desktop_update(self: &Rc<Self>) {
@@ -720,17 +707,64 @@ impl App {
         self.menu.popup();
     }
 
+    fn find_pull_request(self: &Rc<Self>, query: String) {
+        self.status.set_text("Searching GitHub…");
+        self.task(true, move || backend::find_pull_requests(&query), |app, results| {
+            let Some(results) = results.as_array().filter(|results| !results.is_empty()) else {
+                app.status.set_text("No matching pull requests.");
+                return;
+            };
+            app.status.set_text("");
+            let dialog = gtk::Dialog::with_buttons(
+                Some("Find a pull request"), Some(&app.window), gtk::DialogFlags::MODAL,
+                &[("Cancel", gtk::ResponseType::Cancel), ("Open PR", gtk::ResponseType::Accept)],
+            );
+            dialog.set_default_size(580, 120);
+            let choices = gtk::ComboBoxText::new();
+            for pr in results {
+                if let (Some(number), Some(title)) = (pr["number"].as_u64(), pr["title"].as_str()) {
+                    choices.append(Some(&number.to_string()), &format!("#{number}  {title}"));
+                }
+            }
+            choices.set_active(Some(0));
+            choices.set_margin(12);
+            dialog.content_area().pack_start(&choices, true, true, 0);
+            let weak = Rc::downgrade(app);
+            dialog.connect_response(move |dialog, response| {
+                dialog.close();
+                if response == gtk::ResponseType::Accept {
+                    if let (Some(app), Some(number)) = (weak.upgrade(), choices.active_id()) {
+                        app.pr.set_text(&number);
+                        app.load();
+                    }
+                }
+            });
+            dialog.show_all();
+        });
+    }
+
     fn load(self: &Rc<Self>) {
         if self.working.get() || self.chatting.get() || self.cancel.borrow().is_some() {
             return;
         }
         self.menu.popdown();
+        let number = if self.mode.active() == Some(1) {
+            let text = self.pr.text();
+            let query = text.trim();
+            let number = query.strip_prefix('#').unwrap_or(query);
+            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                self.find_pull_request(query.to_owned());
+                return;
+            }
+            Some(number.to_owned())
+        } else {
+            None
+        };
         if let Err(e) = self.side().configure(None) {
             self.error(e);
             return;
         }
         let branch = self.branch.text().trim().to_owned();
-        let number = (self.mode.active() == Some(1)).then(|| self.pr.text().trim().to_owned());
         self.discard_map();
         self.selection.take();
         clear(&self.overview);
@@ -744,6 +778,11 @@ impl App {
             true,
             move || {
                 let metadata = backend::overview(&root, &name, number.as_deref())?;
+                if let Some((number, pr)) = metadata.as_ref().and_then(|pr| Some((pr["number"].as_u64()?, pr))) {
+                    if let Err(error) = backend::save_pr_metadata(number, pr) {
+                        eprintln!("Could not cache the pull request metadata: {error}");
+                    }
+                }
                 let cached = backend::resume_review(
                     &root,
                     &name,
@@ -768,6 +807,42 @@ impl App {
                 }
             },
         );
+    }
+
+    fn resume_cached_pr(self: &Rc<Self>, number: u64) {
+        if self.working.get() || self.chatting.get() || self.cancel.borrow().is_some() {
+            return;
+        }
+        let Some(review) = backend::cached_review("", "", Some(number)) else {
+            self.mode.set_active(Some(1));
+            self.pr.set_text(&number.to_string());
+            self.load();
+            return;
+        };
+        let metadata = backend::cached_pr_metadata(number)
+            .filter(|pr| pr["headRefOid"] == review.head && pr["baseRefOid"] == review.base)
+            .unwrap_or_else(|| json!({"number": number}));
+        if let Err(error) = self.side().configure(Some(number)) {
+            self.error(error);
+            return;
+        }
+        let bundle = backend::saved_bundle(&review, backend::ViewKind::Diagrams)
+            .flatten()
+            .or_else(|| backend::saved_bundle(&review, backend::ViewKind::Flows).flatten());
+        self.mode.set_active(Some(1));
+        self.pr.set_text(&number.to_string());
+        self.discard_map();
+        let title = metadata["title"].as_str().unwrap_or_default();
+        self.remember(Recent {
+            mode: "pr".into(), value: number.to_string(), title: title.into(), base: None,
+        });
+        self.selection.replace(Some((String::new(), Some(metadata))));
+        self.home.show();
+        self.actions.show();
+        self.cancel.replace(Some(Arc::new(AtomicBool::new(false))));
+        self.sync_busy();
+        self.progress.start();
+        self.draw_map(&review, bundle.as_deref(), false, None);
     }
 
     fn remember_open_map(&self) {

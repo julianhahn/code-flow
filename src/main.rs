@@ -1,22 +1,26 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+#[cfg(feature = "gtk-client")]
 mod app;
 mod backend;
 mod canvas;
+#[cfg(feature = "gtk-client")]
 mod chat;
 mod desktop_update;
 use code_flow_core::flow_model;
+#[cfg(feature = "gtk-client")]
 mod flow_viewer;
 mod review_sources;
+#[cfg(feature = "gtk-client")]
 mod theme;
+#[cfg(feature = "gtk-client")]
 mod widgets;
 
-use std::{
-    fs, io,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{io, path::PathBuf};
+#[cfg(feature = "gtk-client")]
+use std::{fs, time::{SystemTime, UNIX_EPOCH}};
 
+#[cfg(feature = "gtk-client")]
 fn session_log() -> io::Result<PathBuf> {
     let dir = std::env::temp_dir().join("code-flow-logs");
     fs::create_dir_all(&dir)?;
@@ -175,6 +179,14 @@ fn run() -> anyhow::Result<()> {
         }
         _ => {}
     }
+    #[cfg(feature = "gtk-client")]
+    return run_gtk(mode, root);
+    #[cfg(not(feature = "gtk-client"))]
+    anyhow::bail!("Open Code Flow with the native desktop launcher.");
+}
+
+#[cfg(feature = "gtk-client")]
+fn run_gtk(mode: Mode, root: PathBuf) -> anyhow::Result<()> {
     let _installation = desktop_update::hold_installation()?;
     if let Err(e) = session_log() {
         eprintln!("Could not start session log: {e}");

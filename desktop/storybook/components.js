@@ -58,8 +58,7 @@ export function mapCard(data, selected = false) {
 export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
 export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
-  fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
-  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : input("Pull request", "27698"),
+  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Find")] : [input("Pull request", "27698"), button("Find")],
   button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
   bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
       : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
@@ -185,6 +184,17 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     fixtureSidebar(selectedTab)) : [];
   return node("main", "full-review publish-review", statusBar(true, dark), flowBar(true),
     node("div", side ? "review-workspace with-side" : "review-workspace", canvas, inspector, sidebar));
+}
+
+export function fixtureDivider(position) {
+  const withSidebar = position === "wide";
+  const view = fixtureReview(withSidebar);
+  const workspace = view.querySelector(".review-workspace");
+  const width = position === "left" ? 36 : 60;
+  workspace.style.gridTemplateColumns = withSidebar
+    ? `minmax(0, ${width * 0.775}%) minmax(0, 1fr) minmax(0, 22.5%)`
+    : `minmax(0, ${width}%) minmax(0, 1fr)`;
+  return view;
 }
 
 function fixtureDiff(rows, syntax, selected, match) {
@@ -314,8 +324,8 @@ export function fixtureScrollableDiff() {
 }
 
 export function fixtureScreen(view) {
-  const title = view === "dashboard" ? "Recent reviews" : view === "overview" ? "Review overview" : "Changed files";
-  const detail = view === "dashboard" ? "Open a pull request or branch to start a review."
+  const title = view === "dashboard" ? "Open a review" : view === "overview" ? "Review overview" : "Changed files";
+  const detail = view === "dashboard" ? "Search for a pull request or branch."
     : view === "overview" ? "origin/feature/publishing → origin/main" : "7 files in this review";
   const files = ["README.md", "apps/docs-frontend/src/Review.tsx", "libs/dbtypes/src/document.ts",
     "libs/dbtypes/src/model.spec.ts", "libs/dbtypes/src/model.ts", "pkgs/docs-shared/src/format.ts",
@@ -327,13 +337,54 @@ export function fixtureScreen(view) {
     node("section", "publish-home", heading(title), code(detail), node("div", "bar home-actions", actions)));
 }
 
+export function fixtureStartupLoading() {
+  const view = fixtureScreen("dashboard");
+  const header = view.querySelector(".publish-home");
+  header.replaceChildren(heading("Open a review"), code("Search for a pull request or branch."));
+  const chrome = statusBar();
+  chrome.querySelector("input").value = "";
+  chrome.querySelector(".revision").textContent = "";
+  view.replaceChild(chrome, view.firstElementChild);
+  return view;
+}
+
+export function fixturePrHistory() {
+  const view = fixtureStartupLoading();
+  const rows = [
+    [42, "Review document publishing", "Resume"],
+    [41, "Update the document preview", "Resume"],
+    [40, "Add publishing checks", "Resume"],
+    [39, "Improve export settings", "Open"],
+  ];
+  view.querySelector(".publish-home").classList.add("with-pr-history");
+  const history = node("div", "pr-history",
+    node("strong", "", "Pull request history"),
+    rows.map(([number, title, action]) => node("div", "pr-history-row",
+      code("#" + number), node("strong", "", title), button(action))));
+  view.querySelector(".publish-home").append(history);
+  return view;
+}
+
+export function fixturePrReviewDraft() {
+  const view = fixtureReview(true);
+  view.querySelector(".status-bar input").value = "42";
+  view.querySelector(".sidebar .chat-reference > :first-child").textContent = "PR review preset · settings checked when sending";
+  view.querySelector(".sidebar .chat-reference code").textContent = "PR #42 · apps/docs-frontend/src/Review.tsx";
+  for (const message of view.querySelectorAll(".sidebar .message")) message.remove();
+  const field = node("textarea", "pr-review-draft-input");
+  field.setAttribute("aria-label", "Ask a question or request a change");
+  field.value = "Review PR #42 against its pinned merge base. Start with the PR description and summarize what changes for users. Review the full diff and trace changed behavior through its callers, including files outside the flow map. Use the map to orient yourself and verify its claims against the source.\n\nFor each material finding, give the file and line, the reachable trigger, the impact, and the smallest fix or decision. Lead with findings that should be fixed in this PR. Separate follow-ups and evidence gaps. End with a verdict and the reviewed head and merge base. Report in chat.";
+  view.querySelector(".sidebar .composer input").replaceWith(field);
+  return view;
+}
+
 export function fixturePullRequestOverview(dark = false) {
   const chrome = node("section", "status-bar", bar(
-    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
+    input("Pull request", "42"), button("Find"),
     button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
       node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
-    bar(button("Open diff map", "primary"), button("View on GitHub"), button("Open flows")));
+    bar(button("Open diff map"), button("View on GitHub"), button("Review flow", "primary"), button("Review with agent")));
   const card = node("article", "pr-overview-card",
     node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
     heading("Review document publishing"),
@@ -387,6 +438,14 @@ export function fixtureDialog(kind) {
       node("label", "bar", Object.assign(node("input", ""), {type: "checkbox"}), "Use text view"),
       bar(grow(), button("Cancel"), button("Apply", "primary")));
     return node("div", "review-overlay-host", fixtureLargeDiff(), node("div", "screen-modal", controls));
+  }
+  if (kind === "pr-finder") {
+    const controls = node("section", "fixture-dialog fixture-branch-picker fixture-pr-finder",
+      heading("Find a pull request"), input("Find a pull request", "document publishing"),
+      body("Enter a PR number or words from the title."),
+      node("div", "fixture-branch-results", node("div", "", "#42  Review document publishing")),
+      bar(grow(), button("Retry"), button("Cancel"), button("Open PR", "primary")));
+    return node("div", "review-overlay-host", fixturePullRequestOverview(), node("div", "screen-modal", controls));
   }
   if (kind === "branch-picker") {
     const controls = node("section", "fixture-dialog fixture-branch-picker",

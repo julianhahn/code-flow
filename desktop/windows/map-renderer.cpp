@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <commctrl.h>
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -96,7 +97,7 @@ struct Renderer {
     HRESULT hardware = E_FAIL;
     float dpi = 96.0f;
     float zoom = 1.0f, offset_x = 0.0f, offset_y = 0.0f;
-    UINT width = 0, height = 0;
+    UINT width = 0, height = 0, buffer_width = 0, live_resize_width = 0;
     bool dark = false;
     UINT grid_size = 0;
     float grid_dpi = 0;
@@ -111,6 +112,7 @@ struct Renderer {
     TextHit selection_start{-1, 0}, selection_end{-1, 0};
     ComPtr<ID3D11Device> graphics;
     ComPtr<ID3D11DeviceContext> immediate;
+    ComPtr<ID3D11Texture2D> resize_readback;
     ComPtr<IDXGISwapChain1> swap;
     ComPtr<ID2D1Factory1> factory;
     ComPtr<ID2D1DeviceContext> context;
@@ -151,6 +153,7 @@ struct Renderer {
         descriptor.SampleDesc.Count = 1;
         descriptor.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         descriptor.BufferCount = 2;
+        descriptor.Scaling = DXGI_SCALING_NONE;
         descriptor.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         descriptor.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
         if (FAILED(hr = dxgi->CreateSwapChainForHwnd(graphics.Get(), window,
@@ -250,13 +253,20 @@ struct Renderer {
         UINT new_width = static_cast<UINT>(std::max(0L, client.right));
         UINT new_height = static_cast<UINT>(std::max(0L, client.bottom));
         if (new_width == 0 || new_height == 0) return S_FALSE;
-        if (target && width == new_width && height == new_height && dpi == new_dpi) return S_OK;
+        // A wider buffer lets the compositor clip the existing pixels as the HWND
+        // changes size. The scene still uses the current client width for layout.
+        UINT capacity = std::max(new_width, live_resize_width);
+        if (target && height == new_height && dpi == new_dpi &&
+            (buffer_width == capacity || (live_resize_width == 0 && width == new_width && buffer_width >= new_width))) {
+            width = new_width;
+            return S_OK;
+        }
         dpi = new_dpi;
         context->SetTarget(nullptr);
         target.Reset();
         immediate->ClearState();
         immediate->Flush();
-        HRESULT hr = swap->ResizeBuffers(0, new_width, new_height, DXGI_FORMAT_UNKNOWN, 0);
+        HRESULT hr = swap->ResizeBuffers(0, capacity, new_height, DXGI_FORMAT_UNKNOWN, 0);
         if (FAILED(hr)) return hr;
         ComPtr<IDXGISurface> surface;
         if (FAILED(hr = swap->GetBuffer(0, IID_PPV_ARGS(&surface)))) return hr;
@@ -269,6 +279,7 @@ struct Renderer {
         context->SetDpi(dpi, dpi);
         width = new_width;
         height = new_height;
+        buffer_width = capacity;
         return S_OK;
     }
 
@@ -282,6 +293,7 @@ struct Renderer {
         context.Reset();
         factory.Reset();
         swap.Reset();
+        resize_readback.Reset();
         immediate.Reset();
         graphics.Reset();
     }
@@ -357,7 +369,6 @@ struct Renderer {
             text(card.title, r.left + 28, r.top + 5, p.ink);
         }
         approval_mark(card, r.right - 26, r.top + 9);
-        if (zoom < 0.55f && !card.selected) return;
         context->FillRectangle(RectF(r.left + 1, r.top + 34, r.right - 1, r.bottom - 8), color(p.canvas));
         float y = r.top + 38;
         for (size_t i = 0; i < card.steps.size(); i++) {
@@ -372,7 +383,7 @@ struct Renderer {
     }
 
     void draw_evidence_header() {
-        if (!evidence_title.text || zoom < 0.47f) return;
+        if (!evidence_title.text) return;
         const auto &p = palette();
         text(evidence_title, evidence_x, evidence_y, p.ink);
         text(evidence_summary, evidence_x, evidence_y + 43, p.muted);
@@ -410,10 +421,8 @@ struct Renderer {
         outline.rect = RectF(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         context->DrawRoundedRectangle(outline, color(card.selected ? p.accent : p.line), thickness);
         text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
-        const bool show_steps = card.selected || zoom >= 0.55f;
-        if (show_steps) text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
+        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
         approval_mark(card, rect.right - 1 - design::cardInset - 16, rect.top + 11);
-        if (!show_steps) return;
         float top = rect.top + design::cardHeader;
         for (size_t step = 0; step < card.steps.size(); ++step) {
             const float height = card.steps[step].height;
@@ -711,10 +720,37 @@ struct Renderer {
     }
 
     void present() {
-        if (draw() && FAILED(swap->Present(1, 0))) {
+        if (draw() && FAILED(swap->Present(live_resize_width ? 0 : 1, 0))) {
             reset_device();
             InvalidateRect(window, nullptr, false);
         }
+    }
+
+    bool copy_resize_frame(BYTE *pixels, int stride, UINT expected_width, UINT expected_height) {
+        if (!draw() || width != expected_width || height != expected_height) return false;
+        ComPtr<ID3D11Texture2D> source;
+        if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&source)))) return false;
+        D3D11_TEXTURE2D_DESC storage{};
+        if (resize_readback) resize_readback->GetDesc(&storage);
+        if (storage.Width < width || storage.Height < height) {
+            source->GetDesc(&storage);
+            storage.BindFlags = 0;
+            storage.MiscFlags = 0;
+            storage.Usage = D3D11_USAGE_STAGING;
+            storage.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            resize_readback.Reset();
+            if (FAILED(graphics->CreateTexture2D(&storage, nullptr, &resize_readback))) return false;
+        }
+        const D3D11_BOX visible_buffer{0, 0, 0, width, height, 1};
+        immediate->CopySubresourceRegion(resize_readback.Get(), 0, 0, 0, 0, source.Get(), 0, &visible_buffer);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(immediate->Map(resize_readback.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+        for (UINT y = 0; y < height; ++y) {
+            std::memcpy(pixels, static_cast<const BYTE *>(mapped.pData) + y * mapped.RowPitch, width * 4);
+            pixels += stride;
+        }
+        immediate->Unmap(resize_readback.Get(), 0);
+        return true;
     }
 
     bool capture(LPCWSTR path) {
@@ -724,12 +760,15 @@ struct Renderer {
         if (FAILED(hr)) return false;
         D3D11_TEXTURE2D_DESC desc{};
         source->GetDesc(&desc);
+        desc.Width = width;
+        desc.Height = height;
         desc.BindFlags = 0;
         desc.MiscFlags = 0;
         desc.Usage = D3D11_USAGE_STAGING;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         if (FAILED(graphics->CreateTexture2D(&desc, nullptr, &readback))) return false;
-        immediate->CopyResource(readback.Get(), source.Get());
+        const D3D11_BOX visible_buffer{0, 0, 0, width, height, 1};
+        immediate->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, source.Get(), 0, &visible_buffer);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(immediate->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
         HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -806,6 +845,24 @@ BOOL cf_map_attach(HWND window) {
     renderer.release();
     redraw(window);
     return true;
+}
+
+void cf_map_live_resize(HWND window, UINT width) {
+    if (auto renderer = get(window)) {
+        renderer->live_resize_width = width;
+        if (!width) {
+            RECT client{};
+            GetClientRect(window, &client);
+            renderer->width = static_cast<UINT>(std::max(0L, client.right));
+            renderer->resize_readback.Reset();
+            redraw(window);
+        }
+    }
+}
+
+BOOL cf_map_copy_resize_frame(HWND window, BYTE *pixels, int stride, UINT width, UINT height) {
+    auto renderer = get(window);
+    return renderer && pixels && renderer->copy_resize_frame(pixels, stride, width, height);
 }
 
 void cf_map_begin(HWND window) {
@@ -1022,7 +1079,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
     if (auto renderer = get(window)) {
         x = (renderer->dip(x) - renderer->offset_x) / renderer->zoom;
         y = (renderer->dip(y) - renderer->offset_y) / renderer->zoom;
-        if (renderer->evidence_title.text && renderer->evidence_count && renderer->zoom >= 0.47f &&
+        if (renderer->evidence_title.text && renderer->evidence_count &&
             contains(RectF(renderer->evidence_x + 235, renderer->evidence_y, renderer->evidence_x + 386, renderer->evidence_y + 36), x, y))
             return {-2, -1, 0};
         for (auto card = renderer->cards.rbegin(); card != renderer->cards.rend(); ++card) {
@@ -1037,7 +1094,6 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             }
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
-            if (!card->selected && renderer->zoom < 0.55f) return {card->id, -1, 0};
             float top = design::cardHeader;
             for (size_t step = 0; step < card->steps.size(); ++step) {
                 if (dy >= top && dy < top + card->steps[step].height) {

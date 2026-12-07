@@ -145,7 +145,7 @@ sealed class ReviewMeter : Control
             new Rectangle(Width - 47, 3, 39, 21), ReviewStyle.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 }
-sealed class ReviewEntry : Panel
+class ReviewEntry : Panel
 {
     internal ReviewEntry()
     {
@@ -164,6 +164,29 @@ sealed class ReviewEntry : Panel
             e.Graphics.FillPath(fill, shape);
             e.Graphics.DrawPath(line, shape);
         }
+    }
+}
+
+sealed class ReviewHistoryRow : ReviewEntry
+{
+    readonly string number, title;
+
+    internal ReviewHistoryRow(string number, string title)
+    {
+        this.number = number;
+        this.title = title;
+        AccessibleName = number + " " + title;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter |
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        TextRenderer.DrawText(e.Graphics, number, ReviewStyle.Mono,
+            new Rectangle(12, 0, 76, Height), ReviewStyle.Muted, flags);
+        TextRenderer.DrawText(e.Graphics, title, ReviewStyle.Bold,
+            new Rectangle(90, 0, Math.Max(0, Width - 207), Height), ReviewStyle.Ink, flags);
     }
 }
 

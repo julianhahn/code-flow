@@ -1,6 +1,6 @@
 # Code Flow
 
-Code Flow is a native Rust and GTK 3 desktop app for reviewing Git branches and pull requests on Windows, macOS and Linux. Open a review to see its overview, then choose **Open diff map** to explore the patches. The source-evidence flow viewer is available separately.
+Code Flow reviews Git branches and pull requests with native desktop clients. Windows uses WinForms and Direct3D, macOS uses AppKit, and Linux uses GTK. Rust provides review behavior for all three clients. Open a review to see its overview, then choose **Open diff map** to explore the patches. The source-evidence flow viewer is available separately.
 
 ## Run
 
