@@ -16,6 +16,8 @@ The Desktop workflow captures light and dark map cards, an approved card, a conn
 
 The Windows client keeps its native list and text views available for keyboard and assistive-technology access. Use the same Storybook fixtures for each client and record real interactions separately from screenshot captures. See the [parity checklist](../../docs/native-parity.md).
 
+The macOS package reuses `review-ui.js`, `review.css`, and `tokens.json`. Its build embeds these assets locally. The installed fixture and recording commands are in the [parity checklist](../../docs/native-parity.md#macos-packaged-fixture).
+
 In the Windows developer shell, set `CODE_FLOW_NATIVE_CAPTURES` to an existing output directory and run `bash scripts/package-desktop.sh windows-x64` to capture the fixed native fixtures while packaging. To repeat the local camera benchmark, compile `desktop/windows/map-renderer-visual.cpp` against the renderer DLL and run the visual executable with an output directory followed by `--benchmark`. The benchmark creates a visible window, pans a scene of 576 cards, and reports frame times including presentation. To set the backbuffer size, add the width and height after `--benchmark`, for example `--benchmark 3840 2160`.
 
 

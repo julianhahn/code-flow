@@ -24,8 +24,7 @@ mkdir -p "$stage/payload" "$PWD/dist"
 install -m 755 "$target/release/$binary" "$stage/payload/$binary"
 case "$platform" in
     macos-arm64)
-        swiftc -O -target arm64-apple-macos13.0 desktop/macos/main.swift -o "$stage/payload/code-flow-appkit"
-        codesign --force --sign - "$stage/payload/code-flow-appkit"
+        bash scripts/build-macos-appkit.sh "$stage/payload/code-flow-appkit" arm64
         ;;
     windows-x64)
         compiler="$(cygpath -u "$SYSTEMROOT")/Microsoft.NET/Framework64/v4.0.30319/csc.exe"

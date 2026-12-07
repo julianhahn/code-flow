@@ -7,6 +7,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 app="$work/Code Flow.app"
 "$root/install-macos.sh" "$app"
+test -x "$app/Contents/MacOS/code-flow-appkit"
+test ! -e "$app/Contents/MacOS/desktop-install"
+codesign --verify --strict "$app/Contents/MacOS/code-flow-appkit"
+XDG_STATE_HOME="$work/state" "$app/Contents/MacOS/code-flow" --desktop-smoke
 
 plist="$app/Contents/Info.plist"
 for key in CFBundleName CFBundleDisplayName; do

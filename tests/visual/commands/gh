@@ -3,11 +3,19 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 args = sys.argv[1:]
-pr = json.loads((Path(os.environ["HOME"]) / "pr.json").read_text())
+home = Path(os.environ["HOME"])
+pr = json.loads((home / "pr.json").read_text())
+if (home / "revision-ready").exists() and (home / "pr-next.json").exists():
+    pr = json.loads((home / "pr-next.json").read_text())
+    subprocess.run(["git", "-C", str(home / "source"), "update-ref",
+                    f"refs/pull/{pr['number']}/head", pr["headRefOid"]], check=True)
 if args[:2] == ["pr", "view"]:
+    if "--json" in args and "author," in args[args.index("--json") + 1]:
+        pr.update(author={"login": "fixture-author"}, isCrossRepository=False)
     print(json.dumps(pr))
 elif args[:2] == ["pr", "list"]:
     branch = args[args.index("--head") + 1]
@@ -22,5 +30,20 @@ elif args[:2] == ["api", "graphql"]:
             body="The published state also appears in the document model.",
             url="https://github.com/example/documents/pull/42#issuecomment-1"))
     print(json.dumps(dict(data=dict(repository=dict(pullRequest=dict(id=f"PR_{pr['number']}")), root=connections))))
+elif args[:2] == ["api", "user"]:
+    print("fixture-author")
+elif args[:4] == ["api", "--method", "GET", "search/issues"]:
+    terms = args[args.index("-f") + 1]
+    matches = all(word.lower() in pr["title"].lower() for word in terms.split('"')[1::2])
+    print(json.dumps([{key: pr[key] for key in ("number", "title", "state")}] if matches else []))
+elif args[:1] == ["api"] and args[1].startswith("repos/") and "/pulls" in args[1]:
+    shortlist = {key: pr[key] for key in ("number", "title", "state")}
+    if args[1].endswith(f"/pulls/{pr['number']}"):
+        print(json.dumps(shortlist))
+    elif "/pulls?" in args[1]:
+        print(json.dumps([shortlist]))
+    else:
+        sys.exit("Fixture pull request not found")
+
 else:
     sys.exit("Unexpected gh invocation " + str(args))
