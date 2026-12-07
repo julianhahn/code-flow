@@ -110,7 +110,7 @@ def compare(storybook, native, output):
                     "map-options": 178, "full-connections": 178, "branch-picker": 178, "generating": 178,
                     "pull-request-overview": 119, "pull-request-overview-dark": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
-                 "middle-drag"):
+                 "middle-drag", "divider", "divider-right", "divider-4k"):
         case_heights[case] = 178
     for case, chrome_height in case_heights.items():
         html_file = storybook / f"code-flow-review--window-fixture-{case}.png"

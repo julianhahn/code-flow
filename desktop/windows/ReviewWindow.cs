@@ -41,6 +41,7 @@ sealed partial class ReviewWindow : Form
     readonly bool captureWideSidebar;
     string displayedTab = "Chat";
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
+    readonly LiveReviewSplit body = new LiveReviewSplit { Dock = DockStyle.Fill, SplitterDistance = 150 };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
     readonly ReviewButton approve = new ReviewButton { AutoSize = true };
     readonly Button update = new ReviewButton { AutoSize = true, Visible = false };
@@ -137,7 +138,6 @@ sealed partial class ReviewWindow : Form
         home.Controls.Add(pullRequestOverview);
         target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
 
-        var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
         side.Panel1.Controls.Add(body);
         var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
             BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };

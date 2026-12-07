@@ -187,6 +187,17 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     node("div", side ? "review-workspace with-side" : "review-workspace", canvas, inspector, sidebar));
 }
 
+export function fixtureDivider(position) {
+  const withSidebar = position === "wide";
+  const view = fixtureReview(withSidebar);
+  const workspace = view.querySelector(".review-workspace");
+  const width = position === "left" ? 36 : 60;
+  workspace.style.gridTemplateColumns = withSidebar
+    ? `minmax(0, ${width * 0.775}%) minmax(0, 1fr) minmax(0, 22.5%)`
+    : `minmax(0, ${width}%) minmax(0, 1fr)`;
+  return view;
+}
+
 function fixtureDiff(rows, syntax, selected, match) {
   const syntaxByRow = Map.groupBy(syntax, span => span[1]);
   return rows.map((row, i) => {

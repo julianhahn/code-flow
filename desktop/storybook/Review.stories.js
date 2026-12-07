@@ -86,3 +86,7 @@ export const WindowFixtureEvidence = story(() => ui.fixtureReview(false, false, 
 export const WindowFixtureMiddleDrag = story(() => ui.fixtureReview(false, false, 0, true));
 export const WindowFixtureDefinition = story(() => ui.fixtureDialog("definition"));
 export const WindowFixtureSidebar4k = { ...story(() => ui.fixtureReview(true)), name: "Window Fixture Sidebar 4k" };
+
+export const WindowFixtureDivider = story(() => ui.fixtureDivider("left"));
+export const WindowFixtureDividerRight = story(() => ui.fixtureDivider("right"));
+export const WindowFixtureDivider4k = { ...story(() => ui.fixtureDivider("wide")), name: "Window Fixture Divider 4k" };

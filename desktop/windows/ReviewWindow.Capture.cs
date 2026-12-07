@@ -30,6 +30,7 @@ sealed partial class ReviewWindow
                 Send(Request("history"), history => {
                     if (history != null) DisplayHistory(history);
                     CaptureWindow("sidebar-4k");
+                    CaptureDividerDrag("divider-4k", false);
                     Close();
                 }, false);
                 return;
@@ -47,6 +48,7 @@ sealed partial class ReviewWindow
                 return;
             }
             CaptureWindow("review");
+            CaptureDividerDrag("divider", true);
             Send(Request("branch-options", "query", "FEAT PUB"), branches => {
                 if (!ArrayField(branches, "options").Contains("origin/feature/publishing"))
                     throw new InvalidOperationException("The branch picker fixture did not find the review branch.");
@@ -67,6 +69,42 @@ sealed partial class ReviewWindow
                 CaptureMapWindows();
             }, false);
         });
+    }
+
+    void CaptureDividerDrag(string name, bool bothDirections)
+    {
+        const int down = 0x0201, move = 0x0200, up = 0x0202;
+        int original = body.SplitterDistance;
+        int originalMapWidth = surface.Width;
+        int originalCodeWidth = codeSurface.Width;
+        int start = body.SplitterRectangle.Left + body.SplitterWidth / 2;
+        int y = body.ClientSize.Height / 2;
+        Action<int, int, int> mouse = (message, buttons, x) =>
+            SendMessage(body.Handle, message, new IntPtr(buttons), new IntPtr((y << 16) | x));
+        mouse(down, 1, start);
+        int first = (int)(body.Width * 0.60);
+        int final = bothDirections ? (int)(body.Width * 0.36) : first;
+        try {
+            foreach (int distance in new[] { first, final }.Distinct()) {
+                int delta = distance - original;
+                mouse(move, 1, start + delta);
+                if (body.SplitterDistance != distance || surface.Width != originalMapWidth + delta ||
+                    codeSurface.Width != originalCodeWidth - delta) {
+                    var error = "The divider did not resize both panes before release. " +
+                        distance + " / " + body.SplitterDistance + " / " + surface.Width + " / " + codeSurface.Width;
+                    File.WriteAllText(Path.Combine(captureDirectory, "divider-error.txt"), error);
+                    throw new InvalidOperationException(error);
+                }
+                CaptureWindow(name + (distance == first && bothDirections ? "-right" : ""));
+            }
+            mouse(up, 0, start + final - original);
+            mouse(move, 0, start);
+            if (body.SplitterDistance != final || body.Capture)
+                throw new InvalidOperationException("The divider did not stay at the released position.");
+        } finally {
+            if (body.Capture) mouse(up, 0, body.SplitterDistance + start - original);
+            body.SplitterDistance = original;
+        }
     }
 
     void CaptureScrollableDiff()
