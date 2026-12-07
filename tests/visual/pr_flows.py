@@ -207,10 +207,10 @@ def check_refresh_approvals(command):
             destination.mkdir(exist_ok=True, parents=True)
             pixels(MAIN).save(destination / "overview-actions.png")
             xdo("key", "Return")
-            control("label", "0 / 6 boxes approved")
+            control("label", "0/6")
             for name in nodes:
                 assert control("check box", "Approve box: " + name).do_action(0)
-            control("label", "6 / 6 boxes approved")
+            control("label", "6/6")
             # Model a reviewer upgrading between pushes. The old install saved
             # the six exact box approvals and the cached flow, without a catalog.
             with sqlite3.connect(home / "state/code-flow/review-progress.sqlite3") as db:
@@ -237,7 +237,7 @@ def check_refresh_approvals(command):
             (home / "pr.json").write_text(json.dumps(pr))
             (home / "flowgen-called").unlink()
             press("Refresh")
-            control("label", "4 / 6 boxes approved")
+            control("label", "4/6")
             assert [name for name in nodes if not checked(name)] == ["Prepare review", "Format name"]
             press("Called box changed")
             inspector_patch(window, 'if (!name) return ""')
@@ -251,7 +251,7 @@ def check_refresh_approvals(command):
             press("Review 1 changed box")
             inspector_patch(window, 'if (!name) return ""')
             xdo("key", "v")
-            control("label", "6 / 6 boxes approved")
+            control("label", "6/6")
             until("last changed box still pending", lambda: not find(window, "push button", "Review 1 changed box"))
             until("caller hint still present", lambda: not find(window, "push button", "Called box changed"))
 
@@ -358,7 +358,7 @@ def check_behavior_graph(command):
                 return check
 
             def box_count(done):
-                control("label", f"{done} / {len(graph['nodes'])} boxes approved")
+                control("label", f"{done}/{len(graph['nodes'])}")
 
             activate("PR · " + TITLE)
             activate("Review by flow")

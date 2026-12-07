@@ -342,12 +342,6 @@ sealed partial class ReviewWindow : Form
             UseShellExecute = false, CreateNoWindow = true };
     }
 
-    void OpenGtk()
-    {
-        try { Process.Start(BackendInfo("")); Close(); }
-        catch (Exception error) { status.Text = error.Message; }
-    }
-
     Dictionary<string, object> Call(Dictionary<string, object> request)
     {
         if (backend == null || backend.HasExited) {

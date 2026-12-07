@@ -308,8 +308,10 @@ def navigate(_):
     x, y = m.visible_point(m.titles[row[0]])
     overview_zoom = m.zoom()
     xdo("mousemove", x, y, "click", "--repeat", 2, "--delay", 75, 1)
-    time.sleep(.5)
-    assert m.zoom() == overview_zoom, "Plain title double-click changed the zoom"
+    until("Plain title double-click did not zoom into the card",
+          lambda: m.zoom() == max(overview_zoom, 125))
+    m.load_cards()
+    m.fit()
     m.select_title(row[0], center=True)
     until("Ctrl+double-click did not return to card zoom", lambda: m.zoom() == 100)
     m.load_cards()

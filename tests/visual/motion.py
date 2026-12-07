@@ -249,6 +249,7 @@ def painted_zoom_status(m):
 
 
 def zoom(m, test):
+    starting_zoom = m.zoom()
     path = LANES["Backend"][16]
     xdo("key", "--delay", 0, "Right", *(["Down"] * 16))
     until("zoom setup did not reach the interior target", lambda: m.selected()[0] == path)
@@ -296,7 +297,7 @@ def zoom(m, test):
     staged = [w for ms, w in widths if start_stage < ms < pulses[14][0] + 100]
     test.check(staged and min(staged) < before_stage - 3,
                "a new wheel input could not move the map while GTK prepared the final layout")
-    final_zoom = round(100 * 1.08 ** -4)
+    final_zoom = round(starting_zoom * 1.08 ** -4)
     until("wheel zoom did not settle on its accumulated target", lambda: m.zoom() == final_zoom)
     m.load_cards()
     widget = box(m.cards[path])
