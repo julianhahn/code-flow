@@ -7,6 +7,7 @@ mod chat;
 mod desktop_update;
 use code_flow_core::flow_model;
 mod flow_viewer;
+mod review_sources;
 mod theme;
 mod widgets;
 

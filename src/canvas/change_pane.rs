@@ -1,4 +1,5 @@
 //! Render each flow's complete pinned hunks alongside its behavior diagram.
+use super::code_preferences;
 use super::{flow_patch::FlowPatch, review_flow::GraphNode};
 use super::{Canvas, H, V};
 use crate::{theme, widgets};
@@ -67,13 +68,11 @@ impl ChangePane {
         text.set_left_margin(8);
         text.set_right_margin(8);
         text.set_pixels_below_lines(1);
-        let path = crate::backend::state_dir().join("flow-code-font-size");
-        let size = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|value| value.trim().parse::<i32>().ok())
-            .unwrap_or(13)
-            .clamp(8, 24);
-        let size_control = gtk::SpinButton::with_range(8., 24., 1.);
+        let settings_dir = crate::backend::state_dir();
+        let size = code_preferences::font_size(&settings_dir);
+        let size_control = gtk::SpinButton::with_range(
+            code_preferences::MIN_FONT_SIZE.into(), code_preferences::MAX_FONT_SIZE.into(), 1.,
+        );
         size_control.set_value(size.into());
         size_control.set_tooltip_text(Some("Code font size in pixels"));
         if let Some(accessible) = size_control.accessible() {
@@ -105,7 +104,7 @@ impl ChangePane {
             let size = control.value_as_int();
             font.load_from_data(format!("textview {{ font-size: {size}px; }}").as_bytes())
                 .expect("valid code font CSS");
-            if let Err(error) = std::fs::write(&path, size.to_string()) {
+            if let Err(error) = code_preferences::save_font_size(&settings_dir, size) {
                 eprintln!("Could not save code font size: {error}");
             }
         }));

@@ -4,6 +4,7 @@ mod behavior_graph;
 mod behavior_inspector;
 mod box_review;
 mod change_pane;
+mod code_preferences;
 mod code_selection;
 mod definition_view;
 mod diff_syntax;
@@ -12,6 +13,7 @@ mod flow_patch;
 mod review_widgets;
 pub(crate) use model::patch_hunks;
 mod input;
+mod native_markdown;
 pub(crate) mod native_review;
 use code_flow_core::review as model;
 mod pan;
@@ -36,7 +38,7 @@ pub(crate) fn review_diff_text(raw: &str) -> gtk::TextView {
     patch_view::set_patch(&text.buffer().unwrap(), &patch, &patch.content, 0);
     text
 }
-pub use model::{group, is_spec, FilePatch, COLUMNS};
+pub use model::{is_spec, FilePatch, COLUMNS};
 use model::{PatchText, Rect};
 use session::ReviewSession;
 use std::{
@@ -489,12 +491,7 @@ impl Canvas {
         let summary = self
             .active_file()
             .filter(|_| self.references.is_active())
-            .map(|file| {
-                format!(
-                    "Reference links for {}\nFile dependencies are not analyzed for this review.",
-                    file.path
-                )
-            });
+            .map(|file| model::reference_summary(&file.path));
         self.references.set_tooltip_text(summary.as_deref());
     }
 
@@ -584,11 +581,7 @@ impl Canvas {
     fn find_hits(self: &Rc<Self>) {
         let query = self.search_entry.text();
         let mut hits = Vec::new();
-        if !query.is_empty() {
-            let regex = regex::RegexBuilder::new(&regex::escape(&query))
-                .case_insensitive(true)
-                .build()
-                .expect("escaped query");
+        if let Some(regex) = model::diff_search(&query) {
             for (i, f) in self.files.iter().enumerate() {
                 if self.spec.is_active() && is_spec(&f.path) {
                     continue;
