@@ -178,7 +178,7 @@ def check_refresh_approvals(command):
         home = Path(temp)
         env = prepare(home, trace=True)
         (home / "state/code-flow/help-seen").touch()
-        (home / "state/code-flow/sidebar-hidden").touch()
+        (home / "state/code-flow/sidebar-shown").unlink(missing_ok=True)
         nodes = ["Prepare review", "Prepare model", "Format name", "Confirm publication",
                  "Publish request", "Publish document"]
 
@@ -336,7 +336,7 @@ def check_behavior_graph(command):
         env = prepare(home, trace=True)
         (home / "state/code-flow/help-seen").touch()
         check_chat_during_authoring(command, env, home)
-        (home / "state/code-flow/sidebar-hidden").touch()
+        (home / "state/code-flow/sidebar-shown").unlink(missing_ok=True)
         bundle = subprocess.check_output([*command, "--pi-pr-flows", "42"], env=env)
         flow = json.loads(bundle)["flows"][0]
         graph = flow["graph"]
@@ -395,6 +395,7 @@ def check_behavior_graph(command):
                 xdo("key", "v")
                 checkbox_state("Approve box: Prepare review", True)
                 box_count(1)
+                activate("Select box: Prepare review")
                 xdo("key", "j")
                 control("label", "Receive the document for review")
                 xdo("key", "j")
