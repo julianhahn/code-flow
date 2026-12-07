@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -11,6 +12,7 @@ using System.Windows.Forms;
 
 sealed partial class ReviewWindow : Form
 {
+    [DllImport("code-flow-map.dll")] static extern void cf_map_live_resize(IntPtr window, int width);
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly ComboBox mode = new ReviewPicker();
     readonly TextBox target = new TextBox { Width = 190 };
@@ -139,6 +141,10 @@ sealed partial class ReviewWindow : Form
         target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
 
         side.Panel1.Controls.Add(body);
+        body.ResizeViewport += width => {
+            if (surface.Available && surface.IsHandleCreated) cf_map_live_resize(surface.Handle, width);
+            if (codeSurface.Available && codeSurface.IsHandleCreated) cf_map_live_resize(codeSurface.Handle, width);
+        };
         var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
             BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };
         mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

@@ -3,6 +3,8 @@ using System.Windows.Forms;
 
 sealed class LiveReviewSplit : SplitContainer
 {
+    public event Action<int> ResizeViewport;
+
     bool dragging;
     int grabOffset;
 
@@ -17,6 +19,7 @@ sealed class LiveReviewSplit : SplitContainer
         grabOffset = e.X - SplitterDistance;
         dragging = true;
         Capture = true;
+        if (ResizeViewport != null) ResizeViewport(ClientSize.Width);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -37,14 +40,20 @@ sealed class LiveReviewSplit : SplitContainer
         }
 
         MoveDivider(e.X);
-        dragging = false;
+        FinishDrag();
         Capture = false;
     }
 
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
-        if (!Capture) dragging = false;
+        if (!Capture && dragging) FinishDrag();
         base.OnMouseCaptureChanged(e);
+    }
+
+    void FinishDrag()
+    {
+        dragging = false;
+        if (ResizeViewport != null) ResizeViewport(0);
     }
 
     void MoveDivider(int x)

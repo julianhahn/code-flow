@@ -24,6 +24,7 @@ using D2D1::RoundedRect;
 
 namespace {
 constexpr UINT_PTR subclass_id = 1;
+constexpr UINT_PTR present_retry_timer = 0x4346;
 
 struct Layout {
     ComPtr<IDWriteTextLayout> text;
@@ -96,7 +97,7 @@ struct Renderer {
     HRESULT hardware = E_FAIL;
     float dpi = 96.0f;
     float zoom = 1.0f, offset_x = 0.0f, offset_y = 0.0f;
-    UINT width = 0, height = 0;
+    UINT width = 0, height = 0, buffer_width = 0, live_resize_width = 0;
     bool dark = false;
     UINT grid_size = 0;
     float grid_dpi = 0;
@@ -151,6 +152,7 @@ struct Renderer {
         descriptor.SampleDesc.Count = 1;
         descriptor.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         descriptor.BufferCount = 2;
+        descriptor.Scaling = DXGI_SCALING_NONE;
         descriptor.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         descriptor.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
         if (FAILED(hr = dxgi->CreateSwapChainForHwnd(graphics.Get(), window,
@@ -250,13 +252,20 @@ struct Renderer {
         UINT new_width = static_cast<UINT>(std::max(0L, client.right));
         UINT new_height = static_cast<UINT>(std::max(0L, client.bottom));
         if (new_width == 0 || new_height == 0) return S_FALSE;
-        if (target && width == new_width && height == new_height && dpi == new_dpi) return S_OK;
+        // A wider buffer lets the compositor clip the existing pixels as the HWND
+        // changes size. The scene still uses the current client width for layout.
+        UINT capacity = std::max(new_width, live_resize_width);
+        if (target && height == new_height && dpi == new_dpi &&
+            (buffer_width == capacity || (live_resize_width == 0 && width == new_width && buffer_width >= new_width))) {
+            width = new_width;
+            return S_OK;
+        }
         dpi = new_dpi;
         context->SetTarget(nullptr);
         target.Reset();
         immediate->ClearState();
         immediate->Flush();
-        HRESULT hr = swap->ResizeBuffers(0, new_width, new_height, DXGI_FORMAT_UNKNOWN, 0);
+        HRESULT hr = swap->ResizeBuffers(0, capacity, new_height, DXGI_FORMAT_UNKNOWN, 0);
         if (FAILED(hr)) return hr;
         ComPtr<IDXGISurface> surface;
         if (FAILED(hr = swap->GetBuffer(0, IID_PPV_ARGS(&surface)))) return hr;
@@ -269,6 +278,7 @@ struct Renderer {
         context->SetDpi(dpi, dpi);
         width = new_width;
         height = new_height;
+        buffer_width = capacity;
         return S_OK;
     }
 
@@ -711,7 +721,12 @@ struct Renderer {
     }
 
     void present() {
-        if (draw() && FAILED(swap->Present(1, 0))) {
+        if (!draw()) return;
+        const HRESULT result = live_resize_width ? swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT)
+                                                 : swap->Present(1, 0);
+        if (result == DXGI_ERROR_WAS_STILL_DRAWING) {
+            SetTimer(window, present_retry_timer, 16, nullptr);
+        } else if (FAILED(result)) {
             reset_device();
             InvalidateRect(window, nullptr, false);
         }
@@ -724,12 +739,15 @@ struct Renderer {
         if (FAILED(hr)) return false;
         D3D11_TEXTURE2D_DESC desc{};
         source->GetDesc(&desc);
+        desc.Width = width;
+        desc.Height = height;
         desc.BindFlags = 0;
         desc.MiscFlags = 0;
         desc.Usage = D3D11_USAGE_STAGING;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         if (FAILED(graphics->CreateTexture2D(&desc, nullptr, &readback))) return false;
-        immediate->CopyResource(readback.Get(), source.Get());
+        const D3D11_BOX visible_buffer{0, 0, 0, width, height, 1};
+        immediate->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, source.Get(), 0, &visible_buffer);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(immediate->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
         HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -777,6 +795,13 @@ LRESULT CALLBACK paint(HWND window, UINT message, WPARAM wparam, LPARAM lparam, 
         EndPaint(window, &region);
         return 0;
     }
+    case WM_TIMER:
+        if (wparam == present_retry_timer) {
+            KillTimer(window, present_retry_timer);
+            InvalidateRect(window, nullptr, false);
+            return 0;
+        }
+        break;
     case WM_SIZE:
     case WM_DPICHANGED_AFTERPARENT:
         InvalidateRect(window, nullptr, false);
@@ -806,6 +831,19 @@ BOOL cf_map_attach(HWND window) {
     renderer.release();
     redraw(window);
     return true;
+}
+
+void cf_map_live_resize(HWND window, UINT width) {
+    if (auto renderer = get(window)) {
+        renderer->live_resize_width = width;
+        if (!width) {
+            RECT client{};
+            GetClientRect(window, &client);
+            renderer->width = static_cast<UINT>(std::max(0L, client.right));
+            KillTimer(window, present_retry_timer);
+            redraw(window);
+        }
+    }
 }
 
 void cf_map_begin(HWND window) {
