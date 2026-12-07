@@ -90,3 +90,5 @@ export const WindowFixtureSidebar4k = { ...story(() => ui.fixtureReview(true)), 
 export const WindowFixtureDivider = story(() => ui.fixtureDivider("left"));
 export const WindowFixtureDividerRight = story(() => ui.fixtureDivider("right"));
 export const WindowFixtureDivider4k = { ...story(() => ui.fixtureDivider("wide")), name: "Window Fixture Divider 4k" };
+
+export const WindowFixturePrFinder = story(() => ui.fixtureDialog("pr-finder"));

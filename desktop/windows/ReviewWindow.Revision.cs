@@ -104,11 +104,12 @@ sealed partial class ReviewWindow
             var bytes = Encoding.UTF8.GetBytes(format.Serialize(request) + "\n");
             probe.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
             probe.StandardInput.Close();
+            var response = probe.StandardOutput.ReadLineAsync();
             if (!probe.WaitForExit(15000)) {
                 probe.Kill();
                 return null;
             }
-            string text = probe.StandardOutput.ReadLine();
+            string text = response.GetAwaiter().GetResult();
             if (string.IsNullOrEmpty(text)) return null;
             var envelope = format.Deserialize<Dictionary<string, object>>(text);
             if (envelope.ContainsKey("error")) throw new IOException(Convert.ToString(envelope["error"]));

@@ -59,7 +59,7 @@ export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
 export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
   fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
-  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : input("Pull request", "27698"),
+  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : [input("Pull request", "27698"), button("Find PR")],
   button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
   bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
       : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
@@ -326,7 +326,7 @@ export function fixtureScrollableDiff() {
 
 export function fixtureScreen(view) {
   const title = view === "dashboard" ? "Recent reviews" : view === "overview" ? "Review overview" : "Changed files";
-  const detail = view === "dashboard" ? "Open a pull request or branch to start a review."
+  const detail = view === "dashboard" ? "Find a pull request by number or title, or open a branch."
     : view === "overview" ? "origin/feature/publishing → origin/main" : "7 files in this review";
   const files = ["README.md", "apps/docs-frontend/src/Review.tsx", "libs/dbtypes/src/document.ts",
     "libs/dbtypes/src/model.spec.ts", "libs/dbtypes/src/model.ts", "pkgs/docs-shared/src/format.ts",
@@ -340,7 +340,7 @@ export function fixtureScreen(view) {
 
 export function fixturePullRequestOverview(dark = false) {
   const chrome = node("section", "status-bar", bar(
-    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
+    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"), button("Find PR"),
     button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
       node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
@@ -398,6 +398,14 @@ export function fixtureDialog(kind) {
       node("label", "bar", Object.assign(node("input", ""), {type: "checkbox"}), "Use text view"),
       bar(grow(), button("Cancel"), button("Apply", "primary")));
     return node("div", "review-overlay-host", fixtureLargeDiff(), node("div", "screen-modal", controls));
+  }
+  if (kind === "pr-finder") {
+    const controls = node("section", "fixture-dialog fixture-branch-picker fixture-pr-finder",
+      heading("Find a pull request"), input("Find a pull request", "document publishing"),
+      body("Enter a PR number or words from the title."),
+      node("div", "fixture-branch-results", node("div", "", "#42  Review document publishing")),
+      bar(grow(), button("Retry"), button("Cancel"), button("Open PR", "primary")));
+    return node("div", "review-overlay-host", fixturePullRequestOverview(), node("div", "screen-modal", controls));
   }
   if (kind === "branch-picker") {
     const controls = node("section", "fixture-dialog fixture-branch-picker",

@@ -32,7 +32,7 @@ impl Header {
         options_scroll.set_size_request(520, 300);
         menu.add(&options_scroll);
         let base = entry("Base branch");
-        let pr = entry("PR number — press Enter");
+        let pr = entry("PR number or title — press Enter");
         let mode = gtk::ComboBoxText::new();
         mode.append_text("Branch");
         mode.append_text("Pull request");

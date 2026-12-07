@@ -67,24 +67,29 @@ sealed partial class ReviewWindow
         mode.SelectedIndex = 0;
         var source = Row(0, 126, 77);
         source.ColumnStyles[1].Width = 0;
-        source.ColumnStyles[2].Width = 0;
+        source.ColumnStyles[2].Width = 82;
         target.BorderStyle = BorderStyle.None;
         baseRef.BorderStyle = BorderStyle.None;
         Fill(source, Entry(target), 0);
         Fill(source, Entry(baseRef), 1);
-        var browseBranches = Button("Browse", ShowBranchPicker);
-        browseBranches.AccessibleName = "Browse branches";
+        var browseBranches = Button("Find PR", () => {
+            if (mode.SelectedIndex == 1) ShowBranchPicker();
+            else ShowPullRequestPicker();
+        });
+        browseBranches.AccessibleName = "Find a pull request";
         Fill(source, browseBranches, 2);
         mode.SelectedIndexChanged += (sender, e) => {
             bool branchMode = mode.SelectedIndex == 1;
             source.ColumnStyles[1].Width = branchMode ? 126 : 0;
-            source.ColumnStyles[2].Width = branchMode ? 77 : 0;
+            source.ColumnStyles[2].Width = branchMode ? 77 : 82;
             source.GetControlFromPosition(1, 0).Visible = branchMode;
-            source.GetControlFromPosition(2, 0).Visible = branchMode;
+            browseBranches.Text = branchMode ? "Browse" : "Find PR";
+            browseBranches.AccessibleName = branchMode ? "Browse branches" : "Find a pull request";
+            target.AccessibleName = branchMode ? "Branch name" : "Pull request number or title";
             source.PerformLayout();
         };
         source.GetControlFromPosition(1, 0).Hide();
-        source.GetControlFromPosition(2, 0).Hide();
+        target.AccessibleName = "Pull request number or title";
         Fill(command, Entry(mode), 0);
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
@@ -271,7 +276,7 @@ sealed partial class ReviewWindow
         }
         if (dashboard) {
             homeTitle.Text = "Recent reviews";
-            homeDetail.Text = "Open a pull request or branch to start a review.";
+            homeDetail.Text = "Find a pull request by number or title, or open a branch.";
             homePurpose.Text = "";
             if (captureDirectory != null) {
                 if (visualState != null)

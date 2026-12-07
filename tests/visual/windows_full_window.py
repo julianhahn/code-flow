@@ -61,7 +61,16 @@ def capture(package, output):
         source.write_text(
             "using System; using System.IO; static class FixtureGitHub { "
             "static int Main(string[] args) { "
+            'if (args.Length > 1 && args[0] == "api") { '
+            'if (Array.IndexOf(args, "search/issues") >= 0 && '
+            'Array.Exists(args, arg => arg.StartsWith("q=repo:plancraft/plancraft is:pr in:title"))) { '
+            'Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("CODE_FLOW_PR_SEARCH_FIXTURE"))); return 0; } '
+            'if (args[1] == "repos/plancraft/plancraft/pulls/42") { '
+            'Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("CODE_FLOW_PR_REST_FIXTURE"))); return 0; } '
+            'return 1; } '
             'if (args.Length < 3 || args[0] != "pr" || args[1] != "view" || args[2] != "42") return 1; '
+            'if (Environment.GetEnvironmentVariable("CODE_FLOW_USE_REST_FIXTURE") == "1") { '
+            'Console.Error.Write("GraphQL: query rejected"); return 1; } '
             'Console.Write(File.ReadAllText(Environment.GetEnvironmentVariable("CODE_FLOW_PR_FIXTURE"))); '
             "return 0; } }",
             encoding="utf-8",
@@ -70,6 +79,18 @@ def capture(package, output):
         subprocess.run([str(compiler), "/nologo", f"/out:{workspace / 'gh.exe'}", str(source)],
                        env=env, check=True, timeout=30)
         env["CODE_FLOW_PR_FIXTURE"] = str(workspace / "pr.json")
+        fixture = json.loads((workspace / "pr.json").read_text(encoding="utf-8"))
+        rest = workspace / "pr-rest.json"
+        rest.write_text(json.dumps({
+            "number": 42, "title": fixture["title"], "state": "open", "body": fixture["body"],
+            "html_url": fixture["url"], "draft": False, "changed_files": 7, "additions": 12, "deletions": 4,
+            "head": {"ref": fixture["headRefName"], "sha": fixture["headRefOid"]},
+            "base": {"ref": fixture["baseRefName"], "sha": fixture["baseRefOid"]},
+        }), encoding="utf-8")
+        env["CODE_FLOW_PR_REST_FIXTURE"] = str(rest)
+        search = workspace / "pr-search.json"
+        search.write_text(json.dumps([{"number": 42, "title": fixture["title"], "state": "open"}]), encoding="utf-8")
+        env["CODE_FLOW_PR_SEARCH_FIXTURE"] = str(search)
         # The Rust service runs gh from the review clone. Keep the fixture first
         # on PATH and separate from the user's configured GitHub executable.
         env["PATH"] = str(workspace) + os.pathsep + env["PATH"]
@@ -91,6 +112,14 @@ def capture(package, output):
         actual = editor_args.read_text(encoding="utf-8-sig").splitlines()
         assert [arg.removeprefix("\\\\?\\") for arg in actual] == expected, actual
 
+        by_number, by_title = call({"op": "pr-options", "query": "#42"},
+                                   {"op": "pr-options", "query": "document publishing"})
+        assert by_number["options"][0]["number"] == by_title["options"][0]["number"] == 42
+        assert by_number["options"][0]["title"] == by_title["options"][0]["title"] == fixture["title"]
+        env["CODE_FLOW_USE_REST_FIXTURE"] = "1"
+        fallback, = call({"op": "open", "pr": 42})
+        assert fallback["overview"]["title"] == fixture["title"] and fallback["head"] == fixture["headRefOid"]
+        env.pop("CODE_FLOW_USE_REST_FIXTURE")
         pr, = call({"op": "open", "pr": 42})
         assert pr["overview"]["state"] == "Open" and pr["overview"]["decision"] == "Approved"
         assert pr["overview"]["checks"] == "Checks: no failures" and pr["overview"]["files"] == 7
@@ -108,7 +137,7 @@ def compare(storybook, native, output):
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,
                     "map-options": 178, "full-connections": 178, "branch-picker": 178, "generating": 178,
-                    "pull-request-overview": 119, "pull-request-overview-dark": 119}
+                    "pull-request-overview": 119, "pull-request-overview-dark": 119, "pr-finder": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag", "divider", "divider-right", "divider-4k"):
         case_heights[case] = 178

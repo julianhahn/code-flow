@@ -1165,6 +1165,10 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
         Some("recent") => Ok(json!({
             "recent": review_sources::read_recent(&backend::state_dir())?
         })),
+        Some("pr-options") => Ok(json!({
+            "options": backend::find_pull_requests(request["query"].as_str().unwrap_or_default())
+                .map_err(anyhow::Error::msg)?
+        })),
         Some("branch-options") => {
             let (branches, base) =
                 backend::branches(&backend::review_root(), request["fetch"] == true)

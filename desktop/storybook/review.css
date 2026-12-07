@@ -254,6 +254,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-map-options { width: 480px; height: 255px; grid-template-rows: 40px 32px 32px 65px 50px; }
 .fixture-map-options label { display: flex; align-items: center; gap: 5px; }
 .fixture-branch-picker { width: 480px; height: 340px; grid-template-rows: 40px 35px 29px minmax(0, 1fr) 44px; }
+.fixture-pr-finder { width: 650px; }
 .fixture-branch-results { border: 1px solid var(--cf-line); font: 12px Consolas, monospace; }
 .fixture-branch-results div { color: white; background: var(--cf-accent); padding: 2px 4px; }
 .fixture-code-options { width: 420px; height: 200px; grid-template-rows: 40px 37px 38px 48px; }

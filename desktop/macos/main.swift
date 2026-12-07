@@ -100,7 +100,7 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         mode.action = #selector(changeMode)
         target.target = self
         target.action = #selector(openReview)
-        target.placeholderString = "Pull request number"
+        target.placeholderString = "PR number or title"
         target.widthAnchor.constraint(equalToConstant: 170).isActive = true
         base.placeholderString = "Base branch"
         base.widthAnchor.constraint(equalToConstant: 120).isActive = true
@@ -270,18 +270,46 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
 
     @objc private func changeMode() {
         base.isHidden = mode.indexOfSelectedItem != 1
-        target.placeholderString = base.isHidden ? "Pull request number" : "Branch name"
+        target.placeholderString = base.isHidden ? "PR number or title" : "Branch name"
     }
 
     @objc private func openReview() {
         if mode.indexOfSelectedItem == 0 {
-            guard let number = Int(target.stringValue), number > 0 else {
-                status.stringValue = "Enter a pull request number."
-                return
+            let query = target.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let digits = query.hasPrefix("#") ? String(query.dropFirst()) : query
+            if let number = Int(digits), number > 0 {
+                sendReview(["op": "open", "pr": number])
+            } else {
+                send(["op": "pr-options", "query": query]) { [weak self] reply in
+                    self?.showPullRequestMatches(reply?["options"] as? [Message] ?? [])
+                }
             }
-            sendReview(["op": "open", "pr": number])
         } else {
             sendReview(["op": "open", "branch": target.stringValue, "base": base.stringValue])
+        }
+    }
+
+    private func showPullRequestMatches(_ matches: [Message]) {
+        let options: [(Int, String)] = matches.compactMap { item in
+            guard let number = item["number"] as? Int, let title = item["title"] as? String else { return nil }
+            return (number, title)
+        }
+        guard !options.isEmpty else {
+            status.stringValue = "No matching pull requests."
+            return
+        }
+        let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28))
+        picker.addItems(withTitles: options.map { "#\($0.0)  \($0.1)" })
+        let alert = NSAlert()
+        alert.messageText = "Find a pull request"
+        alert.accessoryView = picker
+        alert.addButton(withTitle: "Open PR")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: window) { [weak self] response in
+            let index = picker.indexOfSelectedItem
+            if response == .alertFirstButtonReturn && options.indices.contains(index) {
+                self?.sendReview(["op": "open", "pr": options[index].0])
+            }
         }
     }
 

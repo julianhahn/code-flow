@@ -720,17 +720,64 @@ impl App {
         self.menu.popup();
     }
 
+    fn find_pull_request(self: &Rc<Self>, query: String) {
+        self.status.set_text("Searching GitHub…");
+        self.task(true, move || backend::find_pull_requests(&query), |app, results| {
+            let Some(results) = results.as_array().filter(|results| !results.is_empty()) else {
+                app.status.set_text("No matching pull requests.");
+                return;
+            };
+            app.status.set_text("");
+            let dialog = gtk::Dialog::with_buttons(
+                Some("Find a pull request"), Some(&app.window), gtk::DialogFlags::MODAL,
+                &[("Cancel", gtk::ResponseType::Cancel), ("Open PR", gtk::ResponseType::Accept)],
+            );
+            dialog.set_default_size(580, 120);
+            let choices = gtk::ComboBoxText::new();
+            for pr in results {
+                if let (Some(number), Some(title)) = (pr["number"].as_u64(), pr["title"].as_str()) {
+                    choices.append(Some(&number.to_string()), &format!("#{number}  {title}"));
+                }
+            }
+            choices.set_active(Some(0));
+            choices.set_margin(12);
+            dialog.content_area().pack_start(&choices, true, true, 0);
+            let weak = Rc::downgrade(app);
+            dialog.connect_response(move |dialog, response| {
+                dialog.close();
+                if response == gtk::ResponseType::Accept {
+                    if let (Some(app), Some(number)) = (weak.upgrade(), choices.active_id()) {
+                        app.pr.set_text(&number);
+                        app.load();
+                    }
+                }
+            });
+            dialog.show_all();
+        });
+    }
+
     fn load(self: &Rc<Self>) {
         if self.working.get() || self.chatting.get() || self.cancel.borrow().is_some() {
             return;
         }
         self.menu.popdown();
+        let number = if self.mode.active() == Some(1) {
+            let text = self.pr.text();
+            let query = text.trim();
+            let number = query.strip_prefix('#').unwrap_or(query);
+            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+                self.find_pull_request(query.to_owned());
+                return;
+            }
+            Some(number.to_owned())
+        } else {
+            None
+        };
         if let Err(e) = self.side().configure(None) {
             self.error(e);
             return;
         }
         let branch = self.branch.text().trim().to_owned();
-        let number = (self.mode.active() == Some(1)).then(|| self.pr.text().trim().to_owned());
         self.discard_map();
         self.selection.take();
         clear(&self.overview);

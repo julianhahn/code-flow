@@ -41,8 +41,18 @@ sealed partial class ReviewWindow
                 } else {
                     ShowOverview(false);
                     CaptureWindow("pull-request-overview");
-                    lightMode.Checked = false;
-                    CaptureWindow("pull-request-overview-dark");
+                    Send(Request("pr-options", "query", "document publishing"), results => {
+                        if (ArrayField(results, "options").Length == 0) {
+                            Environment.ExitCode = 1;
+                        } else {
+                            using (var picker = BuildSourcePicker(true, "document publishing", results))
+                                CaptureWindow("pr-finder", picker);
+                        }
+                        lightMode.Checked = false;
+                        CaptureWindow("pull-request-overview-dark");
+                        Close();
+                    }, false);
+                    return;
                 }
                 Close();
                 return;
@@ -52,7 +62,7 @@ sealed partial class ReviewWindow
             Send(Request("branch-options", "query", "FEAT PUB"), branches => {
                 if (!ArrayField(branches, "options").Contains("origin/feature/publishing"))
                     throw new InvalidOperationException("The branch picker fixture did not find the review branch.");
-                using (var picker = BuildBranchPicker(branches)) CaptureWindow("branch-picker", picker);
+                using (var picker = BuildSourcePicker(false, fixture: branches)) CaptureWindow("branch-picker", picker);
                 CaptureScrollableDiff();
                 Render(data);
                 ApplyCodeFont(18);

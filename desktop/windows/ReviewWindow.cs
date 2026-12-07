@@ -415,19 +415,28 @@ sealed partial class ReviewWindow : Form
 
     void OpenReview()
     {
-        var request = Request("open");
         if (mode.SelectedIndex == 0) {
+            var term = target.Text.Trim();
+            var digits = term.StartsWith("#", StringComparison.Ordinal) ? term.Substring(1) : term;
             ulong number;
-            if (!ulong.TryParse(target.Text, out number) || number == 0) {
-                status.Text = "Enter a pull request number.";
-                return;
+            if (ulong.TryParse(digits, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) {
+                OpenPullRequest(number, false);
+            } else {
+                ShowPullRequestPicker(term);
             }
-            request.Add("pr", number);
-        } else {
-            request.Add("branch", target.Text.Trim());
-            request.Add("base", baseRef.Text.Trim());
+            return;
         }
+        var request = Request("open", "branch", target.Text.Trim());
+        request.Add("base", baseRef.Text.Trim());
         SendReview(request);
+    }
+
+    void OpenPullRequest(ulong number, bool overview)
+    {
+        mode.SelectedIndex = 0;
+        target.Text = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        SendReview(Request("open", "pr", number), overview ? (Action)(() => ShowOverview(false)) : null);
     }
 
     void SendReview(Dictionary<string, object> request, Action afterRender = null)

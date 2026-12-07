@@ -330,6 +330,49 @@ pub fn branches(root: &Path, fetch: bool) -> Result<(Vec<String>, String)> {
     Ok((branches, base))
 }
 
+pub(crate) fn find_pull_requests(query: &str) -> Result<Value> {
+    let repo = repo_name();
+    let root = home();
+    let query = query.trim();
+    let number = query.strip_prefix('#').unwrap_or(query);
+    if !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()) {
+        let endpoint = format!("repos/{repo}/pulls/{number}");
+        let result = gh(&root, &["api", &endpoint, "--jq", "{number,title,state}"], None)?;
+        return Ok(serde_json::json!([result]));
+    }
+    if query.is_empty() {
+        let endpoint = format!("repos/{repo}/pulls?state=open&per_page=30");
+        return gh(&root, &["api", &endpoint, "--jq", "[.[] | {number,title,state}]"], None);
+    }
+    let terms = query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(20)
+        .map(|word| format!("\"{word}\""))
+        .collect::<Vec<_>>()
+        .join(" ");
+    if terms.is_empty() {
+        return Ok(serde_json::json!([]));
+    }
+    let search = format!("q=repo:{repo} is:pr in:title {terms}");
+    gh(&root, &["api", "--method", "GET", "search/issues", "-f", &search, "-F", "per_page=30",
+        "--jq", "[.items[] | {number,title,state}]"], None)
+}
+
+fn rest_pull_request(root: &Path, number: &str, cancel: Option<&AtomicBool>) -> Result<Value> {
+    let endpoint = format!("repos/{}/pulls/{number}", repo_name());
+    let pr = gh(root, &["api", &endpoint], cancel)?;
+    let state = if pr["merged"] == true { "MERGED" }
+        else if pr["state"] == "open" { "OPEN" } else { "CLOSED" };
+    Ok(serde_json::json!({
+        "number": pr["number"], "title": pr["title"], "body": pr["body"],
+        "url": pr["html_url"], "isDraft": pr["draft"], "state": state,
+        "headRefName": pr["head"]["ref"], "headRefOid": pr["head"]["sha"],
+        "baseRefName": pr["base"]["ref"], "baseRefOid": pr["base"]["sha"],
+        "changedFiles": pr["changed_files"], "additions": pr["additions"], "deletions": pr["deletions"],
+    }))
+}
+
 pub fn overview(root: &Path, branch: &str, number: Option<&str>) -> Result<Option<Value>> {
     let repo = repo_name();
     let id = match number {
@@ -374,6 +417,7 @@ pub fn overview(root: &Path, branch: &str, number: Option<&str>) -> Result<Optio
         &["pr", "view", &id, "--json", fields, "--repo", &repo],
         None,
     )
+    .or_else(|_| rest_pull_request(root, &id, None))
     .map(Some)
 }
 
@@ -420,6 +464,12 @@ fn pr_refs(root: &Path, number: u64, cancel: Option<&AtomicBool>) -> Result<Valu
         ],
         cancel,
     )
+    .or_else(|_| {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err("Review build cancelled.".into());
+        }
+        rest_pull_request(root, &number.to_string(), cancel)
+    })
 }
 
 fn pr_snapshot(
