@@ -18,10 +18,34 @@ sealed class LiveReviewSplit : SplitContainer
             return;
         }
 
-        grabOffset = e.X - SplitterDistance;
+        StartDrag(e.X);
+        Capture = true;
+    }
+
+    void StartDrag(int x)
+    {
+        grabOffset = x - SplitterDistance;
         if (ResizeViewport != null) ResizeViewport(ClientSize.Width);
         dragging = true;
-        Capture = true;
+    }
+
+    // Offscreen snapshots replay the same drag state without claiming the
+    // desktop pointer. Live pointer captures are checked separately.
+    internal void ReplayMouseDown(int x, int y)
+    {
+        if (!SplitterRectangle.Contains(x, y))
+            throw new InvalidOperationException("The divider replay missed the handle.");
+        StartDrag(x);
+    }
+
+    internal void ReplayMouseMove(int x, int y)
+    {
+        OnMouseMove(new MouseEventArgs(MouseButtons.Left, 0, x, y, 0));
+    }
+
+    internal void ReplayMouseUp(int x, int y)
+    {
+        OnMouseUp(new MouseEventArgs(MouseButtons.Left, 1, x, y, 0));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -31,6 +55,7 @@ sealed class LiveReviewSplit : SplitContainer
             return;
         }
 
+        if (e.Button != MouseButtons.Left) return;
         pendingPointer = e.X;
         if (framePending) return;
         framePending = true;

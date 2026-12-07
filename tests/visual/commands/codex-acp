@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Offline review-chat transport used by the desktop visual fixtures."""
+import json
+import sys
+
+
+def send(**message):
+    print(json.dumps({"jsonrpc": "2.0", **message}), flush=True)
+
+
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request["method"]
+    request_id = request.get("id")
+    params = request.get("params", {})
+    if method == "initialize":
+        send(id=request_id, result={"protocolVersion": 1, "agentCapabilities": {"loadSession": True}})
+    elif method in ("session/new", "session/load"):
+        send(id=request_id, result={
+            "sessionId": "fixture-review",
+            "modes": {"currentModeId": "read-only"},
+            "configOptions": [{"id": "model", "currentValue": "offline-review"}],
+        })
+    elif method == "session/prompt":
+        text = params["prompt"][0]["text"]
+        if not text.endswith("What changed in this PR?"):
+            send(id=request_id, error={"code": -32602, "message": "Unexpected fixture review question"})
+            continue
+        send(method="session/update", params={
+            "sessionId": params["sessionId"],
+            "update": {"sessionUpdate": "agent_message_chunk", "content": {
+                "type": "text", "text": "This PR adds document publishing.",
+            }},
+        })
+        send(id=request_id, result={"stopReason": "end_turn"})
+    elif request_id is not None:
+        send(id=request_id, error={"code": -32601, "message": "Unknown fixture request"})

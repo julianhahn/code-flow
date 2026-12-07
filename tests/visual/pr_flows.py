@@ -298,7 +298,7 @@ def check_chat_during_authoring(command, env, home):
             gate.touch()
             click(*midpoint(control("push button", trigger)))
             until("Flowgen never started", author_started.exists, timeout=15)
-            send = control("push button", "Ask")
+            send = control("push button", "Send")
             panel = send.get_parent().get_parent()
             entry = next(child for child in children(panel) if child.get_role_name() == "text")
             until("Chat input disabled while Flowgen is reading the PR",
@@ -315,8 +315,8 @@ def check_chat_during_authoring(command, env, home):
             context = history[-2]["context"]
             assert context["pr"] == 42 and context["head"] == pr["headRefOid"]
             assert context["file"] is None and context["diff"] is None and not context["selection"]
-            chat_session = Path((home / "chat-session").read_text())
-            assert chat_session.parent == transcript.parent
+            chat_session = transcript.with_name("acp-session.json")
+            assert json.loads(chat_session.read_text())["id"] == "fixture-review"
             assert Path(author_started.read_text()).parent != chat_session.parent
             gate.unlink()
             control("label", f"Diagrams ready · {len(PATHS)} changed files · {pr['headRefOid'][:10]}")

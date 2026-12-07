@@ -115,21 +115,18 @@ sealed partial class ReviewWindow
 
     void CaptureDividerDrag(string name, bool bothDirections)
     {
-        const int down = 0x0201, move = 0x0200, up = 0x0202;
         int original = body.SplitterDistance;
         int originalMapWidth = surface.Width;
         int originalCodeWidth = codeSurface.Width;
         int start = body.SplitterRectangle.Left + body.SplitterWidth / 2;
         int y = body.ClientSize.Height / 2;
-        Action<int, int, int> mouse = (message, buttons, x) =>
-            SendMessage(body.Handle, message, new IntPtr(buttons), new IntPtr((y << 16) | x));
-        mouse(down, 1, start);
+        body.ReplayMouseDown(start, y);
         int first = (int)(body.Width * 0.60);
         int final = bothDirections ? (int)(body.Width * 0.36) : first;
         try {
             foreach (int distance in new[] { first, final }.Distinct()) {
                 int delta = distance - original;
-                mouse(move, 1, start + delta);
+                body.ReplayMouseMove(start + delta, y);
                 // The live divider coalesces pointer events on the UI thread.
                 var deadline = System.Diagnostics.Stopwatch.StartNew();
                 while (body.SplitterDistance != distance && deadline.ElapsedMilliseconds < 300) {
@@ -145,12 +142,11 @@ sealed partial class ReviewWindow
                 }
                 CaptureWindow(name + (distance == first && bothDirections ? "-right" : ""));
             }
-            mouse(up, 0, start + final - original);
-            mouse(move, 0, start);
+            body.ReplayMouseUp(start + final - original, y);
             if (body.SplitterDistance != final || body.Capture)
                 throw new InvalidOperationException("The divider did not stay at the released position.");
         } finally {
-            if (body.Capture) mouse(up, 0, body.SplitterDistance + start - original);
+            body.ReplayMouseUp(body.SplitterDistance + start - original, y);
             body.SplitterDistance = original;
         }
     }
