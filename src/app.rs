@@ -325,19 +325,6 @@ impl App {
         eprintln!("Review clone: {}", self.root.display());
         self.watch_pr_revision();
         self.check_desktop_update();
-        if let Ok(bytes) = fs::read(self.state_dir.join("last-review.json")) {
-            if let Ok(saved) = serde_json::from_slice::<LastReview>(&bytes) {
-                self.base.set_text(&saved.base);
-                if let Some(pr) = saved.pr {
-                    self.mode.set_active(Some(1));
-                    self.pr.set_text(&pr.to_string());
-                } else {
-                    self.mode.set_active(Some(0));
-                    self.branch.set_text(&saved.branch);
-                }
-                self.load();
-            }
-        }
     }
 
     fn check_desktop_update(self: &Rc<Self>) {

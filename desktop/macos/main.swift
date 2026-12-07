@@ -65,6 +65,15 @@ final class ReviewService {
     }
 }
 
+final class ReviewBackground: NSView {
+    override var isOpaque: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        NSBezierPath(rect: dirtyRect).fill()
+    }
+}
+
 final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
     private let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1240, height: 800),
         styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -127,7 +136,7 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         root.alignment = .leading
         root.edgeInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
         root.translatesAutoresizingMaskIntoConstraints = false
-        let view = NSView()
+        let view = ReviewBackground()
         window.contentView = view
         view.addSubview(root)
         NSLayoutConstraint.activate([
@@ -146,15 +155,24 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         window.center()
         window.makeKeyAndOrderFront(nil)
         if window.isZoomable { window.zoom(nil) }
-        reviewSplit.setPosition(reviewSplit.bounds.width / 3, ofDividerAt: 0)
+        window.contentView?.layoutSubtreeIfNeeded()
+        reviewSplit.setPosition(reviewSplit.bounds.width * 0.44, ofDividerAt: 0)
         NSApp.activate(ignoringOtherApps: true)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.window.isKeyWindow, self.window.firstResponder === self.rows,
-                  event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
+            guard let self, self.window.isKeyWindow, self.window.firstResponder === self.rows else { return event }
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if modifiers == .command {
+                guard event.keyCode == 123 || event.keyCode == 124 else { return event }
+                self.navigate(event.keyCode == 123 ? -1 : 1, unit: "flow")
+                return nil
+            }
+            guard modifiers.isEmpty else { return event }
             switch event.keyCode {
             case 36, 49, 9: self.approveReview()
             case 123: self.previous()
             case 124: self.next()
+            case 125: self.navigate(1, unit: "step")
+            case 126: self.navigate(-1, unit: "step")
             default: return event
             }
             return nil
@@ -180,6 +198,8 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
     private func captureReview(in directory: URL) {
         window.appearance = NSAppearance(named: .aqua)
         window.setContentSize(NSSize(width: 1920, height: 1009))
+        window.contentView?.layoutSubtreeIfNeeded()
+        reviewSplit.setPosition(reviewSplit.bounds.width * 0.44, ofDividerAt: 0)
         saveCapture("startup", in: directory)
         send(["op": "resume-cached"], done: { [weak self] reply in
             guard let self, let reply else { exit(EXIT_FAILURE) }
@@ -441,8 +461,13 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         }
     }
 
-    @objc private func previous() { pick(selected - 1) }
-    @objc private func next() { pick(selected + 1) }
+    private func navigate(_ direction: Int, unit: String) {
+        guard !items.isEmpty else { return }
+        sendReview(["op": "navigate", "direction": direction, "unit": unit])
+    }
+
+    @objc private func previous() { navigate(-1, unit: "box") }
+    @objc private func next() { navigate(1, unit: "box") }
     @objc private func chooseStep() {
         guard !painting, step.indexOfSelectedItem >= 0 else { return }
         sendReview(["op": "step", "index": step.indexOfSelectedItem])

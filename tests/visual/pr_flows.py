@@ -281,12 +281,13 @@ def check_chat_during_authoring(command, env, home):
             return until(name, lambda: find(window, role, name), timeout=15)
 
         click(*midpoint(control("push button", "PR · " + TITLE)))
+        click(*midpoint(control("push button", "Show sidebar")))
         pr = json.loads(metadata.read_text())
         for turn, trigger in enumerate(("Review by flow", "Refresh"), start=1):
             if trigger == "Refresh":
                 # Leave an old file selected as a new head arrives.
                 assert control("push button", "Prepare the review model").do_action(0)
-                control("label", f"PR #42 · {pr['headRefOid'][:10]} · {PATHS['web']}")
+                control("label", f"PR #42 · {pr['headRefOid'][:10]} · {PATHS['web']} · Flow: Publish a document")
                 def git(*args):
                     return subprocess.check_output(["git", *args], cwd=home / "source", env=env, text=True).strip()
                 git("switch", pr["headRefName"])
@@ -367,8 +368,12 @@ def check_behavior_graph(command):
             def box_count(done):
                 control("label", f"{done}/{len(graph['nodes'])}")
 
-            activate("PR · " + TITLE)
-            activate("Review by flow")
+            resume = "Resume PR · " + TITLE
+            if reopened or find(window, "push button", resume):
+                activate(resume)
+            else:
+                activate("PR · " + TITLE)
+                activate("Review by flow")
             box_count(int(reopened))
             if not reopened:
                 control("push button", "Show sidebar")
