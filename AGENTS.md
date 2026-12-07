@@ -30,3 +30,7 @@ After installing a Code Flow update, close any running instance gracefully and l
 Before changing an existing screen, capture or inspect a screenshot of the current UI. After changing it, capture and inspect fresh screenshots of the normal and affected interaction states. Check layout, labels, and control shape against the user’s request, and refine the UI before handing it back.
 
 For the Windows client, compare full-window Storybook and native screenshots with the same fixture, viewport, theme, and sidebar state before marking a screen complete. Component comparisons alone do not verify the layout of a screen.
+
+## Native client product reference
+
+Use the [native client review specification](docs/native-client-spec.md) for shared behavior and [Storybook](desktop/storybook/README.md) for components, views, and visual states. Update both references when a product decision changes. Compare full-window captures for each native client. Record real input and inspect consecutive frames for motion changes.

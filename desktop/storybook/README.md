@@ -1,4 +1,6 @@
-# Windows render preview
+# Desktop Storybook and Windows render preview
+
+Storybook is the shared visual reference for native clients. The [native client review specification](../../docs/native-client-spec.md) defines behavior and the checks each implementation needs to pass.
 
 The Windows preview uses Direct3D 11 and a DXGI flip-discard swap chain to present the map and diff. Direct2D draws the scene and DirectWrite lays out text. The map uses a camera transform for pan and zoom, reuses text layouts, and skips offscreen cards and connections. The diff prepares visible lines on demand. Git, review order, approvals, syntax tokens, and chat continue to use Rust.
 
