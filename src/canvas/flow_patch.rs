@@ -1,6 +1,6 @@
 //! Build the ordered changes list and its navigation index without GTK.
 use super::{model, review_flow::ReviewFlow, FilePatch};
-use crate::widgets;
+use code_flow_core::review::display_text;
 use std::collections::HashMap;
 
 pub(super) struct FileSection {
@@ -80,13 +80,13 @@ impl FlowPatch {
                 duplicate_name: names[name] > 1,
             });
             file_lines.insert(entry.file, line);
-            content.push_str(&widgets::display_text(path));
+            content.push_str(&display_text(path));
             content.push('\n');
             spans.push(("file-heading", line, line + 1));
             line += 1;
             if flow.positions[entry.file].0 == group {
                 if let Some(reason) = flow.file_roles.get(path) {
-                    let reason = widgets::display_text(reason);
+                    let reason = display_text(reason);
                     content.push_str("File role · ");
                     content.push_str(&reason);
                     content.push('\n');
@@ -105,7 +105,7 @@ impl FlowPatch {
                 let mut coordinates = HunkCoordinates::default();
                 let mut hunk = super::diff_syntax::Hunk::default();
                 for (offset, raw) in raw_patch_rows(&file.patch[range.clone()], range.start) {
-                    let row = widgets::display_text(raw);
+                    let row = display_text(raw);
                     let row = row.as_ref();
                     for (base, n) in coordinates.advance(row) {
                         source_lines.insert((entry.file, base, n), line);

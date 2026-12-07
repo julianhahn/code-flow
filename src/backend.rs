@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 mod acp;
+pub(crate) mod notes;
 pub mod authored;
 pub(crate) mod definition;
 pub mod discussions;
@@ -599,6 +600,24 @@ pub(crate) fn cached_review(branch: &str, base: &str, pr: Option<u64>) -> Option
         None => branch_scope(&review_root().canonicalize().ok()?, branch, base),
     };
     review_cache::Cache::new(&state_dir(), &scope).latest_diff(&scope)
+}
+
+pub(crate) fn cached_recent_prs(recent: &[crate::review_sources::Recent]) -> Vec<u64> {
+    recent
+        .iter()
+        .filter(|entry| entry.mode == "pr")
+        .filter_map(|entry| entry.value.parse::<u64>().ok())
+        .take(3)
+        .filter(|number| cached_review("", "", Some(*number)).is_some())
+        .collect()
+}
+
+pub(crate) fn cached_pr_metadata(number: u64) -> Option<Value> {
+    review_cache::Cache::new(&state_dir(), &pr_scope(number)).pr_metadata()
+}
+
+pub(crate) fn save_pr_metadata(number: u64, metadata: &Value) -> Result<()> {
+    review_cache::Cache::new(&state_dir(), &pr_scope(number)).save_pr_metadata(metadata)
 }
 
 pub(crate) fn saved_bundle(review: &Review, kind: ViewKind) -> Option<Option<Vec<u8>>> {

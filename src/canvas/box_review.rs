@@ -1,5 +1,4 @@
 use super::{
-    behavior_inspector::BehaviorInspector,
     progress::fingerprint,
     review_flow::{Graph, GraphNode},
     FilePatch, PatchText,
@@ -95,7 +94,7 @@ impl BoxReview {
                 if current.is_none() && a.side != "base" {
                     continue;
                 }
-                if let Some(range) = BehaviorInspector::anchor_rows(patch, a.line, a.side == "base")
+                if let Some(range) = code_flow_core::review::anchor_rows(patch, a.line, a.side == "base")
                 {
                     let changed = patch.review_rows();
                     let start = changed.partition_point(|&r| r < range.start);

@@ -271,3 +271,16 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-edit-diff pre { margin: 0; }
 
 .fixture-generation-gap { width: 290px; }
+
+.with-pr-history > code { margin-bottom: 20px; }
+.pr-history { display: grid; width: min(760px, 100%); gap: 6px; }
+.pr-history > strong { margin-bottom: 3px; }
+.pr-history-row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 98px;
+  align-items: center; min-height: 52px; padding: 6px 8px 6px 12px;
+  background: var(--cf-panel); border: 1px solid var(--cf-line); border-radius: 6px; }
+.pr-history-row > code { color: var(--cf-muted); margin: 0; }
+.pr-history-row > strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pr-history-row > button { height: 34px; }
+
+.pr-overview .status-bar > :last-child button:nth-child(4) { width: 129px; }
+.composer .pr-review-draft-input { flex-basis: 100%; height: 116px; resize: none; }

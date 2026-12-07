@@ -73,14 +73,14 @@ impl MapToolbar {
         tools.pack_start(&help, true, true, 12);
         let legend = review_flow::legend();
         legend.set_no_show_all(true);
-        legend.set_visible(flow.is_some_and(review_flow::ReviewFlow::has_connections));
+        legend.set_visible(flow.is_some_and(|flow| flow.has_connections()));
         tools.pack_start(&legend, false, false, 4);
         tools.pack_end(&import, false, false, 0);
         widget.pack_start(&tools, false, false, 0);
         let references = gtk::CheckButton::with_label("Reference mode");
         let all_connections = gtk::CheckButton::with_label("Show all connections");
         all_connections.set_no_show_all(true);
-        all_connections.set_visible(flow.is_some_and(review_flow::ReviewFlow::has_connections));
+        all_connections.set_visible(flow.is_some_and(|flow| flow.has_connections()));
         all_connections.set_tooltip_text(Some(
             "Draw the complete paths between callers and called methods.",
         ));

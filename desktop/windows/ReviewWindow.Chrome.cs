@@ -138,6 +138,10 @@ sealed partial class ReviewWindow
         diagramAction.Height = 38;
         diagramAction.Visible = false;
         generateArea.Controls.Add(diagramAction);
+        reviewChatAction = Compact("Review with agent", 135, OpenPrReviewChat);
+        reviewChatAction.Height = 38;
+        reviewChatAction.Visible = false;
+        generateArea.Controls.Add(reviewChatAction);
         context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
@@ -244,17 +248,49 @@ sealed partial class ReviewWindow
     void RenderRecent(Dictionary<string, object> data)
     {
         if (!home.Visible || homeTitle.Text != "Open a review") return;
+        var history = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Margin = Padding.Empty, Tag = "panel" };
+        var cached = new HashSet<string>(ArrayField(data, "cached_prs").Select(item => Convert.ToString(item)));
         var last = Value(data, "last") as Dictionary<string, object>;
-        if (last == null) return;
-        var pr = Field(last, "pr");
-        var name = pr.Length == 0 ? Field(last, "branch") : "PR #" + pr;
-        var resume = (ReviewButton)Button("Resume " + name, () => SendReview(Request("resume-cached")));
-        resume.Primary = true;
-        resume.Visible = target.Text.Trim().Length == 0;
-        EventHandler update = (sender, e) => { resume.Visible = target.Text.Trim().Length == 0; };
-        target.TextChanged += update;
-        resume.Disposed += (sender, e) => target.TextChanged -= update;
-        homeActions.Controls.Add(resume);
+        if (Field(last, "pr").Length == 0 && Field(last, "branch").Length > 0) {
+            var resume = (ReviewButton)Button("Resume " + Field(last, "branch"), () => SendReview(Request("resume-cached")));
+            resume.Primary = true;
+            history.Controls.Add(resume);
+        }
+        var entries = ArrayField(data, "recent").OfType<Dictionary<string, object>>()
+            .Where(item => Field(item, "mode") == "pr").ToArray();
+        if (entries.Length > 0)
+            history.Controls.Add(new Label { Text = "Pull request history", AutoSize = true,
+                Font = ReviewStyle.Bold, Margin = new Padding(3, 5, 3, 9), Tag = "panel" });
+        foreach (var entry in entries) {
+            string value = Field(entry, "value");
+            ulong number;
+            if (!ulong.TryParse(value, out number)) continue;
+            bool canResume = cached.Contains(value);
+            string title = Field(entry, "title");
+            if (title.Length == 0) title = "Pull request #" + value;
+            var row = new ReviewHistoryRow("#" + value, title) { Size = new Size(760, 52),
+                Margin = new Padding(3, 0, 3, 6), Tag = "panel" };
+            var button = (ReviewButton)Button(canResume ? "Resume" : "Open", () => {
+                if (canResume) SendReview(Request("resume-cached", "pr", number));
+                else OpenPullRequest(number, true);
+            });
+            button.AccessibleName = button.Text + " PR #" + value + " " + title;
+            button.AutoSize = false;
+            button.Bounds = new Rectangle(row.Width - 106, 9, 96, 34);
+            button.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            row.Controls.Add(button);
+            history.Controls.Add(row);
+        }
+        homeActions.Controls.Add(history);
+        EventHandler resizeHistory = (sender, args) => {
+            int width = Math.Max(240, Math.Min(760, overviewLayout.ClientSize.Width - overviewLayout.Padding.Horizontal - 28));
+            foreach (var row in history.Controls.OfType<ReviewEntry>()) row.Width = width;
+        };
+        overviewLayout.ClientSizeChanged += resizeHistory;
+        history.Disposed += (sender, args) => overviewLayout.ClientSizeChanged -= resizeHistory;
+        resizeHistory(this, EventArgs.Empty);
+        ReviewStyle.Apply(history);
     }
 
     void ShowOverview(bool dashboard)
@@ -266,12 +302,38 @@ sealed partial class ReviewWindow
             ShowPullRequestOverview(pr);
             return;
         }
+        if (!dashboard && Field(visualState, "pr").Length > 0) {
+            var selection = visualState;
+            var loaded = false;
+            var heading = "Pull request #" + Field(selection, "pr");
+            homeTitle.Text = heading;
+            homeDetail.Text = "Loading PR details…";
+            Action unavailable = () => {
+                if (loaded || visualState != selection || !home.Visible || homeTitle.Text != heading) return;
+                homeDetail.Text = "PR details are unavailable. Your cached review is ready.";
+                homeActions.Controls.Add(Button("Retry", () => ShowOverview(false)));
+                homeActions.Controls.Add(Button("Review flow", ShowBoard));
+            };
+            if (busy) {
+                unavailable();
+                return;
+            }
+            Send(Request("pr-overview"), overview => {
+                if (visualState != selection || !home.Visible || homeTitle.Text != heading || overview == null) return;
+                loaded = true;
+                if (Equals(Value(overview, "revision_changed"), true))
+                    ShowRevisionNotice(Field(overview, "head") + ":" + Field(overview, "base"));
+                else
+                    selection["overview"] = overview;
+                ShowPullRequestOverview(overview);
+            }, true, unavailable);
+            return;
+        }
         if (dashboard) {
             homeTitle.Text = "Open a review";
             homeDetail.Text = "Search for a pull request or branch.";
-            homePurpose.Text = "";
             if (captureDirectory != null) {
-                if (visualState != null)
+                if (Field(visualState, "branch").Length > 0)
                     homeActions.Controls.Add(Button(Field(visualState, "branch"), ShowBoard));
             } else {
                 Send(Request("recent"), RenderRecent, false);
@@ -280,7 +342,6 @@ sealed partial class ReviewWindow
             homeTitle.Text = "Review overview";
             homeDetail.Text = visualState == null ? "Open a pull request or branch to start a review."
                 : Field(visualState, "branch") + " → " + Field(visualState, "base");
-            homePurpose.Text = "";
             var open = (ReviewButton)Button("Open review", () => {
                 if (visualState == null) OpenReview(); else ShowBoard();
             });

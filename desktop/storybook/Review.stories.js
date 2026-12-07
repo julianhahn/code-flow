@@ -94,3 +94,6 @@ export const WindowFixtureDivider4k = { ...story(() => ui.fixtureDivider("wide")
 export const WindowFixturePrFinder = story(() => ui.fixtureDialog("pr-finder"));
 
 export const WindowFixtureStartupLoading = story(ui.fixtureStartupLoading);
+
+export const WindowFixturePrHistory = story(ui.fixturePrHistory);
+export const WindowFixturePrReviewDraft = story(ui.fixturePrReviewDraft);

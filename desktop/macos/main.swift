@@ -81,6 +81,8 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
     private let diff = NSTextView()
     private let transcript = NSTextView()
     private let question = NSTextField()
+    private let reviewAgent = NSButton()
+    private var reviewDraft = false
     private let approve = NSButton()
     private let reviewSplit = NSSplitView()
     private let outerSplit = NSSplitView()
@@ -109,8 +111,12 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         update.target = self
         update.action = #selector(installUpdate)
         update.isHidden = true
+        reviewAgent.title = "Review with agent"
+        reviewAgent.target = self
+        reviewAgent.action = #selector(composePrReview)
+        reviewAgent.isHidden = true
         let toolbar = NSStackView(views: [mode, target, base, button("Open review", #selector(openReview)),
-            button("Chat", #selector(toggleChat)), button("GTK client", #selector(openGTK)), update, status])
+            button("Home", #selector(showHistory)), button("Chat", #selector(toggleChat)), reviewAgent, update, status])
         toolbar.alignment = .centerY
         status.lineBreakMode = .byTruncatingTail
         status.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -161,8 +167,8 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         }, finished: { [weak self] in
             if CommandLine.arguments.contains("--desktop-smoke") {
                 self?.send(["op": "ping"], done: { _ in NSApp.terminate(nil) })
-            } else {
-                self?.sendReview(["op": "resume"])
+            } else if let self {
+                self.window.makeFirstResponder(self.target)
             }
         })
     }
@@ -289,38 +295,49 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         }
     }
 
+    @objc private func showHistory() {
+        send(["op": "recent"], done: { [weak self] reply in
+            let history = reply?["recent"] as? [Message] ?? []
+            let cached = Set(reply?["cached_prs"] as? [Int] ?? [])
+            let entries: [(Int, String)] = history.compactMap { item in
+                guard item["mode"] as? String == "pr", let value = item["value"] as? String,
+                      let number = Int(value), let title = item["title"] as? String else { return nil }
+                return (number, title)
+            }
+            self?.choosePullRequest(entries, title: "Pull request history", cached: cached)
+        })
+    }
+
     private func showPullRequestMatches(_ matches: [Message]) {
         let options: [(Int, String)] = matches.compactMap { item in
             guard let number = item["number"] as? Int, let title = item["title"] as? String else { return nil }
             return (number, title)
         }
+        choosePullRequest(options, title: "Find a pull request", cached: [])
+    }
+
+    private func choosePullRequest(_ options: [(Int, String)], title: String, cached: Set<Int>) {
         guard !options.isEmpty else {
-            status.stringValue = "No matching pull requests."
+            status.stringValue = "No pull requests to show."
             return
         }
         let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 460, height: 28))
-        picker.addItems(withTitles: options.map { "#\($0.0)  \($0.1)" })
+        picker.addItems(withTitles: options.map { entry in
+            let prefix = cached.contains(entry.0) ? "Resume #" : "#"
+            return prefix + "\(entry.0)  \(entry.1)"
+        })
         let alert = NSAlert()
-        alert.messageText = "Find a pull request"
+        alert.messageText = title
         alert.accessoryView = picker
-        alert.addButton(withTitle: "Open PR")
+        alert.addButton(withTitle: "Open")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] response in
             let index = picker.indexOfSelectedItem
             if response == .alertFirstButtonReturn && options.indices.contains(index) {
-                self?.sendReview(["op": "open", "pr": options[index].0])
+                let number = options[index].0
+                self?.sendReview(["op": cached.contains(number) ? "resume-cached" : "open", "pr": number])
             }
         }
-    }
-
-    @objc private func openGTK() {
-        let gtk = Process()
-        gtk.executableURL = Bundle.main.executableURL!.deletingLastPathComponent()
-            .appendingPathComponent("code-flow-native")
-        do {
-            try gtk.run()
-            NSApp.terminate(nil)
-        } catch { status.stringValue = error.localizedDescription }
     }
 
     @objc private func installUpdate() {
@@ -336,6 +353,16 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         }
     }
 
+    @objc private func composePrReview() {
+        send(["op": "pr-review-prompt"], done: { [weak self] reply in
+            guard let self, let prompt = reply?["prompt"] as? String else { return }
+            if self.chat.isHidden { self.toggleChat() }
+            self.reviewDraft = true
+            self.question.stringValue = prompt
+            self.window.makeFirstResponder(self.question)
+        })
+    }
+
     @objc private func ask() {
         let text = question.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !working else { return }
@@ -343,7 +370,9 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
         let selection = NSMaxRange(diff.selectedRange()) <= string.length ? string.substring(with: diff.selectedRange()) : ""
         transcript.textStorage?.append(NSAttributedString(string: "You\n\(text)\n\n"))
         question.stringValue = ""
-        send(["op": "ask", "question": text, "selection": selection], done: { [weak self] reply in
+        let wholePr = reviewDraft
+        reviewDraft = false
+        send(["op": "ask", "question": text, "selection": wholePr ? "" : selection, "review_preset": wholePr], done: { [weak self] reply in
             guard let self, let reply else { return }
             let begin = (self.transcript.string as NSString).length
             self.transcript.textStorage?.append(NSAttributedString(string: "Code Flow\n\(reply["answer"] ?? "")\n\n"))
@@ -409,6 +438,7 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
     private func render(_ reply: Message) {
         painting = true
         defer { painting = false }
+        reviewAgent.isHidden = !(reply["pr"] is Int)
         if let number = reply["pr"] as? Int {
             mode.selectItem(at: 0)
             target.stringValue = String(number)

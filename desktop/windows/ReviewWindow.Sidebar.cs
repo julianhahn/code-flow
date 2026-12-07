@@ -8,7 +8,8 @@ using System.Windows.Forms;
 sealed partial class ReviewWindow
 {
     Button stopChat;
-    string chatToken;
+    string chatToken, reviewDraftPr;
+    Label chatSettings;
     void SetupSidebar()
     {
         var tabs = Row(58, 55, 110, 63, 0);
@@ -43,10 +44,10 @@ sealed partial class ReviewWindow
         head.Controls.Add(Compact("Copy chat", 78, () => {
             if (chatText.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, chatText));
         }), 1, 0);
-        var settings = new Label { Text = "Model / effort · checked when sending",
+        chatSettings = new Label { Text = "Model / effort · checked when sending",
             Dock = DockStyle.Fill, Font = ReviewStyle.Mono, ForeColor = ReviewStyle.Muted };
-        head.Controls.Add(settings, 0, 1);
-        head.SetColumnSpan(settings, 2);
+        head.Controls.Add(chatSettings, 0, 1);
+        head.SetColumnSpan(chatSettings, 2);
         chatContext.Dock = DockStyle.Fill;
         chatContext.Font = ReviewStyle.Mono;
         chatContext.AutoEllipsis = true;
@@ -157,18 +158,47 @@ sealed partial class ReviewWindow
         }
     }
 
+    void OpenPrReviewChat()
+    {
+        Send(Request("pr-review-prompt"), ComposePrReview, false);
+    }
+
+    void ComposePrReview(Dictionary<string, object> data)
+    {
+        string prompt = Field(data, "prompt");
+        if (prompt.Length == 0) return;
+        ShowBoard();
+        if (side.Panel2Collapsed) ToggleChat();
+        else ShowSidebar("Chat");
+        reviewDraftPr = Field(visualState, "pr");
+        chat.RowStyles[2].Height = 120;
+        chatSettings.Text = "PR review preset · settings checked when sending";
+        question.ScrollBars = ScrollBars.Vertical;
+        question.Text = prompt.Replace("\n", Environment.NewLine);
+        question.SelectionStart = 0;
+        question.Focus();
+    }
+
     void Ask()
     {
         string prompt = question.Text.Trim();
         if (prompt.Length == 0 || busy) return;
         var request = Request("ask", "question", prompt);
-        if (codeSurface.Visible && codeSurface.SelectedFile == "") {
+        bool wholePr = reviewDraftPr != null && reviewDraftPr == Field(visualState, "pr");
+        request["review_preset"] = wholePr;
+        if (!wholePr && codeSurface.Visible && codeSurface.SelectedFile == "") {
             status.Text = "Select code from one file to ask about it.";
             return;
         }
-        request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
-        if (codeSurface.Visible && codeSurface.SelectedFile != null)
-            request.Add("selection_file", codeSurface.SelectedFile);
+        if (!wholePr) {
+            request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
+            if (codeSurface.Visible && codeSurface.SelectedFile != null)
+                request.Add("selection_file", codeSurface.SelectedFile);
+        }
+        reviewDraftPr = null;
+        chat.RowStyles[2].Height = 38;
+        question.ScrollBars = ScrollBars.None;
+        chatSettings.Text = "Model / effort · checked when sending";
         chatToken = Guid.NewGuid().ToString("N");
         request["cancel_token"] = chatToken;
         stopChat.Enabled = true;

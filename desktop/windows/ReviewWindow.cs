@@ -60,7 +60,6 @@ sealed partial class ReviewWindow : Form
     readonly Panel workspace = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 0, 10, 8) };
     readonly Label homeTitle = new Label();
     readonly Label homeDetail = new Label();
-    readonly Label homePurpose = new Label();
     readonly FlowLayoutPanel homeActions = new FlowLayoutPanel { AutoSize = true };
     readonly Dictionary<string, int> flowStarts = new Dictionary<string, int>();
     Button nextFlow;
@@ -130,11 +129,7 @@ sealed partial class ReviewWindow : Form
         overviewLayout.Controls.Add(homeTitle);
         overviewLayout.Controls.Add(homeDetail);
         homeDetail.Font = ReviewStyle.Mono;
-        homePurpose.AutoSize = true;
-        homePurpose.Font = ReviewStyle.Body;
         homeDetail.Margin = new Padding(3, 10, 3, 12);
-        homePurpose.Margin = new Padding(3, 6, 3, 13);
-        overviewLayout.Controls.Add(homePurpose);
         overviewLayout.Controls.Add(homeActions);
         home.Controls.Add(overviewLayout);
         home.Controls.Add(pullRequestOverview);
@@ -477,9 +472,11 @@ sealed partial class ReviewWindow : Form
     void SendReview(Dictionary<string, object> request, Action afterRender = null)
     {
         request["flow_diff"] = true;
-        if (folderKey != null && Field(request, "op") != "open" && Field(request, "op") != "resume")
-            request["known_folder"] = folderKey;
-        if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
+        string operation = Field(request, "op");
+        if (operation != "open" && operation != "resume" && operation != "resume-cached") {
+            if (folderKey != null) request["known_folder"] = folderKey;
+            request["known_flow"] = codeKey;
+        }
         Send(request, data => {
             if (data != null) Render(data);
             else ShowOverview(true);

@@ -791,6 +791,11 @@ impl App {
             true,
             move || {
                 let metadata = backend::overview(&root, &name, number.as_deref())?;
+                if let Some((number, pr)) = metadata.as_ref().and_then(|pr| Some((pr["number"].as_u64()?, pr))) {
+                    if let Err(error) = backend::save_pr_metadata(number, pr) {
+                        eprintln!("Could not cache the pull request metadata: {error}");
+                    }
+                }
                 let cached = backend::resume_review(
                     &root,
                     &name,
@@ -815,6 +820,42 @@ impl App {
                 }
             },
         );
+    }
+
+    fn resume_cached_pr(self: &Rc<Self>, number: u64) {
+        if self.working.get() || self.chatting.get() || self.cancel.borrow().is_some() {
+            return;
+        }
+        let Some(review) = backend::cached_review("", "", Some(number)) else {
+            self.mode.set_active(Some(1));
+            self.pr.set_text(&number.to_string());
+            self.load();
+            return;
+        };
+        let metadata = backend::cached_pr_metadata(number)
+            .filter(|pr| pr["headRefOid"] == review.head && pr["baseRefOid"] == review.base)
+            .unwrap_or_else(|| json!({"number": number}));
+        if let Err(error) = self.side().configure(Some(number)) {
+            self.error(error);
+            return;
+        }
+        let bundle = backend::saved_bundle(&review, backend::ViewKind::Diagrams)
+            .flatten()
+            .or_else(|| backend::saved_bundle(&review, backend::ViewKind::Flows).flatten());
+        self.mode.set_active(Some(1));
+        self.pr.set_text(&number.to_string());
+        self.discard_map();
+        let title = metadata["title"].as_str().unwrap_or_default();
+        self.remember(Recent {
+            mode: "pr".into(), value: number.to_string(), title: title.into(), base: None,
+        });
+        self.selection.replace(Some((String::new(), Some(metadata))));
+        self.home.show();
+        self.actions.show();
+        self.cancel.replace(Some(Arc::new(AtomicBool::new(false))));
+        self.sync_busy();
+        self.progress.start();
+        self.draw_map(&review, bundle.as_deref(), false, None);
     }
 
     fn remember_open_map(&self) {

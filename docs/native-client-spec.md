@@ -1,11 +1,11 @@
 # Native client review specification
 
-This is the product reference for rebuilding Code Flow on Windows, macOS, or Linux. [Storybook](../desktop/storybook/README.md) defines the visible components, tokens, full screens, and interaction states. [Shared Rust](../crates/core/src/lib.rs) defines review data and repeatable decisions. The [desktop service](../src/canvas/native_review.rs) exposes review actions and state to native clients. Platform code handles rendering, input, and OS integration.
+This is the product reference for rebuilding Code Flow on Windows, macOS, or Linux. [Storybook](../desktop/storybook/README.md) defines the visible components, tokens, full screens, and interaction states. [Shared Rust](../crates/core/src/lib.rs) defines review data and repeatable decisions, including flow validation, call order, step traversal, and diff anchors. The [desktop service](../src/canvas/native_review.rs) exposes review actions and state to native clients. Platform code handles rendering, input, and OS integration. Windows renders with WinForms, Direct3D, Direct2D, and DirectWrite. macOS uses AppKit and Linux uses GTK. Windows and macOS package the Rust host without the GTK feature. The older Linux and macOS views have open parity gaps. See the [parity checklist](native-parity.md).
 
 ## Open and resume
 
 - Start in a maximized desktop window with the regular window controls. Use the current display’s available space and scale. The map, code, and chat regions must remain usable when the app moves between displays.
-- Start with one empty search field. Offer **Resume** for the last cached review while the field is empty. As the user types, show suggestions below the field and hide Resume. Never write the restored review identifier into the search field while the user is typing.
+- Start with one empty search field. Show the full pull request history, newest first, on Home. Offer **Resume** for the three latest opened PRs with a saved diff. Older history entries open the PR overview. As the user types, show suggestions below the field. Never write the restored review identifier into the search field while the user is typing.
 - Search PR numbers, PR titles, and branch names together. Accept a number with or without a leading hash. Show a PR’s number and title, and label branch results. Support click, arrow keys, Enter, and Escape. Debounce input and discard results from older queries.
 - For title lookup, use GitHub’s repository-scoped search and allow fuzzy matching of recently returned titles. Match branch names fuzzily against known refs. Keep failed sources separate so a failed PR lookup can still show branch matches. GitHub REST covers PR search and provides metadata when GraphQL is unavailable.
 - Resume opens the saved revision, diff, and available map without fetching. Persist the review position and approvals with the revision. Explicitly opening or refreshing a PR checks the remote revision and reuses the saved map when the comparison is unchanged.
@@ -37,6 +37,11 @@ This is the product reference for rebuilding Code Flow on Windows, macOS, or Lin
 
 1. Reuse Storybook’s labels, tokens, and fixtures. Add or update the reference story when the experience changes. Build new native clients against the shared behavior above and fill gaps in the reference as they are found.
 2. Compare full windows and changed interaction states at the same size, theme, data, and sidebar state. Include a normal 1080p window and a 4K render. Inspect the images in addition to checking automated comparison results.
-3. For motion, record the displayed native window with real input. Check that the input moved the intended control and inspect sequential frames in both directions. During divider drags, the map, code, and their toolbars must move together. Offscreen captures and isolated renderer timings supplement this check.
+3. Record the displayed native window with real input for each changed feature. Check that the input moved the intended control. For motion, inspect sequential frames in both directions. During divider drags, the map, code, and their toolbars must move together. Offscreen captures and isolated renderer timings supplement this check.
 4. Exercise each client’s actual entry points for the changed behavior. Run the shared Rust and packaging checks on the supported platforms. Report which clients and screens were verified. A passing package build alone does not establish UI parity.
 5. After installing, close the running instance gracefully, start the updated app via its usual shortcut, and verify that the window appears.
+
+
+The PR overview offers **Review with agent**. It opens Chat and fills an editable draft for the pinned PR. The user sends the draft. The review follows the PR description and covers the full diff, including changes outside the map. Findings include evidence, impact, and a suggested fix or decision.
+
+For this draft, Code Flow uses the ACP adapter's recommended model when available and the last effort level in the adapter's ordered list for that model. If the adapter supplies no recommendation, it keeps the active model. Set `CODE_FLOW_REVIEW_MODEL` or `CODE_FLOW_REVIEW_EFFORT` in the desktop launcher's environment to override these choices with adapter option IDs.

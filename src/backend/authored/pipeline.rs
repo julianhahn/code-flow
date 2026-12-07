@@ -263,7 +263,7 @@ impl Checkpoint {
             "author":self.ready.last().map_or(&self.planner,|c| &c.author),"flows":groups,
             "file_roles":roles.iter().map(|r| json!({"path":paths[r.id],"why":r.why})).collect::<Vec<_>>()
         })).map_err(|e| e.to_string())?;
-        crate::canvas::Canvas::validate_review(&bytes, review)?;
+        crate::canvas::validate_review(&bytes, review)?;
         Ok(bytes)
     }
 }
@@ -599,7 +599,7 @@ pub fn generate(
                 .flatten()
         });
         if let Some(bytes) =
-            saved.filter(|b| crate::canvas::Canvas::validate_review(b, review).is_ok())
+            saved.filter(|b| crate::canvas::validate_review(b, review).is_ok())
         {
             report(Progress::Fallback(&bytes, "Showing previously saved flows"));
             break;

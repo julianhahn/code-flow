@@ -7,10 +7,9 @@ use crate::theme;
 mod evidence;
 mod evidence_review;
 mod graph_view;
-mod navigation;
 mod routes;
 pub(super) use evidence_review::{EvidenceApproval, EvidenceShortcut};
-use navigation::{next_changed_box, BoxNavigation};
+use code_flow_core::review_navigation::{next_changed_box, BoxNavigation};
 
 pub(super) struct BehaviorGraph {
     header: gtk::Box,
@@ -1237,8 +1236,4 @@ impl Canvas {
         ui.render(self, f, graph);
         true
     }
-}
-
-pub(super) fn ordered_nodes(graph: &Graph) -> Vec<usize> {
-    navigation::BoxNavigation::new(graph).review_order
 }

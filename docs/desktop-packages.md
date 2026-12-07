@@ -5,10 +5,10 @@ Download the package for your operating system and CPU from the Desktop workflow
 | Package | Client and installation |
 | --- | --- |
 | Linux x64 | GTK. On Ubuntu 24.04, install `libgtk-3-0t64`, then run `bash install-linux.sh`. |
-| macOS Apple silicon | AppKit. Install `gtk+3` with Homebrew for the shared Rust host and GTK client, then run `bash install-macos.sh` to create the Finder launcher. |
-| Windows x64 | Windows Forms. Install the MSYS2 UCRT64 GTK3 runtime for the shared Rust host and GTK client, then run `.\install-windows.ps1 -GtkPrefix C:\msys64\ucrt64` in PowerShell. Use your actual MSYS2 path. |
+| macOS Apple silicon | AppKit with a toolkit-independent Rust host. Run `bash install-macos.sh` to create the Finder launcher. |
+| Windows x64 | WinForms and Direct3D. Run `.\install-windows.ps1` in PowerShell to create the Start menu shortcut. |
 
-The AppKit and Windows Forms clients use the same Rust review service. They can reopen a comparison, navigate flow boxes and changed files, highlight the selected step in a diff, save review approvals, and use the existing ACP review conversation. The **GTK client** button opens the full existing interface for features still missing from the new platform clients.
+The AppKit and Windows clients use the same Rust review service. Their packaged host runs without the GTK runtime. The Linux client runs GTK. See the [parity checklist](native-parity.md) for the current client coverage.
 
 Install a preview in a separate location to keep your usual app available. The macOS installer accepts a destination ending in `.app`. The Linux installer uses `CODE_FLOW_DESKTOP_ID` and `CODE_FLOW_DESKTOP_NAME`. The Windows installer accepts `-Name` and `-Destination`. Review data and preferences are stored outside the app.
 

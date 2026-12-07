@@ -1,35 +1,52 @@
 //! A native GTK layout keeps text selectable and lets the scrolled window
 //! handle accelerated, two-axis touchpad movement without rebuilding cards.
+#[cfg(feature = "gtk-client")]
 mod behavior_graph;
+#[cfg(feature = "gtk-client")]
 mod behavior_inspector;
 mod box_review;
+#[cfg(feature = "gtk-client")]
 mod change_pane;
 mod code_preferences;
+#[cfg(feature = "gtk-client")]
 mod code_selection;
+#[cfg(feature = "gtk-client")]
 mod definition_view;
 mod diff_syntax;
 mod flow_changes;
 mod flow_patch;
+#[cfg(feature = "gtk-client")]
 mod review_widgets;
 pub(crate) use model::patch_hunks;
+#[cfg(feature = "gtk-client")]
 mod input;
 mod native_markdown;
 pub(crate) mod native_review;
 use code_flow_core::review as model;
+#[cfg(feature = "gtk-client")]
 mod pan;
+#[cfg(feature = "gtk-client")]
 mod patch_view;
 mod progress;
+#[cfg(feature = "gtk-client")]
 mod render;
 mod review_flow;
+pub(crate) use review_flow::validate_review;
+#[cfg(feature = "gtk-client")]
 mod review_focus;
 mod review_position;
 mod session;
+#[cfg(feature = "gtk-client")]
 mod surface;
+#[cfg(feature = "gtk-client")]
 mod zoom;
 
+#[cfg(feature = "gtk-client")]
 use gtk::prelude::*;
+#[cfg(feature = "gtk-client")]
 use gtk::{Orientation::Horizontal as H, Orientation::Vertical as V};
 pub(crate) use model::patch_text;
+#[cfg(feature = "gtk-client")]
 pub(crate) fn review_diff_text(raw: &str) -> gtk::TextView {
     let patch = model::patch_text(raw);
     let text = patch_view::text();
@@ -38,16 +55,19 @@ pub(crate) fn review_diff_text(raw: &str) -> gtk::TextView {
     patch_view::set_patch(&text.buffer().unwrap(), &patch, &patch.content, 0);
     text
 }
-pub use model::{is_spec, FilePatch, COLUMNS};
-use model::{PatchText, Rect};
+pub use model::{is_spec, FilePatch};
+#[cfg(feature = "gtk-client")]
+use model::COLUMNS;
+use model::PatchText;
+#[cfg(feature = "gtk-client")]
+use model::Rect;
+#[cfg(feature = "gtk-client")]
 use session::ReviewSession;
-use std::{
-    cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-    rc::Rc,
-};
+use std::{cell::RefCell, collections::HashSet};
+#[cfg(feature = "gtk-client")]
+use std::{cell::Cell, collections::HashMap, path::PathBuf, rc::Rc};
 
+#[cfg(feature = "gtk-client")]
 #[derive(Debug, Clone)]
 pub struct Selection {
     pub path: String,
@@ -56,6 +76,7 @@ pub struct Selection {
     pub last: i32,
 }
 
+#[cfg(feature = "gtk-client")]
 struct Card {
     index: usize,
     rect: Rect,
@@ -63,6 +84,7 @@ struct Card {
     text: Option<gtk::TextView>,
 }
 
+#[cfg(feature = "gtk-client")]
 #[derive(Clone, Copy)]
 struct Hit {
     file: usize,
@@ -70,9 +92,12 @@ struct Hit {
     end: i32,
 }
 
+#[cfg(feature = "gtk-client")]
 pub type OpenFile = Rc<dyn Fn(&str)>;
+#[cfg(feature = "gtk-client")]
 type CameraUpdate = Box<dyn FnOnce(&Rc<Canvas>)>;
 
+#[cfg(feature = "gtk-client")]
 pub struct Canvas {
     pub merge: String,
     pub widget: gtk::Box,
@@ -136,6 +161,7 @@ pub struct Canvas {
     camera_updates: RefCell<Vec<CameraUpdate>>,
 }
 
+#[cfg(feature = "gtk-client")]
 impl Canvas {
     pub fn shows_flow(&self) -> bool {
         self.flow.borrow().is_some()
@@ -376,7 +402,7 @@ impl Canvas {
                 if canvas.shows_flow() {picker.set_active(Some(0));}
                 update_description(&picker);
             }
-            let connections = canvas.flow.borrow().as_ref().is_some_and(review_flow::ReviewFlow::has_connections);
+            let connections = canvas.flow.borrow().as_ref().is_some_and(|flow| flow.has_connections());
             legend.set_visible(connections);
             canvas.all_connections.set_visible(connections);
             help.set_visible(!canvas.shows_flow());
@@ -693,6 +719,7 @@ impl Canvas {
     }
 }
 
+#[cfg(feature = "gtk-client")]
 impl Drop for Canvas {
     fn drop(&mut self) {
         if let Some(id) = self.render_source.get_mut().take() {

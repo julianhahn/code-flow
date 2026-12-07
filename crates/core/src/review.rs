@@ -286,6 +286,41 @@ pub fn hunk_lines(header: &str) -> Option<(std::ops::Range<usize>, std::ops::Ran
     Some((lines(1)?, lines(3)?))
 }
 
+/// A box covers the consecutive additions and removals at a changed anchor.
+/// Keep a replacement together, even when only its head line was referenced.
+/// Long runs remain readable and their remaining rows stay in the file review.
+pub fn changed_block(patch: &PatchText, row: usize) -> std::ops::Range<usize> {
+    if patch.source_line(row, true).is_none() && patch.source_line(row, false).is_none() {
+        return patch.excerpt_rows(row);
+    }
+    let hunk = patch.section_rows(row);
+    let changed = |r| patch.review_rows().binary_search(&r).is_ok();
+    let mut first = row;
+    while first > hunk.start && row - first < 10 && changed(first - 1) {
+        first -= 1;
+    }
+    let mut end = row + 1;
+    while end < hunk.end && end - first < 22 && changed(end) {
+        end += 1;
+    }
+    if first > hunk.start && !changed(first - 1) {
+        first -= 1;
+    }
+    if end < hunk.end && !changed(end) {
+        end += 1;
+    }
+    first..end
+}
+
+pub fn anchor_rows(patch: &PatchText, line: usize, old: bool) -> Option<std::ops::Range<usize>> {
+    let (row, kind) = patch.source_row(line, old)?;
+    if kind == "context" {
+        return None;
+    }
+    Some(changed_block(patch, row))
+}
+
+
 pub fn patch_text(raw: &str) -> PatchText {
     let mut numbers = None;
     let mut content = String::new();
@@ -815,4 +850,12 @@ pub fn patch_parts(raw: &str) -> Vec<Hunk> {
         });
     }
     parts
+}
+
+
+/// An editable draft for a whole-PR review. The host supplies the pinned Git snapshot separately.
+pub fn pull_request_review_prompt(number: u64) -> String {
+    format!(
+        "Review PR #{number} against its pinned merge base. Start with the PR description and summarize what changes for users. Review the full diff and trace changed behavior through its callers, including files outside the flow map. Use the map to orient yourself and verify its claims against the source.\n\nFor each material finding, give the file and line, the reachable trigger, the impact, and the smallest fix or decision. Lead with findings that should be fixed in this PR. Separate follow-ups and evidence gaps. End with a verdict and the reviewed head and merge base. Report in chat."
+    )
 }

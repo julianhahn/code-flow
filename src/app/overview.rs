@@ -15,15 +15,22 @@ impl App {
         });
         if !items.is_empty() {
             panel.pack_start(&label("Recent reviews", &[]), false, false, 0);
+            let cached = backend::cached_recent_prs(&items);
             for item in items {
                 let is_pr = item.mode == "pr";
+                let cached_number = item.value.parse::<u64>().ok()
+                    .filter(|number| is_pr && cached.contains(number));
                 let button = button(&format!(
                     "{} · {}",
-                    if is_pr { "Pr" } else { "Branch" },
+                    if cached_number.is_some() { "Resume PR" } else if is_pr { "PR" } else { "Branch" },
                     item.title
                 ));
                 let app = self;
                 button.connect_clicked(clone!(@weak app => move |_| {
+                    if let Some(number) = cached_number {
+                        app.resume_cached_pr(number);
+                        return;
+                    }
                     app.mode.set_active(Some(if is_pr {1} else {0}));
                     (if is_pr {&app.pr} else {&app.branch}).set_text(&item.value);
                     if let Some(base) = &item.base {
@@ -91,6 +98,17 @@ impl App {
                 title: field("title").into(),
                 base: None,
             });
+            let agent = button("Review with agent");
+            agent.set_halign(gtk::Align::Start);
+            let app = self;
+            agent.connect_clicked(clone!(@weak app => move |_| {
+                if !app.notebook.is_visible() {
+                    app.toggle_sidebar();
+                }
+                app.notebook.set_current_page(Some(0));
+                app.side().compose_review(num);
+            }));
+            panel.pack_start(&agent, false, false, 0);
             add(&format!("PULL REQUEST  #{num}"), &["eyebrow"]);
             add(field("title"), &["review-title"]);
             let (state, decision) = backend::pull_request_status(pr);

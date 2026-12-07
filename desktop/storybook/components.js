@@ -348,13 +348,43 @@ export function fixtureStartupLoading() {
   return view;
 }
 
+export function fixturePrHistory() {
+  const view = fixtureStartupLoading();
+  const rows = [
+    [42, "Review document publishing", "Resume"],
+    [41, "Update the document preview", "Resume"],
+    [40, "Add publishing checks", "Resume"],
+    [39, "Improve export settings", "Open"],
+  ];
+  view.querySelector(".publish-home").classList.add("with-pr-history");
+  const history = node("div", "pr-history",
+    node("strong", "", "Pull request history"),
+    rows.map(([number, title, action]) => node("div", "pr-history-row",
+      code("#" + number), node("strong", "", title), button(action))));
+  view.querySelector(".publish-home").append(history);
+  return view;
+}
+
+export function fixturePrReviewDraft() {
+  const view = fixtureReview(true);
+  view.querySelector(".status-bar input").value = "42";
+  view.querySelector(".sidebar .chat-reference > :first-child").textContent = "PR review preset · settings checked when sending";
+  view.querySelector(".sidebar .chat-reference code").textContent = "PR #42 · apps/docs-frontend/src/Review.tsx";
+  for (const message of view.querySelectorAll(".sidebar .message")) message.remove();
+  const field = node("textarea", "pr-review-draft-input");
+  field.setAttribute("aria-label", "Ask a question or request a change");
+  field.value = "Review PR #42 against its pinned merge base. Start with the PR description and summarize what changes for users. Review the full diff and trace changed behavior through its callers, including files outside the flow map. Use the map to orient yourself and verify its claims against the source.\n\nFor each material finding, give the file and line, the reachable trigger, the impact, and the smallest fix or decision. Lead with findings that should be fixed in this PR. Separate follow-ups and evidence gaps. End with a verdict and the reviewed head and merge base. Report in chat.";
+  view.querySelector(".sidebar .composer input").replaceWith(field);
+  return view;
+}
+
 export function fixturePullRequestOverview(dark = false) {
   const chrome = node("section", "status-bar", bar(
     input("Pull request", "42"), button("Find"),
     button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
       node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
-    bar(button("Open diff map"), button("View on GitHub"), button("Review flow", "primary")));
+    bar(button("Open diff map"), button("View on GitHub"), button("Review flow", "primary"), button("Review with agent")));
   const card = node("article", "pr-overview-card",
     node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
     heading("Review document publishing"),

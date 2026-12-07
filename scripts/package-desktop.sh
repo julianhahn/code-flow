@@ -15,7 +15,9 @@ case "$platform" in
     *) echo "Unsupported platform: $platform" >&2; exit 2 ;;
 esac
 target=${CARGO_TARGET_DIR:-"$PWD/target"}
-cargo build --locked --release --bin code-flow
+features=()
+if [[ "$platform" != linux-x64 ]]; then features+=(--no-default-features); fi
+cargo build --locked --release --bin code-flow "${features[@]}"
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 mkdir -p "$stage/payload" "$PWD/dist"

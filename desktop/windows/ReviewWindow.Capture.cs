@@ -65,7 +65,24 @@ sealed partial class ReviewWindow
                         }
                         lightMode.Checked = false;
                         CaptureWindow("pull-request-overview-dark");
-                        Close();
+                        lightMode.Checked = true;
+                        Send(Request("pr-review-prompt"), prompt => {
+                            ComposePrReview(prompt);
+                            if (side.Panel2Collapsed || !question.Text.StartsWith("Review PR #42")) {
+                                Environment.ExitCode = 1;
+                                Close();
+                                return;
+                            }
+                            CaptureWindow("pr-review-draft");
+                            target.Clear();
+                            ShowOverview(true);
+                            revision.Text = "";
+                            Send(Request("recent"), recent => {
+                                RenderRecent(recent);
+                                CaptureWindow("pr-history");
+                                Close();
+                            }, false);
+                        }, false);
                     }, false);
                     return;
                 }

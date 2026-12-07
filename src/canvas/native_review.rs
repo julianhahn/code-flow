@@ -1,5 +1,5 @@
 use super::{
-    behavior_graph::ordered_nodes, code_preferences, flow_patch::FlowPatch, model::patch_text,
+    code_preferences, flow_patch::FlowPatch, model::patch_text,
     review_flow::ReviewFlow, review_position::ReviewPosition, session::ReviewSession, PatchText,
 };
 use crate::{
@@ -8,6 +8,7 @@ use crate::{
     review_sources::{self, Recent},
 };
 use anyhow::{anyhow, bail, Context, Result};
+use code_flow_core::review_navigation::{navigate_review, BoxNavigation, NavigationUnit, ReviewCursor, ReviewStop};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -109,6 +110,24 @@ impl Board {
         Self::from_review(selection, review, pr, bundle.as_deref())
     }
 
+    fn save_selection(selection: &Selection, pr: Option<&Value>) -> Result<()> {
+        let last = backend::state_dir().join("last-review.json");
+        fs::create_dir_all(last.parent().unwrap())?;
+        let mut pending = tempfile::NamedTempFile::new_in(last.parent().unwrap())?;
+        let mut saved_selection = serde_json::to_value(selection)?;
+        if let Some(metadata) = pr {
+            saved_selection["metadata"] = metadata.clone();
+            if let Some(number) = selection.pr {
+                if let Err(error) = backend::save_pr_metadata(number, metadata) {
+                    eprintln!("Could not cache the pull request metadata: {error}");
+                }
+            }
+        }
+        serde_json::to_writer(&mut pending, &saved_selection)?;
+        pending.persist(last)?;
+        Ok(())
+    }
+
     fn remember(&self) -> io::Result<()> {
         let entry = if let Some(pr) = self.selection.pr {
             Recent {
@@ -118,7 +137,7 @@ impl Board {
                     .pr_metadata
                     .as_ref()
                     .and_then(|metadata| metadata["title"].as_str())
-                    .map_or_else(|| format!("Pull request #{pr}"), str::to_owned),
+                    .unwrap_or_default().to_owned(),
                 base: None,
             }
         } else {
@@ -179,7 +198,7 @@ impl Board {
             for (group, graph) in flow.graphs.iter().enumerate() {
                 if let Some(graph) = graph {
                     items.extend(
-                        ordered_nodes(graph)
+                        BoxNavigation::new(graph).review_order
                             .into_iter()
                             .map(|node| Item::Node { group, node }),
                     );
@@ -198,15 +217,7 @@ impl Board {
                 Some((index, step))
             })
             .unwrap_or_default();
-        let last = backend::state_dir().join("last-review.json");
-        fs::create_dir_all(last.parent().unwrap())?;
-        let mut pending = tempfile::NamedTempFile::new_in(last.parent().unwrap())?;
-        let mut saved_selection = serde_json::to_value(&selection)?;
-        if let Some(metadata) = &pr {
-            saved_selection["metadata"] = metadata.clone();
-        }
-        serde_json::to_writer(&mut pending, &saved_selection)?;
-        pending.persist(last)?;
+        Self::save_selection(&selection, pr.as_ref())?;
         let active_flow = match items.get(selected) {
             Some(Item::Node { group, .. }) => Some(*group),
             _ => None,
@@ -356,7 +367,7 @@ impl Board {
                     })
                     .take(7)
                     .map(|row| {
-                        crate::widgets::display_text(row)
+                        code_flow_core::review::display_text(row)
                             .chars()
                             .take(240)
                             .collect::<String>()
@@ -592,6 +603,37 @@ impl Board {
         json!({"key": key, "row": row, "rows": code, "syntax": syntax})
     }
 
+    fn overview_value(pr: &Value) -> Value {
+        let (state, decision) = backend::pull_request_status(pr);
+        json!({
+            "title": pr["title"], "state": state, "decision": decision,
+            "source": pr["headRefName"], "target": pr["baseRefName"],
+            "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
+            "checks": backend::checks_summary(&pr["statusCheckRollup"]),
+            "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
+        })
+    }
+
+    fn load_overview(&mut self) -> Result<Value> {
+        let number = self.selection.pr.context("Open a pull request first.")?;
+        let pr = backend::overview(&backend::review_root(), "", Some(&number.to_string()))
+            .map_err(anyhow::Error::msg)?
+            .context("GitHub did not return this pull request.")?;
+        let changed = pr["headRefOid"] != self.review.head || pr["baseRefOid"] != self.review.base;
+        let mut overview = Self::overview_value(&pr);
+        if changed {
+            overview["revision_changed"] = json!(true);
+            overview["head"] = pr["headRefOid"].clone();
+            overview["base"] = pr["baseRefOid"].clone();
+        } else {
+            if let Err(error) = Self::save_selection(&self.selection, Some(&pr)) {
+                eprintln!("Could not cache the pull request overview: {error}");
+            }
+            self.pr_metadata = Some(pr);
+        }
+        Ok(overview)
+    }
+
     fn snapshot(&self, request: &Value) -> Value {
         let (path, file, line, old, steps, _) = self.focus();
         let patch = file.map(|file| &self.patches[file]);
@@ -614,16 +656,7 @@ impl Board {
         let (code, syntax) = self.diff_rows(file);
         let routes = self.connections();
         let counts = |old| patch.map_or(0, |patch| patch.edited_lines(old).count());
-        let overview = self.pr_metadata.as_ref().map(|pr| {
-            let (state, decision) = backend::pull_request_status(pr);
-            json!({
-                "title": pr["title"], "state": state, "decision": decision,
-                "source": pr["headRefName"], "target": pr["baseRefName"],
-                "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
-                "checks": backend::checks_summary(&pr["statusCheckRollup"]),
-                "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
-            })
-        });
+        let overview = self.pr_metadata.as_ref().map(Self::overview_value);
         json!({
             "pr": self.selection.pr, "branch": self.selection.branch, "base": self.selection.base,
             "code_font_size": code_preferences::font_size(&backend::state_dir()),
@@ -657,18 +690,25 @@ impl Board {
     }
 
     fn navigate(&mut self, direction: i64, unit: &str) {
-        let backward = direction < 0;
-        if unit == "step" {
-            let count = self.step_count(self.selected);
-            if backward && self.step > 0 {
-                self.set_position(self.selected, self.step - 1);
-                return;
-            }
-            if !backward && self.step + 1 < count {
-                self.set_position(self.selected, self.step + 1);
-                return;
-            }
+        let unit = match unit {
+            "step" => NavigationUnit::Step,
+            "flow" => NavigationUnit::Flow,
+            _ => NavigationUnit::Item,
+        };
+        let cursor = ReviewCursor {
+            stop: ReviewStop { flow: self.active_flow, item: self.selected, evidence: self.evidence_focus },
+            step: self.step,
+        };
+        if let Some(next) = navigate_review(
+            cursor, direction < 0, unit, || self.navigation_stops(unit), |item| self.step_count(item),
+        ) {
+            self.set_position(next.stop.item, next.step);
+            self.active_flow = next.stop.flow;
+            self.evidence_focus = next.stop.evidence;
         }
+    }
+
+    fn navigation_stops(&self, unit: NavigationUnit) -> Vec<ReviewStop> {
         let mut stops = Vec::new();
         if let (Some(_), Some(flow)) = (self.active_flow, &self.flow) {
             let file_start = self.items.len() - self.review.files.len();
@@ -680,11 +720,11 @@ impl Board {
                     |(index, item)| match item {
                         Item::Node {
                             group: candidate, ..
-                        } if *candidate == group => Some((Some(group), index, false)),
+                        } if *candidate == group => Some(ReviewStop { flow: Some(group), item: index, evidence: false }),
                         _ => None,
                     },
                 ));
-                if unit != "flow" {
+                if unit != NavigationUnit::Flow {
                     let cards: Vec<_> = flow.changes.groups[group]
                         .files
                         .iter()
@@ -695,7 +735,7 @@ impl Board {
                             .iter()
                             .skip(column)
                             .step_by(2)
-                            .map(move |entry| (Some(group), file_start + entry.file, true))
+                            .map(move |entry| ReviewStop { flow: Some(group), item: file_start + entry.file, evidence: true })
                     }));
                 }
             }
@@ -704,50 +744,10 @@ impl Board {
             stops.extend(
                 self.folder_order()
                     .into_iter()
-                    .map(|(_, file)| (None, file_start + file, false)),
+                    .map(|(_, file)| ReviewStop { flow: None, item: file_start + file, evidence: false }),
             );
         }
-        let current = if unit == "flow" {
-            stops
-                .iter()
-                .position(|(group, _, _)| *group == self.active_flow)
-        } else {
-            stops
-                .iter()
-                .position(|entry| *entry == (self.active_flow, self.selected, self.evidence_focus))
-        };
-        let Some(current) = current else { return };
-        let next = if backward {
-            stops
-                .iter()
-                .take(current)
-                .rposition(|(group, ..)| unit != "flow" || *group != self.active_flow)
-        } else {
-            stops
-                .iter()
-                .enumerate()
-                .skip(current + 1)
-                .find_map(|(index, (group, ..))| {
-                    (unit != "flow" || *group != self.active_flow).then_some(index)
-                })
-        };
-        let Some(next) = next else { return };
-        let (group, mut index, evidence) = stops[next];
-        if unit == "flow" {
-            index = stops
-                .iter()
-                .find(|(candidate, ..)| *candidate == group)
-                .unwrap()
-                .1;
-        }
-        let step = if backward && unit == "step" {
-            self.step_count(index).saturating_sub(1)
-        } else {
-            0
-        };
-        self.set_position(index, step);
-        self.active_flow = group;
-        self.evidence_focus = evidence;
+        stops
     }
 
     fn step_count(&self, selected: usize) -> usize {
@@ -933,8 +933,15 @@ impl Board {
             file = path.into();
             line = None;
         }
+        let whole_pr = self.selection.pr.is_some() && request["review_preset"] == true;
+        let flow_titles = self.flow.as_ref().map(|flow| &flow.titles);
         let context = json!({
             "pr": self.selection.pr, "head": self.review.head, "base": self.review.base,
+            "review_preset": whole_pr,
+            "overview": whole_pr.then(|| self.pr_metadata.as_ref().map(Self::overview_value)).flatten(),
+            "flow_titles": whole_pr.then_some(flow_titles).flatten(),
+            "pr_description": self.pr_metadata.as_ref().and_then(|pr| pr["body"].as_str())
+                .filter(|_| whole_pr).map(|body| body.chars().take(12000).collect::<String>()),
             "merge": self.review.merge, "file": file, "flow": flow, "focused_line": line.map(|line| json!({"line": line, "side": if old { "base" } else { "head" }})),
             "side": if old { "base" } else { "head" },
             "selection": request["selection"].as_str().map(|s| s.chars().take(12000).collect::<String>()),
@@ -1018,9 +1025,20 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             let changed = request["head"] != remote.head || request["base"] != remote.base;
             Ok(json!({"changed": changed, "head": remote.head, "base": remote.base}))
         }
+        Some("pr-review-prompt") => {
+            let number = board.as_ref().and_then(|board| board.selection.pr)
+                .context("Open a pull request first.")?;
+            Ok(json!({"prompt": code_flow_core::review::pull_request_review_prompt(number)}))
+        }
+        Some("pr-overview") => board.as_mut().context("Open a pull request first.")?.load_overview(),
         Some("resume-cached") => {
-            let bytes = fs::read(backend::state_dir().join("last-review.json"))?;
-            let saved: Value = serde_json::from_slice(&bytes)?;
+            let last = fs::read(backend::state_dir().join("last-review.json")).ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            let saved = match request["pr"].as_u64() {
+                Some(number) => last.filter(|saved| saved["pr"] == number)
+                    .unwrap_or_else(|| json!({"pr": number, "metadata": backend::cached_pr_metadata(number)})),
+                None => last.context("There is no saved review to resume.")?,
+            };
             let selection: Selection = serde_json::from_value(saved.clone())?;
             let review = backend::cached_review(&selection.branch, &selection.base, selection.pr)
                 .context("No cached review is available. Search for the PR or branch to open it again.")?;
@@ -1030,7 +1048,11 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 .filter(|pr| pr["headRefOid"] == review.head && pr["baseRefOid"] == review.base)
                 .cloned();
             let next = Board::from_review(selection, review, metadata, bundle.as_deref())?;
-            let state = next.snapshot(request);
+            let mut state = next.snapshot(request);
+            if let Err(error) = next.remember() {
+                eprintln!("Could not save recent reviews: {error}");
+                state["recent_warning"] = json!("Could not save recent reviews.");
+            }
             *board = Some(next);
             Ok(state)
         }
@@ -1187,7 +1209,9 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             let last = fs::read(dir.join("last-review.json")).ok()
                 .and_then(|bytes| serde_json::from_slice::<Selection>(&bytes).ok())
                 .filter(|selection| backend::cached_review(&selection.branch, &selection.base, selection.pr).is_some());
-            Ok(json!({"recent": review_sources::read_recent(&dir)?, "last": last}))
+            let recent = review_sources::read_recent(&dir)?;
+            let cached_prs = backend::cached_recent_prs(&recent);
+            Ok(json!({"recent": recent, "last": last, "cached_prs": cached_prs}))
         }
 
         Some("pr-options") => Ok(json!({
@@ -1243,7 +1267,7 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             let Some(number) = board.selection.pr else {
                 return Ok(json!({"text": ""}));
             };
-            crate::chat::notes::review_note(number).map_err(anyhow::Error::msg)
+            crate::backend::notes::review_note(number).map_err(anyhow::Error::msg)
         }
         Some("save-note") => {
             let board = board.as_ref().context("Open a review first.")?;
@@ -1256,7 +1280,7 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 .as_str()
                 .context("Reload the note before saving.")?;
             let spans = serde_json::from_value(request["spans"].clone())?;
-            let version = crate::chat::notes::update_review_note(number, text, spans, expected)
+            let version = crate::backend::notes::update_review_note(number, text, spans, expected)
                 .map_err(anyhow::Error::msg)?;
             Ok(json!({"version": version}))
         }

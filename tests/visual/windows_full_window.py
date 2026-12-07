@@ -126,6 +126,39 @@ def capture(package, output):
         assert pr["overview"]["additions"] == 12 and pr["overview"]["deletions"] == 4
         pr_cache, = [entry for entry in (state / "review-cache-v1").glob("*/diff.json") if entry != cached]
         pr_cache.with_name("view.json").write_bytes(cached.with_name("view.json").read_bytes())
+        last_review = state / "last-review.json"
+        legacy_selection = json.loads(last_review.read_text(encoding="utf-8"))
+        legacy_selection.pop("metadata")
+        last_review.write_text(json.dumps(legacy_selection), encoding="utf-8")
+        before, overview, after = call({"op": "resume-cached"}, {"op": "pr-overview"}, {"op": "resume-cached"})
+        assert before["overview"] is None
+        assert overview == pr["overview"] and overview["purpose"]
+        assert after["overview"] == overview and after["head"] == before["head"]
+        history_path = state / "recent-selections.json"
+        existing = json.loads(history_path.read_text(encoding="utf-8"))
+        history = [existing[0], *[
+            {"mode": "pr", "value": str(number), "title": title}
+            for number, title in ((41, "Update the document preview"), (40, "Add publishing checks"),
+                                  (39, "Improve export settings"))
+        ], *existing[1:]]
+        history_path.write_text(json.dumps(history), encoding="utf-8")
+        for entry in history[1:4]:
+            number = int(entry["value"])
+            scope = f"plancraft/plancraft:pr:{number}"
+            directory = pr_cache.parent.parent / hashlib.sha256(scope.encode()).hexdigest()
+            directory.mkdir()
+            diff = json.loads(pr_cache.read_text(encoding="utf-8"))
+            (directory / "diff.json").write_text(json.dumps({**diff, "scope": scope}), encoding="utf-8")
+            (directory / "pr.json").write_text(
+                json.dumps({**fixture, "number": number, "title": entry["title"]}), encoding="utf-8")
+        first, resumed, reordered = call({"op": "recent"}, {"op": "resume-cached", "pr": 41}, {"op": "recent"})
+        assert first["cached_prs"] == [42, 41, 40]
+        assert [entry["value"] for entry in first["recent"] if entry["mode"] == "pr"] == ["42", "41", "40", "39"]
+        assert resumed["pr"] == 41 and resumed["overview"]["title"] == "Update the document preview"
+        assert reordered["cached_prs"] == [41, 42, 40] and reordered["last"]["pr"] == 41
+        _, draft = call({"op": "resume-cached", "pr": 42}, {"op": "pr-review-prompt"})
+        assert draft["prompt"].startswith("Review PR #42")
+        assert "full diff" in draft["prompt"] and "Report in chat." in draft["prompt"]
         subprocess.run(
             [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), "--capture-pr-overview"],
             env=env, check=True, timeout=30,
@@ -137,7 +170,7 @@ def compare(storybook, native, output):
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,
                     "map-options": 178, "full-connections": 178, "branch-picker": 178, "generating": 178,
-                    "pull-request-overview": 119, "pull-request-overview-dark": 119, "pr-finder": 119}
+                    "pull-request-overview": 119, "pull-request-overview-dark": 119, "pr-finder": 119, "pr-history": 77, "pr-review-draft": 178}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag", "divider", "divider-right", "divider-4k"):
         case_heights[case] = 178
