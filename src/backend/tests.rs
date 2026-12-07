@@ -118,6 +118,110 @@ impl Fixture {
 }
 
 #[test]
+fn rust_flowgen_matches_the_legacy_engine_on_tracked_rules_and_imports() {
+    let f = Fixture::new();
+    fs::create_dir(f.source.join(".flowgen")).unwrap();
+    fs::create_dir(f.source.join("flows")).unwrap();
+    fs::create_dir(f.source.join("src")).unwrap();
+    fs::write(f.source.join("config.json"), "{}\n").unwrap();
+    fs::write(f.source.join("src/check.ts"), "export const valid = true\n").unwrap();
+    fs::write(
+        f.source.join("src/prepare.ts"),
+        "import { valid } from './check'\nexport const prepare = () => valid\n",
+    )
+    .unwrap();
+    fs::write(
+        f.source.join("src/prepare.spec.ts"),
+        "import { prepare } from './prepare'\n",
+    )
+    .unwrap();
+    fs::write(
+        f.source.join("src/finish.ts"),
+        "export function finish() {\n  return true\n}\n",
+    )
+    .unwrap();
+    fs::write(f.source.join(".flowgen/review-rules.json"), r#"[{"title":"Configuration","steps":[{"purpose":"Read settings","paths":["**/config.json"]}]}]"#).unwrap();
+    fs::write(f.source.join("flows/finish.flow.json"), r#"{"title":"Finish the review","steps":[{"file":"src/finish.ts","id":"finish","title":"Finish","symbol":"finish","grid":[0,0],"anchors":[{"text":"return true","kind":"return"}]}]}"#).unwrap();
+    let head = f.commit("FlowGen inputs");
+    git(&f.source, &["push", "-q", "origin", "main"]);
+    branches(&f.clone, true).unwrap();
+    let rust: Value =
+        serde_json::from_slice(&generate_flows(&f.clone, &f.initial, &head, None).unwrap())
+            .unwrap();
+    // Keep this compatibility check until the legacy CLI uses the Rust core.
+    let js = concat!(
+        include_str!("../../flowgen/automatic.mjs"),
+        "\nconst rules = process.argv[3] === 'plancraft/plancraft' ? ",
+        include_str!("../../flowgen/plancraft.json"),
+        " : []; console.log(JSON.stringify(generate('.', process.argv[1], process.argv[2], rules)));"
+    );
+    let reference = run(
+        &f.clone,
+        "node",
+        &[
+            "--input-type=module",
+            "-e",
+            js,
+            &f.initial,
+            &head,
+            &repo_name(),
+        ],
+        None,
+    )
+    .unwrap();
+    let reference: Value = serde_json::from_slice(&reference).unwrap();
+    assert_eq!(rust, reference);
+}
+
+#[test]
+fn reuses_saved_diff_and_view_until_remote_head_changes() {
+    let f = Fixture::new();
+    let state = f.temp.path().join("state");
+    git(&f.source, &["switch", "-c", "topic"]);
+    fs::write(f.source.join("review.txt"), "first change\n").unwrap();
+    let first = f.commit("First change");
+    git(&f.source, &["push", "-q", "origin", "topic"]);
+    branches(&f.clone, true).unwrap();
+    let cancel = AtomicBool::new(false);
+    let branch = "origin/topic";
+    let base = "origin/main";
+    let review = build_cached(&f.clone, branch, base, None, &cancel, |_, _, _| {}, &state).unwrap();
+    assert_eq!(review.head, first);
+    review_cache::Cache::new(&state, &review.scope)
+        .save_view(&review, ViewKind::Diff, None)
+        .unwrap();
+    let reused = std::cell::Cell::new(false);
+    build_cached(
+        &f.clone,
+        branch,
+        base,
+        None,
+        &cancel,
+        |_, status, _| {
+            if status == "Opening saved diff…" {
+                reused.set(true);
+            }
+        },
+        &state,
+    )
+    .unwrap();
+    assert!(reused.get());
+    let resumed = resume_cached(&f.clone, branch, base, None, &cancel, &state)
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.0.files, review.files);
+    assert!(resumed.1.is_none());
+
+    fs::write(f.source.join("review.txt"), "second change\n").unwrap();
+    let second = f.commit("Second change");
+    git(&f.source, &["push", "-q", "origin", "topic"]);
+    assert!(resume_cached(&f.clone, branch, base, None, &cancel, &state)
+        .unwrap()
+        .is_none());
+    assert_eq!(git(&f.clone, &["rev-parse", "origin/topic"]), second);
+}
+
+#[test]
 fn a_failed_middle_diagram_preserves_complete_diff_and_resumes_only_missing_work() {
     const CHILD: &str = "CODE_FLOW_RESUME_TEST_CHILD";
     if let Some(root) = env::var_os(CHILD) {
@@ -456,6 +560,14 @@ fn pull_request_uses_pinned_base_even_when_clone_is_stale_and_branch_moves() {
 
 #[test]
 fn overview_text_is_bounded_and_checks_preserve_unknowns() {
+    assert_eq!(
+        pull_request_status(&json!({"state":"OPEN","isDraft":true,"reviewDecision":"CHANGES_REQUESTED"})),
+        ("Draft", "Changes requested")
+    );
+    assert_eq!(
+        pull_request_status(&json!({"state":"MERGED"})),
+        ("Merged", "No review decision")
+    );
     assert_eq!(
         checks_summary(
             &json!([{"status":"IN_PROGRESS"},{"state":"unexpected"},{"conclusion":"SKIPPED"},{"conclusion":"CANCELLED"},{"conclusion":"SUCCESS"}])

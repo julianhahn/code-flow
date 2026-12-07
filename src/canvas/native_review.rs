@@ -1,0 +1,1302 @@
+use super::{
+    behavior_graph::ordered_nodes, code_preferences, flow_patch::FlowPatch, model::patch_text,
+    review_flow::ReviewFlow, review_position::ReviewPosition, session::ReviewSession, PatchText,
+};
+use crate::{
+    backend::{self, Review, ViewKind},
+    desktop_update,
+    review_sources::{self, Recent},
+};
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fs,
+    io::{self, BufRead, Write},
+    sync::atomic::AtomicBool,
+};
+
+#[derive(Clone, Deserialize, Serialize)]
+struct Selection {
+    #[serde(default)]
+    branch: String,
+    pr: Option<u64>,
+    #[serde(default = "default_base")]
+    base: String,
+}
+
+fn default_base() -> String {
+    "origin/main".into()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+    Node { group: usize, node: usize },
+    File { file: usize },
+}
+
+struct Board {
+    selection: Selection,
+    review: Review,
+    pr_metadata: Option<Value>,
+    flow: Option<ReviewFlow>,
+    view_id: String,
+    session: ReviewSession,
+    patches: Vec<PatchText>,
+    items: Vec<Item>,
+    selected: usize,
+    active_flow: Option<usize>,
+    evidence_focus: bool,
+    step: usize,
+    hide_specs: bool,
+    search_query: String,
+    search_hides_specs: bool,
+    search_matches: Vec<(usize, code_flow_core::review::DiffMatch)>,
+    search_index: usize,
+    draft: Option<backend::review_edit::Draft>,
+    flow_patches: RefCell<HashMap<usize, FlowPatch>>,
+}
+
+impl Board {
+    fn open(selection: Selection) -> Result<Self> {
+        let root = backend::review_root();
+        let cancel = AtomicBool::new(false);
+        let pr = if let Some(number) = selection.pr {
+            backend::overview(&root, "", Some(&number.to_string())).map_err(anyhow::Error::msg)?
+        } else {
+            backend::branches(&root, true).map_err(anyhow::Error::msg)?;
+            None
+        };
+        let (review, saved) = backend::resume_review(
+            &root,
+            &selection.branch,
+            &selection.base,
+            pr.as_ref(),
+            &cancel,
+        )
+        .map_err(anyhow::Error::msg)?
+        .map_or_else(
+            || {
+                backend::build(
+                    &root,
+                    &selection.branch,
+                    &selection.base,
+                    pr.as_ref(),
+                    &cancel,
+                    |_, _, _| {},
+                )
+                .map(|review| (review, None))
+                .map_err(anyhow::Error::msg)
+            },
+            Ok,
+        )?;
+        let bundle = match saved
+            .or_else(|| backend::saved_bundle(&review, ViewKind::Diagrams).flatten())
+            .or_else(|| backend::saved_bundle(&review, ViewKind::Flows).flatten())
+        {
+            Some(bundle) => Some(bundle),
+            None if review.files.is_empty() => None,
+            None => {
+                let bundle =
+                    backend::generate_flows(&root, &review.merge, &review.head, Some(&cancel))
+                        .map_err(anyhow::Error::msg)?;
+                backend::save_review_view(&review, ViewKind::Flows, Some(&bundle));
+                Some(bundle)
+            }
+        };
+        Self::from_review(selection, review, pr, bundle.as_deref())
+    }
+
+    fn remember(&self) -> io::Result<()> {
+        let entry = if let Some(pr) = self.selection.pr {
+            Recent {
+                mode: "pr".into(),
+                value: pr.to_string(),
+                title: self
+                    .pr_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata["title"].as_str())
+                    .map_or_else(|| format!("Pull request #{pr}"), str::to_owned),
+                base: None,
+            }
+        } else {
+            Recent {
+                mode: "branch".into(),
+                value: self.selection.branch.clone(),
+                title: self.selection.branch.clone(),
+                base: Some(self.selection.base.clone()),
+            }
+        };
+        review_sources::remember_recent(&backend::state_dir(), entry)
+    }
+
+    fn from_review(
+        selection: Selection,
+        review: Review,
+        pr: Option<Value>,
+        bundle: Option<&[u8]>,
+    ) -> Result<Self> {
+        use sha2::{Digest, Sha256};
+        let view_id =
+            bundle.map_or_else(String::new, |bytes| format!("{:x}", Sha256::digest(bytes)));
+        let paths = review
+            .files
+            .iter()
+            .enumerate()
+            .map(|(i, file)| (file.path.clone(), i))
+            .collect();
+        let patches: Vec<_> = review
+            .files
+            .iter()
+            .map(|file| patch_text(&file.patch))
+            .collect();
+        let flow = bundle
+            .map(|bytes| {
+                ReviewFlow::load(
+                    bytes,
+                    &review.merge,
+                    &review.head,
+                    &paths,
+                    &review.files,
+                    &patches,
+                )
+            })
+            .transpose()
+            .map_err(anyhow::Error::msg)?;
+        let session = ReviewSession::open(
+            &review.scope,
+            &review.merge,
+            &review.head,
+            flow.as_ref(),
+            &review.files,
+            &patches,
+        )
+        .map_err(anyhow::Error::msg)?;
+        let mut items = Vec::new();
+        if let Some(flow) = &flow {
+            for (group, graph) in flow.graphs.iter().enumerate() {
+                if let Some(graph) = graph {
+                    items.extend(
+                        ordered_nodes(graph)
+                            .into_iter()
+                            .map(|node| Item::Node { group, node }),
+                    );
+                }
+            }
+        }
+        items.extend((0..review.files.len()).map(|file| Item::File { file }));
+        let position = ReviewPosition::path(&review.scope, &review.merge, &review.head);
+        let (selected, step) = flow
+            .as_ref()
+            .and_then(|flow| {
+                let (group, node, step) = ReviewPosition::load(&position)?.locate(flow)?;
+                let index = items
+                    .iter()
+                    .position(|&item| item == (Item::Node { group, node }))?;
+                Some((index, step))
+            })
+            .unwrap_or_default();
+        let last = backend::state_dir().join("last-review.json");
+        fs::create_dir_all(last.parent().unwrap())?;
+        let mut pending = tempfile::NamedTempFile::new_in(last.parent().unwrap())?;
+        serde_json::to_writer(&mut pending, &selection)?;
+        pending.persist(last)?;
+        let active_flow = match items.get(selected) {
+            Some(Item::Node { group, .. }) => Some(*group),
+            _ => None,
+        };
+        Ok(Self {
+            selection,
+            review,
+            pr_metadata: pr,
+            flow,
+            view_id,
+            session,
+            patches,
+            items,
+            selected,
+            active_flow,
+            evidence_focus: false,
+            step,
+            hide_specs: false,
+            search_query: String::new(),
+            search_hides_specs: false,
+            search_matches: Vec::new(),
+            search_index: 0,
+            draft: None,
+            flow_patches: RefCell::new(HashMap::new()),
+        })
+    }
+
+    fn set_position(&mut self, selected: usize, step: usize) {
+        self.selected = selected;
+        self.evidence_focus = false;
+        self.step = step;
+        if let (Some(Item::Node { group, node }), Some(flow)) =
+            (self.items.get(selected), &self.flow)
+        {
+            self.active_flow = Some(*group);
+            let graph = flow.graphs[*group].as_ref().unwrap();
+            let position =
+                ReviewPosition::path(&self.review.scope, &self.review.merge, &self.review.head);
+            if let Err(error) = ReviewPosition::save(
+                &position,
+                &flow.titles[*group],
+                &graph.nodes[*node].id,
+                step,
+            ) {
+                eprintln!("Could not save review position: {error}");
+            }
+        }
+    }
+
+    fn metadata(&self, item: Item) -> Value {
+        match item {
+            Item::Node { group, node } => {
+                let flow = self.flow.as_ref().unwrap();
+                let card = &flow.graphs[group].as_ref().unwrap().nodes[node];
+                let key = &flow.box_reviews[group][node].key;
+                json!({"title": card.title, "path": card.file, "summary": card.summary,
+                    "flow": flow.titles[group], "group": group, "depth": card.depth, "column": card.sequence,
+                    "steps": card.anchors.iter().map(|anchor| anchor.show.as_str()).collect::<Vec<_>>(),
+                    "approved": self.session.approved_boxes.borrow().contains(key), "kind": "box"})
+            }
+            Item::File { file } => {
+                let path = &self.review.files[file].path;
+                json!({"title": path.rsplit('/').next().unwrap_or(path), "path": path,
+                    "flow": "Changed files", "kind": "file",
+                    "approved": self.session.viewed.borrow().contains(&file)})
+            }
+        }
+    }
+
+    fn folder_order(&self) -> Vec<(usize, usize)> {
+        code_flow_core::review::folder_order(&self.review.files, self.hide_specs)
+    }
+
+    fn folder_map(&self, request: &Value) -> Value {
+        if self.active_flow.is_some() {
+            return Value::Null;
+        }
+        let order = self.folder_order();
+        let file_start = self.items.len() - self.review.files.len();
+        let key = format!(
+            "{}:{}:{}:{file_start}:{}",
+            self.review.scope, self.review.head, self.review.merge, self.hide_specs
+        );
+        let mut map = json!({
+            "key": key, "hide_specs": self.hide_specs, "visible": order.len(),
+            "viewed": order.iter().filter(|(_, file)| self.session.viewed.borrow().contains(file)).count(),
+        });
+        if request["known_folder"] == key {
+            return map;
+        }
+        map["files"] = json!(order.into_iter().map(|(column, file)| {
+            let patch = &self.patches[file];
+            let preview = patch.content[patch.preview.bytes.clone()].lines().enumerate().map(|(row, text)| {
+                let row = patch.preview.first_line as usize + row;
+                let old = patch.source_line(row, true);
+                let new = patch.source_line(row, false);
+                let digits = |number: Option<usize>| number.map_or(0, |line| line.to_string().len()).max(5);
+                let sign = match (old, new) {
+                    (None, Some(_)) => "+",
+                    (Some(_), None) => "-",
+                    _ => " ",
+                };
+                let source = if old.is_some() || new.is_some() {
+                    text.get(digits(old) + digits(new) + 4..).unwrap_or(text)
+                } else {
+                    text
+                };
+                format!("{sign} {source}").chars().take(240).collect::<String>()
+            }).collect::<Vec<_>>();
+            json!({"index": file_start + file,
+                "column": code_flow_core::review::COLUMNS[column], "status": self.review.files[file].status,
+                "rows": preview})
+        }).collect::<Vec<_>>());
+        map
+    }
+
+    fn evidence(&self) -> impl Iterator<Item = &super::flow_changes::FileChanges> {
+        self.active_flow
+            .and_then(|group| self.flow.as_ref()?.changes.groups.get(group))
+            .into_iter()
+            .flat_map(|group| &group.files)
+            .filter(|entry| !entry.evidence.is_empty())
+    }
+
+    fn evidence_approved(&self, file: usize, rows: &[usize]) -> bool {
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|row| self.session.approved.borrow()[file].contains(row))
+    }
+
+    fn evidence_cards(&self) -> Vec<Value> {
+        let start = self.items.len() - self.review.files.len();
+        self.evidence()
+            .map(|entry| {
+                let file = &self.review.files[entry.file];
+                let rows = entry.evidence_review_rows(&self.patches[entry.file]);
+                let preview = entry
+                    .evidence
+                    .iter()
+                    .flat_map(|hunk| {
+                        std::iter::once(hunk.caption.as_str()).chain(
+                            hunk.rows
+                                .iter()
+                                .flat_map(|range| file.patch[range.clone()].lines()),
+                        )
+                    })
+                    .take(7)
+                    .map(|row| {
+                        crate::widgets::display_text(row)
+                            .chars()
+                            .take(240)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>();
+                json!({"index": start + entry.file, "path": file.path, "rows": preview,
+                "changed": rows.len(), "approved": self.evidence_approved(entry.file, &rows)})
+            })
+            .collect()
+    }
+
+    fn update_evidence(&mut self, request: &Value) -> Result<Value> {
+        let indices = request["indices"]
+            .as_array()
+            .context("Select evidence to approve.")?;
+        let mut planned = Vec::new();
+        for index in indices {
+            let index = index.as_u64().context("Invalid evidence selection.")? as usize;
+            let Some(Item::File { file }) = self.items.get(index) else {
+                bail!("Invalid evidence selection.")
+            };
+            let entry = self
+                .evidence()
+                .find(|entry| entry.file == *file)
+                .context("This evidence belongs to another flow.")?;
+            let rows = entry.evidence_review_rows(&self.patches[*file]);
+            let value = request["value"]
+                .as_bool()
+                .unwrap_or_else(|| !self.evidence_approved(*file, &rows));
+            planned.push((*file, rows, value));
+        }
+        for (file, rows, value) in planned {
+            self.session.set_rows(
+                file,
+                &self.review.files[file],
+                self.patches[file].review_rows(),
+                &rows,
+                value,
+            )?;
+        }
+        Ok(self.snapshot(request))
+    }
+
+    fn focus(
+        &self,
+    ) -> (
+        String,
+        Option<usize>,
+        Option<usize>,
+        bool,
+        Vec<String>,
+        Value,
+    ) {
+        match self.items.get(self.selected).copied() {
+            Some(Item::Node { group, node }) => {
+                let flow = self.flow.as_ref().unwrap();
+                let graph = flow.graphs[group].as_ref().unwrap();
+                let card = &graph.nodes[node];
+                let anchor = card.anchors.get(self.step);
+                let old = anchor.is_some_and(|step| step.side == "base");
+                let line = anchor.map(|step| step.line);
+                let file = flow.box_reviews[group][node].file;
+                let steps = card.anchors.iter().map(|step| step.show.clone()).collect();
+                let context = json!({"title": flow.titles[group], "description": flow.descriptions[group],
+                    "focused_box": {"id": card.id, "title": card.title, "summary": card.summary,
+                    "step": anchor}, "diagram": {"nodes": graph.nodes, "edges": graph.edges}});
+                (card.file.clone(), file, line, old, steps, context)
+            }
+            Some(Item::File { file }) => (
+                self.review.files[file].path.clone(),
+                Some(file),
+                None,
+                false,
+                vec![],
+                Value::Null,
+            ),
+            None => (String::new(), None, None, false, vec![], Value::Null),
+        }
+    }
+
+    fn diff_rows(&self, file: Option<usize>) -> (Vec<Value>, Vec<Value>) {
+        use super::diff_syntax::{Hunk, Language};
+        let Some(file) = file else {
+            return (Vec::new(), Vec::new());
+        };
+        let paths = &self.review.files[file];
+        let base = Language::from_path(&paths.old_path);
+        let head = Language::from_path(&paths.path);
+        let patch = &self.patches[file];
+        let mut spans = Vec::new();
+        let mut source = Hunk::default();
+        let mut section_start = 0;
+        let mut gutters = Vec::new();
+        let mut code = Vec::new();
+        for (row, line) in patch.content.lines().enumerate() {
+            let section = patch.section_rows(row).start;
+            if section != section_start {
+                std::mem::take(&mut source).paint(base, head, &mut spans);
+                section_start = section;
+            }
+            let old = patch.source_line(row, true);
+            let new = patch.source_line(row, false);
+            let digits = |number: Option<usize>| number.map_or(0, |n| n.to_string().len()).max(5);
+            let gutter = if old.is_some() || new.is_some() {
+                digits(old) + digits(new) + 3
+            } else {
+                0
+            };
+            let raw = line.get(gutter..).unwrap_or(line);
+            if gutter != 0 && (base.is_some() || head.is_some()) {
+                source.push(row as i32, raw);
+            }
+            gutters.push(gutter as i32);
+            let (sign, kind) = match (old, new) {
+                (Some(_), None) => ("−", "deleted"),
+                (None, Some(_)) => ("+", "inserted"),
+                _ => (" ", "context"),
+            };
+            code.push(json!({"number": new.or(old), "sign": sign, "kind": kind,
+                "text": if gutter == 0 { raw } else { raw.get(1..).unwrap_or(raw) }}));
+        }
+        source.paint(base, head, &mut spans);
+        let syntax = spans
+            .into_iter()
+            .map(|span| {
+                let (kind, row, start, end) = span.parts();
+                let gutter = gutters[row as usize];
+                json!([kind, row, start + gutter, end + gutter, start - 1, end - 1])
+            })
+            .collect();
+        (code, syntax)
+    }
+
+    fn connections(&self) -> Vec<Value> {
+        let Some(flow) = &self.flow else {
+            return Vec::new();
+        };
+        let mut ids = std::collections::HashMap::new();
+        for (index, item) in self.items.iter().enumerate() {
+            if let Item::Node { group, node } = item {
+                let graph = flow.graphs[*group].as_ref().unwrap();
+                ids.insert((*group, graph.nodes[*node].id.as_str()), index);
+            }
+        }
+        flow.graphs
+            .iter()
+            .enumerate()
+            .flat_map(|(group, graph)| {
+                graph.iter().flat_map(|graph| &graph.edges).filter_map({
+                    let ids = &ids;
+                    move |edge| {
+                        Some(json!({
+                            "from": ids.get(&(group, edge.from.as_str()))?,
+                            "to": ids.get(&(group, edge.to.as_str()))?,
+                            "kind": edge.kind, "label": edge.label, "anchor": edge.from_anchor,
+                        }))
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn flow_diff(
+        &self,
+        request: &Value,
+        file: Option<usize>,
+        line: Option<usize>,
+        old: bool,
+    ) -> Value {
+        if request["flow_diff"] != true {
+            return Value::Null;
+        }
+        let (Some(group), Some(flow)) = (self.active_flow, &self.flow) else {
+            return Value::Null;
+        };
+        let mut patches = self.flow_patches.borrow_mut();
+        let patch = patches
+            .entry(group)
+            .or_insert_with(|| FlowPatch::build(&self.review.files, flow, group));
+        let key = format!(
+            "{}:{}:{}:{group}",
+            self.review.merge, self.review.head, self.view_id
+        );
+        let row = file.and_then(|file| {
+            line.and_then(|line| patch.source_lines.get(&(file, old, line)))
+                .or_else(|| patch.file_lines.get(&file))
+        });
+        if request["known_flow"] == key {
+            return json!({"key": key, "row": row});
+        }
+        let mut kinds = patch.spans.iter().peekable();
+        let headings: HashMap<_, _> = patch
+            .file_lines
+            .iter()
+            .map(|(&file, &index)| (index, self.review.files[file].path.as_str()))
+            .collect();
+        let mut current_file = None;
+        let mut numbers = HashMap::new();
+        for (&(_, base, number), &index) in &patch.source_lines {
+            if base {
+                numbers.entry(index).or_insert(number);
+            } else {
+                numbers.insert(index, number);
+            }
+        }
+        let code: Vec<_> = patch.content.lines().enumerate().map(|(index, text)| {
+            let at = index as i32;
+            if let Some(path) = headings.get(&at) {
+                current_file = Some(*path);
+            }
+            while kinds.peek().is_some_and(|span| span.2 <= at) {
+                kinds.next();
+            }
+            let kind = kinds.peek().and_then(|span| (span.1 <= at).then_some(span.0)).unwrap_or("");
+            let number = numbers.get(&at);
+            let strip = number.is_some() && text.starts_with(['+', '-', ' ']);
+            json!({
+                "text": if strip { &text[1..] } else { text }, "file": current_file,
+                "number": number,
+                "sign": match kind { "add" => "+", "del" => "−", _ => " " },
+                "kind": match kind { "add" => "inserted", "del" => "deleted",
+                    "file-heading" => "heading", _ => if strip { "context" } else { "metadata" } }
+            })
+        }).collect();
+        let syntax: Vec<_> = patch
+            .syntax
+            .iter()
+            .filter_map(|span| {
+                let (kind, row, start, end) = span.parts();
+                (start >= 1).then(|| json!([kind, row, start, end, start - 1, end - 1]))
+            })
+            .collect();
+        json!({"key": key, "row": row, "rows": code, "syntax": syntax})
+    }
+
+    fn snapshot(&self, request: &Value) -> Value {
+        let (path, file, line, old, steps, _) = self.focus();
+        let patch = file.map(|file| &self.patches[file]);
+        let row = line.and_then(|line| patch?.source_row(line, old).map(|(row, _)| row));
+        let content = patch
+            .map(|patch| patch.content.as_str())
+            .unwrap_or_default();
+        let approved = self
+            .items
+            .iter()
+            .filter(|&&item| {
+                matches!(item, Item::Node { .. }) && self.metadata(item)["approved"] == true
+            })
+            .count();
+        let boxes = self
+            .items
+            .iter()
+            .filter(|item| matches!(item, Item::Node { .. }))
+            .count();
+        let (code, syntax) = self.diff_rows(file);
+        let routes = self.connections();
+        let counts = |old| patch.map_or(0, |patch| patch.edited_lines(old).count());
+        let overview = self.pr_metadata.as_ref().map(|pr| {
+            let (state, decision) = backend::pull_request_status(pr);
+            json!({
+                "title": pr["title"], "state": state, "decision": decision,
+                "source": pr["headRefName"], "target": pr["baseRefName"],
+                "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
+                "checks": backend::checks_summary(&pr["statusCheckRollup"]),
+                "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
+            })
+        });
+        json!({
+            "pr": self.selection.pr, "branch": self.selection.branch, "base": self.selection.base,
+            "code_font_size": code_preferences::font_size(&backend::state_dir()),
+            "light_mode": fs::read_to_string(backend::state_dir().join("appearance"))
+                .map_or(true, |appearance| appearance.trim() == "light"),
+            "head": self.review.head, "base_oid": self.review.base, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
+            "selected": self.selected, "step": self.step, "steps": steps, "path": path,
+            "editor_target": (!path.is_empty() && file.is_none_or(|file| !self.review.files[file].status.starts_with('D')))
+                .then(|| json!({"path": path, "line": line.filter(|_| !old)})),
+            "reference_summary": (!path.is_empty()).then(|| code_flow_core::review::reference_summary(&path)),
+            "active_flow": self.active_flow, "evidence_focus": self.evidence_focus, "view_id": self.view_id,
+            "folder_map": self.folder_map(request),
+            "evidence": self.evidence_cards(),
+            "flow_stats": self.active_flow.and_then(|group| {
+                let flow = self.flow.as_ref()?;
+                let reviews = &flow.box_reviews[group];
+                let approved = self.session.approved_boxes.borrow();
+                let changes = &flow.changes.groups[group];
+                Some(json!({
+                    "boxes": reviews.len(), "approved": reviews.iter().filter(|item| approved.contains(&item.key)).count(),
+                    "files": changes.files.len(), "additions": changes.additions, "deletions": changes.deletions,
+                    "covered": changes.files.iter().map(|file| file.direct_lines).sum::<usize>(),
+                }))
+            }),
+            "overview": overview,
+            "additions": counts(false), "deletions": counts(true),
+            "flow_diff": self.flow_diff(request, file, line, old), "diff": content, "row": row, "code_rows": code, "syntax": syntax,
+            "connections": routes.iter().map(|edge| [&edge["from"], &edge["to"]]).collect::<Vec<_>>(),
+            "routes": routes, "boxes": boxes, "approved": approved
+        })
+    }
+
+    fn navigate(&mut self, direction: i64, unit: &str) {
+        let backward = direction < 0;
+        if unit == "step" {
+            let count = self.step_count(self.selected);
+            if backward && self.step > 0 {
+                self.set_position(self.selected, self.step - 1);
+                return;
+            }
+            if !backward && self.step + 1 < count {
+                self.set_position(self.selected, self.step + 1);
+                return;
+            }
+        }
+        let mut stops = Vec::new();
+        if let (Some(_), Some(flow)) = (self.active_flow, &self.flow) {
+            let file_start = self.items.len() - self.review.files.len();
+            for (group, graph) in flow.graphs.iter().enumerate() {
+                if graph.is_none() {
+                    continue;
+                }
+                stops.extend(self.items.iter().enumerate().filter_map(
+                    |(index, item)| match item {
+                        Item::Node {
+                            group: candidate, ..
+                        } if *candidate == group => Some((Some(group), index, false)),
+                        _ => None,
+                    },
+                ));
+                if unit != "flow" {
+                    let cards: Vec<_> = flow.changes.groups[group]
+                        .files
+                        .iter()
+                        .filter(|entry| !entry.evidence.is_empty())
+                        .collect();
+                    stops.extend([0, 1].into_iter().flat_map(|column| {
+                        cards
+                            .iter()
+                            .skip(column)
+                            .step_by(2)
+                            .map(move |entry| (Some(group), file_start + entry.file, true))
+                    }));
+                }
+            }
+        } else {
+            let file_start = self.items.len() - self.review.files.len();
+            stops.extend(
+                self.folder_order()
+                    .into_iter()
+                    .map(|(_, file)| (None, file_start + file, false)),
+            );
+        }
+        let current = if unit == "flow" {
+            stops
+                .iter()
+                .position(|(group, _, _)| *group == self.active_flow)
+        } else {
+            stops
+                .iter()
+                .position(|entry| *entry == (self.active_flow, self.selected, self.evidence_focus))
+        };
+        let Some(current) = current else { return };
+        let next = if backward {
+            stops
+                .iter()
+                .take(current)
+                .rposition(|(group, ..)| unit != "flow" || *group != self.active_flow)
+        } else {
+            stops
+                .iter()
+                .enumerate()
+                .skip(current + 1)
+                .find_map(|(index, (group, ..))| {
+                    (unit != "flow" || *group != self.active_flow).then_some(index)
+                })
+        };
+        let Some(next) = next else { return };
+        let (group, mut index, evidence) = stops[next];
+        if unit == "flow" {
+            index = stops
+                .iter()
+                .find(|(candidate, ..)| *candidate == group)
+                .unwrap()
+                .1;
+        }
+        let step = if backward && unit == "step" {
+            self.step_count(index).saturating_sub(1)
+        } else {
+            0
+        };
+        self.set_position(index, step);
+        self.active_flow = group;
+        self.evidence_focus = evidence;
+    }
+
+    fn step_count(&self, selected: usize) -> usize {
+        match (self.items.get(selected), &self.flow) {
+            (Some(Item::Node { group, node }), Some(flow)) => {
+                flow.graphs[*group].as_ref().unwrap().nodes[*node]
+                    .anchors
+                    .len()
+            }
+            _ => 0,
+        }
+    }
+
+    fn change(&mut self, request: &Value) -> Result<Value> {
+        if request["op"] == "folders" {
+            if let Some(hide) = request["hide_specs"].as_bool() {
+                self.hide_specs = hide;
+            }
+            self.active_flow = None;
+            self.evidence_focus = false;
+            let file_start = self.items.len() - self.review.files.len();
+            let order = self.folder_order();
+            if !order
+                .iter()
+                .any(|&(_, file)| file_start + file == self.selected)
+            {
+                self.set_position(
+                    order
+                        .first()
+                        .map_or(self.items.len(), |&(_, file)| file_start + file),
+                    0,
+                );
+            }
+            return Ok(self.snapshot(request));
+        }
+        if request["op"] == "navigate" {
+            self.navigate(
+                request["direction"].as_i64().unwrap_or(1),
+                request["unit"].as_str().unwrap_or("box"),
+            );
+            return Ok(self.snapshot(request));
+        }
+        if request["op"] == "evidence-approve" {
+            return self.update_evidence(request);
+        }
+        let selected = if request["op"] == "select"
+            || request["op"] == "approve" && request["index"].is_u64()
+        {
+            request["index"]
+                .as_u64()
+                .context("Missing review item index.")? as usize
+        } else {
+            self.selected
+        };
+        let item = *self
+            .items
+            .get(selected)
+            .context("No review item is selected.")?;
+        match request["op"].as_str().unwrap_or_default() {
+            "select" => {
+                let step = request["step"].as_u64().unwrap_or_default() as usize;
+                let step = match item {
+                    Item::Node { group, node }
+                        if step
+                            < self.flow.as_ref().unwrap().graphs[group]
+                                .as_ref()
+                                .unwrap()
+                                .nodes[node]
+                                .anchors
+                                .len() =>
+                    {
+                        step
+                    }
+                    _ => 0,
+                };
+                self.set_position(selected, step);
+                self.evidence_focus = request["evidence"] == true
+                    && matches!(item, Item::File {file} if self.evidence().any(|entry| entry.file == file));
+                if matches!(item, Item::File { .. }) && !self.evidence_focus {
+                    self.active_flow = None;
+                    if let Item::File { file } = item {
+                        if super::is_spec(&self.review.files[file].path) {
+                            self.hide_specs = false;
+                        }
+                    }
+                }
+            }
+            "step" => {
+                let (_, _, _, _, steps, _) = self.focus();
+                let step = request["index"].as_u64().context("Missing step index.")? as usize;
+                if step < steps.len() {
+                    self.set_position(self.selected, step);
+                }
+            }
+            "approve" => {
+                let value = request["value"].as_bool().unwrap_or(true);
+                match item {
+                    Item::Node { group, node } => {
+                        let entry = &self.flow.as_ref().unwrap().box_reviews[group][node];
+                        self.session
+                            .set_box(entry, &self.review.files, &self.patches, value)?;
+                    }
+                    Item::File { file } => {
+                        self.session.set_file(
+                            file,
+                            &self.review.files[file],
+                            self.patches[file].review_rows(),
+                            value,
+                        )?;
+                    }
+                }
+                if request["stay"] != true {
+                    self.set_position(selected, 0);
+                    if value {
+                        self.navigate(1, "box");
+                    }
+                }
+            }
+            _ => bail!("Unknown review action."),
+        }
+        Ok(self.snapshot(request))
+    }
+
+    fn search(&mut self, request: &Value) -> Value {
+        let query: String = request["query"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(512)
+            .collect();
+        if query != self.search_query || self.search_hides_specs != self.hide_specs {
+            self.search_query = query;
+            self.search_hides_specs = self.hide_specs;
+            self.search_index = 0;
+            self.search_matches.clear();
+            if let Some(pattern) = code_flow_core::review::diff_search(&self.search_query) {
+                for (_, file) in self.folder_order() {
+                    self.search_matches
+                        .extend(self.patches[file].search(&pattern).map(|hit| (file, hit)));
+                }
+            }
+        } else if !self.search_matches.is_empty() {
+            let total = self.search_matches.len() as i64;
+            let direction = request["direction"].as_i64().unwrap_or_default().signum();
+            self.search_index = if direction == 0 {
+                0
+            } else {
+                (self.search_index as i64 + direction).rem_euclid(total) as usize
+            };
+        }
+        let Some(&(file, hit)) = self.search_matches.get(self.search_index) else {
+            return json!({"total": 0});
+        };
+        let index = self.items.len() - self.review.files.len() + file;
+        self.active_flow = None;
+        self.set_position(index, 0);
+        let review = (request["visible_file"].as_u64() != Some(index as u64))
+            .then(|| self.snapshot(request));
+        json!({"total": self.search_matches.len(), "position": self.search_index + 1,
+            "hit": hit, "gutter": self.patches[file].source_gutter(hit.row),
+            "review": review, "path": self.review.files[file].path,
+            "head_line": self.patches[file].source_line(hit.row, false)})
+    }
+
+    fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
+        let question = request["question"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .context("Enter a question about this review.")?;
+        let (mut file, mut patch, mut line, old, _, flow) = self.focus();
+        if let Some(path) = request["selection_file"]
+            .as_str()
+            .filter(|path| *path != file)
+        {
+            let selected_file = self
+                .review
+                .files
+                .iter()
+                .position(|file| file.path == path)
+                .context("The selected file is outside this review.")?;
+            patch = Some(selected_file);
+            file = path.into();
+            line = None;
+        }
+        let context = json!({
+            "pr": self.selection.pr, "head": self.review.head, "base": self.review.base,
+            "merge": self.review.merge, "file": file, "flow": flow, "focused_line": line.map(|line| json!({"line": line, "side": if old { "base" } else { "head" }})),
+            "side": if old { "base" } else { "head" },
+            "selection": request["selection"].as_str().map(|s| s.chars().take(12000).collect::<String>()),
+            "diff": patch.map(|file| self.patches[file].content.chars().take(16000).collect::<String>()),
+        });
+        let answer = RefCell::new(String::new());
+        let error = RefCell::new(None);
+        let draft = RefCell::new(None);
+        backend::pi::ask_acp(
+            &self.review.scope,
+            &backend::review_root(),
+            &context,
+            question,
+            cancel,
+            |event| match event {
+                backend::pi::Event::Delta(text) => answer.borrow_mut().push_str(&text),
+                backend::pi::Event::DraftRequested(text) => {
+                    draft.replace(Some(text));
+                }
+                backend::pi::Event::Finished(Err(text)) => {
+                    error.replace(Some(text));
+                }
+                _ => {}
+            },
+        );
+        if let Some(error) = error.into_inner() {
+            bail!("{error}");
+        }
+        let answer = answer.into_inner();
+        if let Some(request) = draft.into_inner() {
+            self.draft = None;
+            let draft = match backend::review_edit::prepare(
+                &backend::review_root(),
+                &context,
+                &request,
+                cancel,
+            ) {
+                Ok(draft) => draft,
+                Err(error) => return Ok(json!({"answer": format!("{answer}\n\n{error}")})),
+            };
+            let response = json!({"answer": answer, "blocks": super::native_markdown::blocks(&answer), "diff": draft.diff, "target": draft.target()});
+            self.draft = Some(draft);
+            return Ok(response);
+        }
+        Ok(json!({"answer": answer, "blocks": super::native_markdown::blocks(&answer)}))
+    }
+
+    fn push(&mut self) -> Result<Value> {
+        let draft = self
+            .draft
+            .take()
+            .context("Prepare an edit before pushing it.")?;
+        let commit = draft.push().map_err(anyhow::Error::msg)?;
+        Ok(json!({"commit": commit}))
+    }
+}
+
+fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
+    match request["op"].as_str() {
+        Some("search") => Ok(board
+            .as_mut()
+            .context("Open a review first.")?
+            .search(request)),
+        Some("ping") => Ok(json!({"version": env!("CARGO_PKG_VERSION")})),
+        Some("check-update") => Ok(json!(desktop_update::check()?)),
+        Some("install-update") => {
+            desktop_update::stage(
+                request["version"]
+                    .as_str()
+                    .context("Missing update version.")?,
+            )?;
+            Ok(Value::Null)
+        }
+        Some("revision") => {
+            let number = request["pr"]
+                .as_u64()
+                .filter(|number| *number > 0)
+                .context("Open a pull request first.")?;
+            let remote = backend::PrRevision::fetch(&backend::review_root(), number, None)
+                .map_err(anyhow::Error::msg)?;
+            let changed = request["head"] != remote.head || request["base"] != remote.base;
+            Ok(json!({"changed": changed, "head": remote.head, "base": remote.base}))
+        }
+        Some("open") | Some("resume") => {
+            let selection = if request["op"] == "resume" {
+                let path = backend::state_dir().join("last-review.json");
+                match fs::read(path) {
+                    Ok(bytes) => serde_json::from_slice(&bytes)?,
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        return Ok(Value::Null)
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            } else {
+                serde_json::from_value(request.clone())?
+            };
+            let next = Board::open(selection)?;
+            let mut state = next.snapshot(request);
+            if let Err(error) = next.remember() {
+                eprintln!("Could not save recent reviews: {error}");
+                state["recent_warning"] = json!("Could not save recent reviews.");
+            }
+            *board = Some(next);
+            Ok(state)
+        }
+        Some("code-font-size") => {
+            let size = request["size"].as_i64().and_then(|size| i32::try_from(size).ok())
+                .context("Choose a code font size.")?;
+            code_preferences::save_font_size(&backend::state_dir(), size)?;
+            Ok(json!({"size": size}))
+        }
+        Some("theme") => {
+            let path = backend::state_dir().join("appearance");
+            let parent = path.parent().context("Missing settings directory.")?;
+            fs::create_dir_all(parent)?;
+            let mut pending = tempfile::NamedTempFile::new_in(parent)?;
+            pending.write_all(if request["light"] == false {
+                b"dark\n"
+            } else {
+                b"light\n"
+            })?;
+            pending.persist(path)?;
+            Ok(Value::Null)
+        }
+        Some("generate-diagrams") => {
+            let current = board.as_ref().context("Open a review first.")?;
+            if current.review.files.is_empty() {
+                bail!("There are no file changes to map.");
+            }
+            let settings =
+                backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
+            let bytes = cancellable_operation(request, |cancel| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    bail!("Diagram generation stopped.");
+                }
+                backend::authored::generate(
+                    &backend::review_root(),
+                    &current.review,
+                    cancel,
+                    &|_| {},
+                    &settings,
+                    backend::authored::Mode::Diagrams,
+                )
+                .map_err(anyhow::Error::msg)
+            })?;
+            let next = Board::from_review(
+                current.selection.clone(),
+                current.review.clone(),
+                current.pr_metadata.clone(),
+                Some(&bytes),
+            )?;
+            backend::save_review_view(&next.review, ViewKind::Diagrams, Some(&bytes));
+            let snapshot = next.snapshot(request);
+            *board = Some(next);
+            Ok(snapshot)
+        }
+        Some("import-flow") => {
+            let current = board.as_ref().context("Open a review first.")?;
+            let path = request["path"]
+                .as_str()
+                .context("Choose a Flowgen JSON file.")?;
+            let input = fs::File::open(path)?;
+            const MAX_FLOW_BYTES: u64 = 20 * 1024 * 1024;
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            input.take(MAX_FLOW_BYTES + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_FLOW_BYTES {
+                bail!("Choose a Flowgen JSON file up to 20 MB.");
+            }
+            let mut next = Board::from_review(
+                current.selection.clone(),
+                current.review.clone(),
+                current.pr_metadata.clone(),
+                Some(&bytes),
+            )?;
+            next.hide_specs = current.hide_specs;
+            let kind = if next.active_flow.is_some() {
+                ViewKind::Diagrams
+            } else {
+                ViewKind::Flows
+            };
+            backend::save_imported_review_view(&next.review, kind, &bytes)
+                .map_err(anyhow::Error::msg)?;
+            let snapshot = next.snapshot(request);
+            *board = Some(next);
+            Ok(snapshot)
+        }
+        Some("open-in-zed") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let path = request["path"].as_str().context("Select a file first.")?;
+            let coordinate = |key| {
+                request[key]
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok())
+            };
+            backend::open_pinned_in_zed(
+                &backend::review_root(),
+                &board.review.head,
+                path,
+                coordinate("line"),
+                coordinate("column"),
+            )
+            .map_err(anyhow::Error::msg)?;
+            Ok(Value::Null)
+        }
+        Some("definition") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let path = request["path"].as_str().context("Missing source file.")?;
+            if !board.review.files.iter().any(|file| file.path == path) {
+                bail!("Select code from a changed file in this review.");
+            }
+            let position = |name| -> Result<usize> {
+                request[name]
+                    .as_u64()
+                    .and_then(|value| usize::try_from(value).ok())
+                    .filter(|value| *value > 0)
+                    .with_context(|| format!("Missing source {name}."))
+            };
+            let found = backend::definition::lookup(
+                &backend::review_root(),
+                &board.review.head,
+                path,
+                position("line")?,
+                position("column")?,
+            )
+            .map_err(anyhow::Error::msg)?;
+            Ok(json!(found.map(|found| json!({
+                "name": found.name, "path": found.path, "line": found.line,
+                "column": found.column, "source": found.source
+            }))))
+        }
+        Some("recent") => Ok(json!({
+            "recent": review_sources::read_recent(&backend::state_dir())?
+        })),
+        Some("branch-options") => {
+            let (branches, base) =
+                backend::branches(&backend::review_root(), request["fetch"] == true)
+                    .map_err(anyhow::Error::msg)?;
+            let matches =
+                review_sources::fuzzy(request["query"].as_str().unwrap_or_default(), &branches);
+            Ok(json!({"options": matches.into_iter().take(100).collect::<Vec<_>>(), "base": base}))
+        }
+        Some("history") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let history = backend::pi::history(&board.review.scope).map_err(anyhow::Error::msg)?;
+            Ok(json!({"history": history.into_iter().map(|message| json!({
+                "role": message["role"], "text": message["text"],
+                "blocks": super::native_markdown::blocks(message["text"].as_str().unwrap_or_default())
+            })).collect::<Vec<_>>()}))
+        }
+        Some("conversations") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let Some(number) = board.selection.pr else {
+                return Ok(json!({"threads": []}));
+            };
+            let threads = backend::discussions::load(
+                &backend::review_root(),
+                number,
+                &AtomicBool::new(false),
+            )
+            .map_err(anyhow::Error::msg)?;
+            let hidden = backend::discussions::hidden(number).map_err(anyhow::Error::msg)?;
+            Ok(json!({"threads": threads.into_iter().map(|thread| json!({
+                "id": thread.id, "hidden": hidden.contains(&thread.id),
+                "title": thread.title, "comments": thread.comments
+            })).collect::<Vec<_>>()}))
+        }
+        Some("hide-thread") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let number = board.selection.pr.context("Open a pull request first.")?;
+            let id = request["id"]
+                .as_str()
+                .filter(|id| id.len() <= 512 && !id.is_empty())
+                .context("Missing discussion ID.")?;
+            backend::discussions::set_hidden(number, id, request["hide"] == true)
+                .map_err(anyhow::Error::msg)?;
+            Ok(json!({}))
+        }
+        Some("notes") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let Some(number) = board.selection.pr else {
+                return Ok(json!({"text": ""}));
+            };
+            crate::chat::notes::review_note(number).map_err(anyhow::Error::msg)
+        }
+        Some("save-note") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let number = board
+                .selection
+                .pr
+                .context("Open a pull request before editing its notes.")?;
+            let text = request["text"].as_str().context("Missing note text.")?;
+            let expected = request["version"]
+                .as_str()
+                .context("Reload the note before saving.")?;
+            let spans = serde_json::from_value(request["spans"].clone())?;
+            let version = crate::chat::notes::update_review_note(number, text, spans, expected)
+                .map_err(anyhow::Error::msg)?;
+            Ok(json!({"version": version}))
+        }
+        Some("ask") => {
+            let board = board.as_mut().context("Open a review first.")?;
+            cancellable_operation(request, |cancel| board.ask(request, cancel))
+        }
+        Some("push") => board.as_mut().context("Open a review first.")?.push(),
+        Some(_) => board
+            .as_mut()
+            .context("Open a review first.")?
+            .change(request),
+        None => Err(anyhow!("Missing operation.")),
+    }
+}
+
+fn cancellable_operation<T>(request: &Value, work: impl FnOnce(&AtomicBool) -> Result<T>) -> Result<T> {
+    use std::{
+        sync::{atomic::Ordering, mpsc},
+        time::Duration,
+    };
+    let Some(token) = request["cancel_token"]
+        .as_str()
+        .filter(|token| token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    else {
+        return work(&AtomicBool::new(false));
+    };
+    let flag = std::env::temp_dir().join(format!("code-flow-cancel-{token}"));
+    let cancel = AtomicBool::new(flag.is_file());
+    let result = std::thread::scope(|scope| {
+        let (done, monitor) = mpsc::channel::<()>();
+        let marker = &flag;
+        let requested = &cancel;
+        scope.spawn(move || loop {
+            if marker.is_file() {
+                requested.store(true, Ordering::Relaxed);
+                break;
+            }
+            if !matches!(
+                monitor.recv_timeout(Duration::from_millis(100)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ) {
+                break;
+            }
+        });
+        let result = work(&cancel);
+        let _ = done.send(());
+        result
+    });
+    let _ = fs::remove_file(flag);
+    result
+}
+
+pub(crate) fn serve() -> Result<()> {
+    let _installation = desktop_update::hold_installation()?;
+    let mut board = None;
+    let mut stdout = io::stdout().lock();
+    for line in io::stdin().lock().lines() {
+        let line = line?;
+        let result = serde_json::from_str(&line)
+            .map_err(anyhow::Error::from)
+            .and_then(|request| dispatch(&mut board, &request));
+        let response = match result {
+            Ok(value) => json!({"ok": value}),
+            Err(error) => json!({"error": format!("{error:#}")}),
+        };
+        serde_json::to_writer(&mut stdout, &response)?;
+        writeln!(stdout)?;
+        stdout.flush()?;
+    }
+    Ok(())
+}

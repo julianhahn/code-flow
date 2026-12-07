@@ -7,7 +7,50 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-type Spans = Vec<(String, i32, i32)>;
+pub(crate) type Spans = Vec<(String, i32, i32)>;
+
+fn note_version(body: &str, spans: &Spans) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(&(body, spans)).map_err(|error| error.to_string())?;
+    Ok(format!("{:x}", Sha256::digest(bytes)))
+}
+
+pub(crate) fn review_note(number: u64) -> Result<serde_json::Value> {
+    let (body, spans) = read_note(&notes_db()?, number)?;
+    let version = note_version(&body, &spans)?;
+    Ok(serde_json::json!({"text": body, "spans": spans, "version": version}))
+}
+
+pub(crate) fn update_review_note(
+    number: u64,
+    body: &str,
+    mut spans: Spans,
+    expected: &str,
+) -> Result<String> {
+    let size = body.chars().count();
+    if spans.iter().any(|(tag, start, end)| {
+        !matches!(tag.as_str(), "bold" | "italic" | "underline")
+            || *start < 0
+            || *start >= *end
+            || *end as usize > size
+    }) {
+        return Err("Invalid review note formatting.".into());
+    }
+    spans.sort_unstable();
+    let mut db = notes_db()?;
+    let tx = db
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    let (previous, formatting) = read_note(&tx, number)?;
+    if note_version(&previous, &formatting)? != expected {
+        return Err(
+            "This note changed in another window. Copy your changes before reopening it.".into(),
+        );
+    }
+    save_note(&tx, number, body, &spans)?;
+    tx.commit().map_err(|error| error.to_string())?;
+    note_version(body, &spans)
+}
 
 fn notes_db() -> Result<rusqlite::Connection> {
     prepare_notes_db(database("notes.sqlite3")?)

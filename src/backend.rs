@@ -12,12 +12,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod acp;
 pub mod authored;
 pub(crate) mod definition;
 pub mod discussions;
 pub mod pi;
 pub(crate) mod pinned_sources;
+mod review_cache;
 pub(crate) mod review_edit;
+pub(crate) use review_cache::ViewKind;
 mod trace;
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -374,7 +377,7 @@ pub fn overview(root: &Path, branch: &str, number: Option<&str>) -> Result<Optio
     .map(Some)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Review {
     pub merge: String,
     pub head: String,
@@ -457,6 +460,18 @@ pub fn build(
     cancel: &AtomicBool,
     progress: impl Fn(usize, &str, f64),
 ) -> Result<Review> {
+    build_cached(root, branch, base, pr, cancel, progress, &state_dir())
+}
+
+fn build_cached(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+    progress: impl Fn(usize, &str, f64),
+    state: &Path,
+) -> Result<Review> {
     progress(0, "Checking the separate review clone…", 0.);
     let repo = Clone::open(root, Some(cancel))?;
     let _guard = repo.review_lock(true)?;
@@ -474,26 +489,102 @@ pub fn build(
         (
             repo.resolve(branch)?,
             repo.resolve(base)?,
-            format!("{}:branch:{branch}:base:{base}", repo.root.display()),
+            branch_scope(&repo.root, branch, base),
         )
     };
     progress(0, "Comparing commits…", 0.);
     let merge = repo.text(&["merge-base", &base_sha, &head])?;
     progress(0, &format!("Checking out {}…", &head[..10]), 0.);
     repo.clean()?;
-    repo.git(&["checkout", "--detach", "--no-overwrite-ignore", &head, "--"])?;
+    if repo.resolve("HEAD").ok().as_deref() != Some(&head)
+        || repo.text(&["symbolic-ref", "-q", "HEAD"]).is_ok()
+    {
+        repo.git(&["checkout", "--detach", "--no-overwrite-ignore", &head, "--"])?;
+    }
+    let cache = review_cache::Cache::new(state, &scope);
+    if let Some(review) = cache.diff(&scope, &head, &base_sha, &merge) {
+        if !cancel.load(Ordering::Relaxed) {
+            progress(2, "Opening saved diff…", 0.);
+            return Ok(review);
+        }
+        return Err("Review build cancelled.".into());
+    }
     let files = comparison_patches(&merge, &head, |args| repo.git(args), &progress)?;
     if cancel.load(Ordering::Relaxed) {
         return Err("Review build cancelled.".into());
     }
     progress(2, &format!("Preparing {} file cards…", files.len()), 0.);
-    Ok(Review {
+    let review = Review {
         merge,
         head,
         base: base_sha,
         files,
         scope,
-    })
+    };
+    if let Err(error) = cache.save_diff(&review) {
+        eprintln!("Could not save diff map: {error}");
+    }
+    Ok(review)
+}
+
+fn branch_scope(root: &Path, branch: &str, base: &str) -> String {
+    format!("{}:branch:{branch}:base:{base}", root.display())
+}
+
+pub(crate) fn saved_bundle(review: &Review, kind: ViewKind) -> Option<Option<Vec<u8>>> {
+    review_cache::Cache::new(&state_dir(), &review.scope)
+        .view()?
+        .bundle(review, Some(kind))
+}
+
+pub(crate) fn save_review_view(review: &Review, kind: ViewKind, bundle: Option<&[u8]>) {
+    if let Err(error) =
+        review_cache::Cache::new(&state_dir(), &review.scope).save_view(review, kind, bundle)
+    {
+        eprintln!("Could not save review view: {error}");
+    }
+}
+
+pub(crate) fn save_imported_review_view(
+    review: &Review,
+    kind: ViewKind,
+    bundle: &[u8],
+) -> Result<()> {
+    review_cache::Cache::new(&state_dir(), &review.scope).save_view(review, kind, Some(bundle))
+}
+
+pub(crate) fn resume_review(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+) -> Result<Option<(Review, Option<Vec<u8>>)>> {
+    resume_cached(root, branch, base, pr, cancel, &state_dir())
+}
+
+fn resume_cached(
+    root: &Path,
+    branch: &str,
+    base: &str,
+    pr: Option<&Value>,
+    cancel: &AtomicBool,
+    state: &Path,
+) -> Result<Option<(Review, Option<Vec<u8>>)>> {
+    let scope = if let Some(number) = pr.and_then(|meta| meta["number"].as_u64()) {
+        pr_scope(number)
+    } else {
+        let root = root.canonicalize().map_err(|e| e.to_string())?;
+        branch_scope(&root, branch, base)
+    };
+    let Some(saved) = review_cache::Cache::new(state, &scope).view() else {
+        return Ok(None);
+    };
+    if pr.is_none() && (branch.starts_with("origin/") || base.starts_with("origin/")) {
+        branches(root, true)?;
+    }
+    let review = build_cached(root, branch, base, pr, cancel, |_, _, _| {}, state)?;
+    Ok(saved.bundle(&review, None).map(|bundle| (review, bundle)))
 }
 
 /// Reconstruct the exact patches used for older approvals from local Git objects.
@@ -515,12 +606,11 @@ pub fn historical_patches(
     )
 }
 
-fn comparison_patches(
+fn changed_paths(
     merge: &str,
     head: &str,
-    read: impl Fn(&[&str]) -> Result<Vec<u8>>,
-    progress: impl Fn(usize, &str, f64),
-) -> Result<Vec<FilePatch>> {
+    read: &impl Fn(&[&str]) -> Result<Vec<u8>>,
+) -> Result<Vec<(String, String, String)>> {
     let raw = read(&[
         "diff",
         "--no-ext-diff",
@@ -547,6 +637,16 @@ fn comparison_patches(
         };
         changed.push((String::from_utf8_lossy(status).into_owned(), old_path, path));
     }
+    Ok(changed)
+}
+
+fn comparison_patches(
+    merge: &str,
+    head: &str,
+    read: impl Fn(&[&str]) -> Result<Vec<u8>>,
+    progress: impl Fn(usize, &str, f64),
+) -> Result<Vec<FilePatch>> {
+    let changed = changed_paths(merge, head, &read)?;
     let total = changed.len();
     let mut files = Vec::with_capacity(total);
     progress(1, &format!("Reading {total} changed files…"), 0.);
@@ -597,31 +697,134 @@ fn comparison_patches(
     Ok(files)
 }
 
-/// Execute our bundled Flowgen engine. The reviewed tree supplies Git blobs and JSON data only.
+fn flow_source<'a>(
+    repo: &'a Clone<'_>,
+    merge: &'a str,
+    head: &'a str,
+    paths: impl Iterator<Item = (&'a str, &'a str)>,
+) -> impl FnMut(&str, code_flow_core::flowgen::Side) -> anyhow::Result<String> + 'a {
+    use code_flow_core::flowgen::Side;
+    let renames: std::collections::HashMap<_, _> =
+        paths.filter(|(path, old)| path != old).collect();
+    move |path, side| {
+        let (revision, path) = match side {
+            Side::Head => (head, path),
+            Side::Base => (merge, renames.get(path).copied().unwrap_or(path)),
+        };
+        let spec = format!("{revision}:{path}");
+        let bytes = repo
+            .git(&["--no-replace-objects", "cat-file", "blob", &spec])
+            .map_err(anyhow::Error::msg)?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+}
+
+/// Generate a review from immutable Git blobs and the shared Rust FlowGen rules.
 pub fn generate_flows(
     root: &Path,
-    merge: &str,
+    base: &str,
     head: &str,
     cancel: Option<&AtomicBool>,
 ) -> Result<Vec<u8>> {
-    let script = concat!(include_str!("../flowgen/automatic.mjs"),
-        "\nconst rules = process.argv[3] === 'plancraft/plancraft' ? ",
-        include_str!("../flowgen/plancraft.json"),
-        " : []; console.log(JSON.stringify(generate('.',process.argv[1],process.argv[2],rules),null,2));");
-    run(
-        root,
-        "node",
-        &[
-            "--input-type=module",
-            "-e",
-            script,
-            merge,
-            head,
-            &repo_name(),
-        ],
-        cancel,
+    use code_flow_core::flowgen::{self, Change};
+    use std::collections::HashMap;
+    let repo = Clone::open(root, cancel)?;
+    let base = repo.resolve(base)?;
+    let head = repo.resolve(head)?;
+    let merge = repo.text(&["merge-base", &base, &head])?;
+    let paths = changed_paths(&merge, &head, &|args| repo.git(args))?;
+    let changes: Vec<_> = paths
+        .iter()
+        .map(|(_, old, path)| Change {
+            path: path.clone(),
+            old_path: old.clone(),
+        })
+        .collect();
+    let raw = repo.git(&[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "-z",
+        &head,
+        "--",
+        ".flowgen",
+        "flows",
+        ".cursor/skills/flowgen/output",
+    ])?;
+    let tree = String::from_utf8_lossy(&raw);
+    let mut configs: Vec<_> = tree.split('\0').filter(|p| !p.is_empty()).collect();
+    configs.sort_unstable();
+    let read = |path: &str| {
+        let spec = format!("{head}:{path}");
+        let bytes = repo.git(&["--no-replace-objects", "cat-file", "blob", &spec])?;
+        serde_json::from_slice::<Value>(&bytes)
+            .map_err(|error| format!("Cannot read {path}: {error}"))
+    };
+    let rules = configs
+        .contains(&".flowgen/review-rules.json")
+        .then(|| read(".flowgen/review-rules.json"))
+        .transpose()?;
+    let diagrams = configs
+        .into_iter()
+        .filter(|p| p.ends_with(".flow.json"))
+        .map(read)
+        .collect::<Result<Vec<_>>>()?;
+    let defaults = if repo_name() == DEFAULT_REPOSITORY {
+        serde_json::from_str(include_str!("../flowgen/plancraft.json"))
+            .map_err(|error| error.to_string())?
+    } else {
+        Value::Array(Vec::new())
+    };
+    let modules: Vec<_> = paths
+        .iter()
+        .filter(|(_, _, path)| flowgen::is_module(path))
+        .map(|(status, old, path)| {
+            let (revision, name) = if status == "D" {
+                (&merge, old)
+            } else {
+                (&head, path)
+            };
+            (path, format!("{revision}:{name}"))
+        })
+        .collect();
+    let mut sources = HashMap::new();
+    for chunk in modules.chunks(32) {
+        let blobs = pinned_sources::read(
+            &repo.root,
+            chunk.iter().map(|(_, spec)| spec.clone()).collect(),
+        )?;
+        for (path, spec) in chunk {
+            if let Some(source) = blobs
+                .get(spec.as_str())
+                .filter(|source| source.len() <= 512 * 1024)
+            {
+                sources.insert((*path).clone(), source.to_string());
+            }
+        }
+        if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
+            return Err("Review build cancelled.".into());
+        }
+    }
+    let source = flow_source(
+        &repo,
+        &merge,
+        &head,
+        paths
+            .iter()
+            .map(|(_, old, path)| (path.as_str(), old.as_str())),
+    );
+    let bundle = flowgen::generate(
+        &merge,
+        &head,
+        &changes,
+        rules.as_ref(),
+        &diagrams,
+        &defaults,
+        &sources,
+        source,
     )
-    .map_err(|e| format!("Flowgen could not generate the review. {e}"))
+    .map_err(|error| format!("Flowgen could not generate the review: {error:#}"))?;
+    serde_json::to_vec_pretty(&bundle).map_err(|error| error.to_string())
 }
 
 pub fn export_authored_flows(number: u64, mode: authored::Mode) -> Result<Vec<u8>> {
@@ -665,7 +868,10 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
     if let Some(line) = line {
         location.push(format!(":{}:{}", line.max(1), column.unwrap_or(1).max(1)));
     }
-    let output = Command::new("zed")
+    let mut command = Command::new("zed");
+    #[cfg(windows)]
+    hide_console(&mut command);
+    let output = command
         .arg(root)
         .arg(location)
         .stdin(Stdio::null())
@@ -683,6 +889,44 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
         });
     }
     Ok(())
+}
+
+pub(crate) fn open_pinned_in_zed(
+    root: &Path,
+    head: &str,
+    path: &str,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Result<()> {
+    let repo = Clone::open(root, None)?;
+    let _guard = repo.review_lock(false)?;
+    if repo.resolve("HEAD")? != head {
+        return Err("The review checkout has changed. Refresh before opening Zed.".into());
+    }
+    repo.clean()?;
+    if path.is_empty() || repo.git(&["ls-files", "--", path])?.is_empty() {
+        return Err(format!(
+            "File is not tracked at the reviewed commit: {path}"
+        ));
+    }
+    open_in_zed(root, path, line, column)
+}
+
+pub(crate) fn pull_request_status(pr: &Value) -> (&str, &str) {
+    let state = match pr["state"].as_str().unwrap_or_default() {
+        "OPEN" if pr["isDraft"] == true => "Draft",
+        "OPEN" => "Open",
+        "CLOSED" => "Closed",
+        "MERGED" => "Merged",
+        state => state,
+    };
+    let decision = match pr["reviewDecision"].as_str().unwrap_or_default() {
+        "APPROVED" => "Approved",
+        "CHANGES_REQUESTED" => "Changes requested",
+        "REVIEW_REQUIRED" => "Review required",
+        _ => "No review decision",
+    };
+    (state, decision)
 }
 
 pub fn checks_summary(checks: &Value) -> String {

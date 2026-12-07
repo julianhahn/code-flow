@@ -1,0 +1,233 @@
+{
+  "current": [
+    {
+      "column": "DBTypes",
+      "index": 4,
+      "rows": [
+        "  export type Document = {",
+        "-   status: \"draft\";",
+        "+   status: \"draft\" | \"published\";",
+        "+   publishedAt?: string;",
+        "  };"
+      ],
+      "status": "M",
+      "path": "libs/dbtypes/src/document.ts",
+      "title": "document.ts",
+      "approved": false
+    },
+    {
+      "column": "DBTypes",
+      "index": 5,
+      "rows": [
+        "+ describe(\"document publishing\", () => {",
+        "+   it(\"publishes a document\");",
+        "+ });"
+      ],
+      "status": "A",
+      "path": "libs/dbtypes/src/model.spec.ts",
+      "title": "model.spec.ts",
+      "approved": false
+    },
+    {
+      "column": "DBTypes",
+      "index": 6,
+      "rows": [
+        "- export const model = \"legacy\";",
+        "+ export const model = \"document\";"
+      ],
+      "status": "M",
+      "path": "libs/dbtypes/src/model.ts",
+      "title": "model.ts",
+      "approved": false
+    },
+    {
+      "column": "Frontend",
+      "index": 3,
+      "rows": [
+        "+ export function Review() {",
+        "+   return <button>Publish</button>;",
+        "+ }"
+      ],
+      "status": "A",
+      "path": "apps/docs-frontend/src/Review.tsx",
+      "title": "Review.tsx",
+      "approved": true
+    },
+    {
+      "column": "Shared",
+      "index": 7,
+      "rows": [
+        "+ export const format = (name: string) => name.trim();"
+      ],
+      "status": "A",
+      "path": "pkgs/docs-shared/src/format.ts",
+      "title": "format.ts",
+      "approved": false
+    },
+    {
+      "column": "Backend",
+      "index": 8,
+      "rows": [
+        "- export const publish = () => false;",
+        "+ export const publish = () => true;"
+      ],
+      "status": "M",
+      "path": "pkgs/docs-worker/src/publish.ts",
+      "title": "publish.ts",
+      "approved": false
+    },
+    {
+      "column": "Other",
+      "index": 2,
+      "rows": [
+        "- Old publishing guide."
+      ],
+      "status": "D",
+      "path": "README.md",
+      "title": "README.md",
+      "approved": false
+    }
+  ],
+  "filtered": [
+    4,
+    6,
+    3,
+    7,
+    8,
+    2
+  ],
+  "path": "libs/dbtypes/src/document.ts",
+  "additions": 2,
+  "deletions": 1,
+  "selected": 4,
+  "code_rows": [
+    {
+      "kind": "context",
+      "number": 1,
+      "sign": " ",
+      "text": "export type Document = {"
+    },
+    {
+      "kind": "deleted",
+      "number": 2,
+      "sign": "−",
+      "text": "  status: \"draft\";"
+    },
+    {
+      "kind": "inserted",
+      "number": 2,
+      "sign": "+",
+      "text": "  status: \"draft\" | \"published\";"
+    },
+    {
+      "kind": "inserted",
+      "number": 3,
+      "sign": "+",
+      "text": "  publishedAt?: string;"
+    },
+    {
+      "kind": "context",
+      "number": 4,
+      "sign": " ",
+      "text": "};"
+    }
+  ],
+  "syntax": [
+    [
+      "source",
+      1,
+      14,
+      32,
+      0,
+      18
+    ],
+    [
+      "string",
+      1,
+      24,
+      31,
+      10,
+      17
+    ],
+    [
+      "source",
+      0,
+      14,
+      38,
+      0,
+      24
+    ],
+    [
+      "source",
+      2,
+      14,
+      46,
+      0,
+      32
+    ],
+    [
+      "source",
+      3,
+      14,
+      37,
+      0,
+      23
+    ],
+    [
+      "source",
+      4,
+      14,
+      16,
+      0,
+      2
+    ],
+    [
+      "type",
+      3,
+      30,
+      36,
+      16,
+      22
+    ],
+    [
+      "string",
+      2,
+      34,
+      45,
+      20,
+      31
+    ],
+    [
+      "string",
+      2,
+      24,
+      31,
+      10,
+      17
+    ],
+    [
+      "type",
+      0,
+      26,
+      34,
+      12,
+      20
+    ],
+    [
+      "keyword",
+      0,
+      21,
+      25,
+      7,
+      11
+    ],
+    [
+      "keyword",
+      0,
+      14,
+      20,
+      0,
+      6
+    ]
+  ]
+}

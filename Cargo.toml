@@ -6,7 +6,12 @@ default-run = "code-flow"
 description = "A native review map for Git branches and GitHub pull requests"
 publish = false
 
+[workspace]
+resolver = "2"
+members = ["crates/core"]
+
 [dependencies]
+code-flow-core = { path = "crates/core" }
 anyhow = "1"
 gtk = { version = "0.18", features = ["v3_24"] }
 gdk = "0.18"

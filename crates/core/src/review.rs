@@ -1,9 +1,21 @@
+use std::borrow::Cow;
+
+/// Desktop text controls cannot represent embedded NUL. Use one replacement character
+/// per NUL so text selection, formatting, and search keep their character offsets.
+pub fn display_text(text: &str) -> Cow<'_, str> {
+    if text.as_bytes().contains(&0) {
+        Cow::Owned(text.replace('\0', "�"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 use regex::Regex;
 use std::{collections::HashSet, sync::LazyLock};
 
 pub const COLUMNS: [&str; 5] = ["DBTypes", "Frontend", "Shared", "Backend", "Other"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct FilePatch {
     pub status: String,
     pub old_path: String,
@@ -72,10 +84,35 @@ pub fn is_spec(path: &str) -> bool {
         || parts.any(|p| matches!(p, "spec" | "specs" | "__tests__" | "__snapshots__"))
 }
 
+pub fn folder_order(files: &[FilePatch], hide_specs: bool) -> Vec<(usize, usize)> {
+    let mut order: Vec<_> = files
+        .iter()
+        .enumerate()
+        .filter(|(_, file)| !hide_specs || !is_spec(&file.path))
+        .map(|(index, file)| {
+            let column = COLUMNS
+                .iter()
+                .position(|&name| name == group(&file.path))
+                .unwrap();
+            (column, index)
+        })
+        .collect();
+    order.sort_by(|&(column, index), &(other_column, other_index)| {
+        column
+            .cmp(&other_column)
+            .then(files[index].path.cmp(&files[other_index].path))
+    });
+    order
+}
+
+pub fn reference_summary(path: &str) -> String {
+    format!("Reference links for {path}\nFile dependencies are not analyzed for this review.")
+}
+
 pub struct PatchText {
     pub content: String,
     pub preview: PatchPreview,
-    /// Tag name and UTF-8 character range. GTK text iter offsets count characters.
+    /// Tag name and Unicode character range in the displayed patch.
     pub ranges: Vec<(&'static str, i32, i32)>,
     // One entry per displayed row. A zero line number means the row has no
     // source on that side (for example, an addition in the pre-image).
@@ -84,9 +121,64 @@ pub struct PatchText {
     review_rows: Vec<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DiffMatch {
+    pub row: usize,
+    pub first: usize,
+    pub last: usize,
+}
+
+pub fn diff_search(query: &str) -> Option<Regex> {
+    if query.is_empty() {
+        return None;
+    }
+    regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+        .ok()
+}
+
 impl PatchText {
+    pub fn source_gutter(&self, row: usize) -> usize {
+        let old = self.source_line(row, true);
+        let new = self.source_line(row, false);
+        let digits =
+            |number: Option<usize>| number.map_or(5, |line| (line.ilog10() as usize + 1).max(5));
+        if old.is_some() || new.is_some() {
+            digits(old) + digits(new) + 4
+        } else {
+            0
+        }
+    }
+
+    pub fn search<'a>(&'a self, pattern: &'a Regex) -> impl Iterator<Item = DiffMatch> + 'a {
+        self.content
+            .lines()
+            .enumerate()
+            .flat_map(move |(row, line)| {
+                let gutter = self.source_gutter(row);
+                let text = if gutter == 0 {
+                    ""
+                } else {
+                    line.get(gutter..).unwrap_or_default()
+                };
+                let mut scanned = 0;
+                let mut column = 0;
+                pattern.find_iter(text).map(move |found| {
+                    column += text[scanned..found.start()].chars().count();
+                    let first = column;
+                    column += found.as_str().chars().count();
+                    scanned = found.end();
+                    DiffMatch {
+                        row,
+                        first,
+                        last: column,
+                    }
+                })
+            })
+    }
     /// Exact source lines edited by Git, excluding context and metadata.
-    pub(crate) fn edited_lines(&self, base: bool) -> impl Iterator<Item = usize> + '_ {
+    pub fn edited_lines(&self, base: bool) -> impl Iterator<Item = usize> + '_ {
         self.review_rows
             .iter()
             .filter_map(move |&row| self.source_line(row, base))
@@ -94,11 +186,11 @@ impl PatchText {
 
     /// Sorted displayed row IDs. Each +/- row counts once. A file metadata
     /// block (rename, permissions, binary, or empty file) is one review item.
-    pub(super) fn review_rows(&self) -> &[usize] {
+    pub fn review_rows(&self) -> &[usize] {
         &self.review_rows
     }
 
-    pub(super) fn source_row(&self, line: usize, old: bool) -> Option<(usize, &'static str)> {
+    pub fn source_row(&self, line: usize, old: bool) -> Option<(usize, &'static str)> {
         if line == 0 {
             return None;
         }
@@ -115,14 +207,14 @@ impl PatchText {
         Some((row, kind))
     }
 
-    pub(super) fn source_line(&self, row: usize, old: bool) -> Option<usize> {
+    pub fn source_line(&self, row: usize, old: bool) -> Option<usize> {
         let line = self.source_lines.get(row)?[usize::from(!old)];
         usize::try_from(line).ok().filter(|&n| n > 0)
     }
 
     /// Keep the context local to this hunk: adjacent rendered rows may be
     /// separated by hundreds of source lines in a unified diff.
-    pub(super) fn section_rows(&self, row: usize) -> std::ops::Range<usize> {
+    pub fn section_rows(&self, row: usize) -> std::ops::Range<usize> {
         let next_hunk = self.section_starts.partition_point(|&start| start <= row);
         let first = self.section_starts[next_hunk - 1];
         let end = self
@@ -133,7 +225,7 @@ impl PatchText {
         first..end
     }
 
-    pub(super) fn excerpt_rows(&self, row: usize) -> std::ops::Range<usize> {
+    pub fn excerpt_rows(&self, row: usize) -> std::ops::Range<usize> {
         let std::ops::Range { start: first, end } = self.section_rows(row);
         if self.source_lines[first] == [0, 0] && self.review_rows.binary_search(&first).is_ok() {
             return first..end;
@@ -178,7 +270,7 @@ impl PatchPreview {
     }
 }
 
-pub(super) fn hunk_lines(header: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+pub fn hunk_lines(header: &str) -> Option<(std::ops::Range<usize>, std::ops::Range<usize>)> {
     static HUNK: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@").unwrap());
     let captures = HUNK.captures(header)?;
@@ -202,7 +294,7 @@ pub fn patch_text(raw: &str) -> PatchText {
     let mut section_starts = vec![0];
     let mut review_rows = Vec::new();
     let mut offset = 0i32;
-    let display = crate::widgets::display_text(raw);
+    let display = display_text(raw);
     let has_hunks = display.lines().any(|line| line.starts_with("@@ "));
     for line in display.lines() {
         if line.starts_with("diff --git ") {
@@ -317,7 +409,7 @@ pub struct Rect {
 /// A card's vertical extent in the unzoomed folder layout. Slots are ordered
 /// by column, then by path. Camera offsets and drawn pixel bounds never enter here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Slot {
+pub struct Slot {
     pub file: usize,
     pub column: usize,
     pub top: i64,
@@ -325,7 +417,7 @@ pub(super) struct Slot {
 }
 
 #[derive(Default)]
-pub(super) struct Navigation {
+pub struct Navigation {
     slots: Vec<Slot>,
     anchor: Option<i64>,
 }
@@ -438,6 +530,19 @@ mod tests {
         assert!(!is_spec("a/specification.rs"));
     }
     #[test]
+    fn searches_literal_unicode_code_without_matching_diff_gutters() {
+        let patch = patch_text("@@ -1 +1 @@\n-🦀 [é] old\n+🦀 [É] new [é]\n");
+        let hits: Vec<_> = patch.search(&diff_search("[é]").unwrap()).collect();
+        assert_eq!(
+            hits.iter()
+                .map(|hit| (hit.first, hit.last))
+                .collect::<Vec<_>>(),
+            vec![(2, 5), (2, 5), (10, 13)]
+        );
+        assert!(patch.search(&diff_search("@@").unwrap()).next().is_none());
+    }
+
+    #[test]
     fn nul_in_a_text_diff_keeps_search_and_tag_offsets_without_changing_the_raw_patch() {
         let file = FilePatch {
             status: "M".into(),
@@ -501,7 +606,7 @@ mod tests {
     #[test]
     fn type_change_compares_both_sections_without_counting_patch_headers() {
         let raw = "diff --git a/f b/f\ndeleted file mode 100644\n--- a/f\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\ndiff --git a/f b/f\nnew file mode 120000\n--- /dev/null\n+++ b/f\n@@ -0,0 +1 @@\n+target\n";
-        let hunks = super::super::patch_hunks(raw);
+        let hunks = patch_hunks(raw);
         assert_eq!(hunks.len(), 2);
         assert_eq!((hunks[0].additions, hunks[0].deletions), (0, 1));
         assert_eq!((hunks[1].additions, hunks[1].deletions), (1, 0));
@@ -597,4 +702,117 @@ mod tests {
         nav.set_layout(collapsed);
         assert_eq!(nav.step(1, "right"), Some(2));
     }
+}
+
+/// Active review scopes. A graph with no focused target never falls back to a file.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ReviewTarget {
+    EvidenceSelection,
+    EvidenceFile,
+    FlowBox(usize),
+    FolderFile,
+    NoTarget,
+}
+
+impl ReviewTarget {
+    pub fn resolve(selection: bool, evidence: bool, graph_box: Option<Option<usize>>) -> Self {
+        match (selection, evidence, graph_box) {
+            (true, _, _) => Self::EvidenceSelection,
+            (_, true, _) => Self::EvidenceFile,
+            (_, _, Some(Some(node))) => Self::FlowBox(node),
+            (_, _, Some(None)) => Self::NoTarget,
+            (_, _, None) => Self::FolderFile,
+        }
+    }
+}
+
+#[test]
+fn routes_review_key_to_the_active_surface_without_falling_back_from_a_graph() {
+    assert_eq!(
+        ReviewTarget::resolve(true, true, Some(Some(2))),
+        ReviewTarget::EvidenceSelection
+    );
+    assert_eq!(
+        ReviewTarget::resolve(false, true, Some(Some(2))),
+        ReviewTarget::EvidenceFile
+    );
+    assert_eq!(
+        ReviewTarget::resolve(false, false, Some(Some(2))),
+        ReviewTarget::FlowBox(2)
+    );
+    assert_eq!(
+        ReviewTarget::resolve(false, false, Some(None)),
+        ReviewTarget::NoTarget
+    );
+    assert_eq!(
+        ReviewTarget::resolve(false, false, None),
+        ReviewTarget::FolderFile
+    );
+}
+
+use std::ops::Range;
+
+#[derive(Default)]
+pub struct Hunk {
+    pub bytes: Range<usize>,
+    pub header: Range<usize>,
+    pub old: Range<usize>,
+    pub new: Range<usize>,
+    pub additions: usize,
+    pub deletions: usize,
+}
+
+/// Ranges point into the unmodified Git output, including each @@ header.
+pub fn patch_hunks(raw: &str) -> Vec<Hunk> {
+    patch_parts(raw)
+        .into_iter()
+        .filter(|h| !h.bytes.is_empty())
+        .collect()
+}
+
+pub fn patch_parts(raw: &str) -> Vec<Hunk> {
+    let mut parts = Vec::new();
+    let mut header = 0..0;
+    let mut in_hunk = false;
+    let mut offset = 0;
+    for line in raw.split_inclusive('\n') {
+        if line.starts_with("diff --git ") {
+            if !in_hunk && !header.is_empty() {
+                parts.push(Hunk {
+                    header,
+                    ..Default::default()
+                });
+            }
+            header = offset..offset;
+            in_hunk = false;
+        }
+        if line.starts_with("@@ ") {
+            if let Some((old, new)) = hunk_lines(line) {
+                parts.push(Hunk {
+                    header: header.clone(),
+                    bytes: offset..offset,
+                    old,
+                    new,
+                    ..Default::default()
+                });
+                in_hunk = true;
+            }
+        }
+        offset += line.len();
+        if in_hunk {
+            let hunk = parts.last_mut().unwrap();
+            hunk.bytes.end = offset;
+            hunk.additions += usize::from(line.starts_with('+'));
+            hunk.deletions += usize::from(line.starts_with('-'));
+        } else {
+            header.end = offset;
+        }
+    }
+    if !in_hunk {
+        parts.push(Hunk {
+            header,
+            ..Default::default()
+        });
+    }
+    parts
 }

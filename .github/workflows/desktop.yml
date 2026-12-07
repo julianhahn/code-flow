@@ -1,0 +1,209 @@
+name: Desktop
+
+on:
+  pull_request:
+    branches: [main, codex/rust-core-release, codex/native-desktop-updates]
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: windows-x64
+            runner: windows-2022
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Install Linux build libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev pkg-config
+      - name: Install macOS build libraries
+        if: runner.os == 'macOS'
+        run: brew install gtk+3 pkg-config
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: UCRT64
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gtk3
+            mingw-w64-ucrt-x86_64-pkgconf
+      - name: Configure Rust
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal
+            rustup override set stable-x86_64-pc-windows-gnu
+          else
+            rustup toolchain install stable --profile minimal
+            rustup override set stable
+          fi
+      - name: Configure Windows build libraries
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          bin=$(cygpath -w /ucrt64/bin)
+          printf '%s\n' "$bin" >> "$GITHUB_PATH"
+          printf 'PKG_CONFIG=%s/pkgconf.exe\nCARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=%s/gcc.exe\n' "$bin" "$bin" >> "$GITHUB_ENV"
+      - name: Test the Rust workspace
+        run: cargo test --workspace --release --locked
+        env:
+          XDG_STATE_HOME: ${{ runner.temp }}/code-flow-tests
+      - name: Prepare Windows screenshot directories
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/native-captures" | Out-Null
+          "CODE_FLOW_NATIVE_CAPTURES=$env:RUNNER_TEMP/native-captures" >> $env:GITHUB_ENV
+      - name: Package the native executable
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        shell: bash
+        run: bash scripts/package-desktop.sh "$PLATFORM"
+      - name: Test the offline desktop review service
+        shell: bash
+        run: |
+          binary=target/release/code-flow
+          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
+          python tests/desktop_service.py "$binary"
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Compare Windows renders with Storybook
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CODE_FLOW_CHROMIUM = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          npm --prefix desktop/storybook ci
+          npm --prefix desktop/storybook run build
+          npm --prefix desktop/storybook run capture -- "$env:RUNNER_TEMP/storybook-captures"
+          python -m pip install Pillow
+          python tests/visual/windows_parity.py "$env:RUNNER_TEMP/storybook-captures" "$env:CODE_FLOW_NATIVE_CAPTURES" "$env:RUNNER_TEMP/visual-comparisons"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/visual/windows_full_window.py "$env:RUNNER_TEMP/storybook-captures" "$env:RUNNER_TEMP/visual-comparisons" --package dist/code-flow-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-visual-comparisons
+          path: ${{ runner.temp }}/visual-comparisons
+          if-no-files-found: ignore
+      - name: Test the packaged Linux installer
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          work=$(mktemp -d)
+          tar -xzf dist/code-flow-linux-x64.tar.gz -C "$work"
+          XDG_BIN_HOME="$work/bin" XDG_DATA_HOME="$work/share" bash "$work/install-linux.sh"
+          cmp "$work/payload/code-flow" "$work/share/code-flow/bin/code-flow"
+          test -f "$work/share/code-flow/bin/desktop-install"
+          printf '{"op":"ping"}\n' | "$work/bin/code-flow" --desktop-service | jq -e '.ok.version'
+      - name: Test the packaged macOS installer
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          work=$(mktemp -d)
+          tar -xzf dist/code-flow-macos-arm64.tar.gz -C "$work"
+          bash "$work/install-macos.sh" "$work/Code Flow.app"
+          cmp "$work/payload/code-flow" "$work/Code Flow.app/Contents/MacOS/code-flow-native"
+          cmp "$work/payload/code-flow-appkit" "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
+          plutil -lint "$work/Code Flow.app/Contents/Info.plist"
+          codesign --verify "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
+          printf '{"op":"ping"}\n' | "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-service | jq -e '.ok.version'
+          XDG_STATE_HOME="$work/state" "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-smoke
+      - name: Test the packaged Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'code-flow-package-test'
+          Expand-Archive -LiteralPath 'dist/code-flow-windows-x64.zip' -DestinationPath $work
+          $gtk = Split-Path (Split-Path $env:PKG_CONFIG)
+          $destination = Join-Path $work 'installed'
+          $shortcut = & (Join-Path $work 'install-windows.ps1') -Name 'Code Flow CI' -GtkPrefix $gtk -Destination $destination
+          $packaged = (Get-FileHash -LiteralPath (Join-Path $work 'payload/code-flow.exe')).Hash
+          $installed = (Get-FileHash -LiteralPath (Join-Path $destination 'code-flow.exe')).Hash
+          if ($packaged -ne $installed) { throw 'Installed executable differs from the package.' }
+          $client = Join-Path $destination 'code-flow-winforms.exe'
+          if (!(Test-Path -LiteralPath $client)) { throw 'Missing Windows review client.' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.IconLocation -ne "$client,0") { throw 'The Start menu shortcut uses the wrong icon.' }
+          $gui = Start-Process -FilePath $client -ArgumentList '--desktop-smoke' -WindowStyle Hidden -PassThru
+          if (!$gui.WaitForExit(15000) -or $gui.ExitCode -ne 0) { throw 'Windows client startup failed.' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: code-flow-${{ matrix.platform }}
+          path: dist/code-flow-${{ matrix.platform }}.*
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish desktop assets
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: code-flow-*
+          path: dist
+          merge-multiple: true
+      - name: Attest the three downloads
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/code-flow-*
+      - name: Publish the three packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=(dist/code-flow-linux-x64.tar.gz dist/code-flow-macos-arm64.tar.gz dist/code-flow-windows-x64.zip)
+          for file in "${files[@]}"; do test -s "$file"; done
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            tag="build-$GITHUB_SHA"
+            options=(--prerelease --latest=false --target "$GITHUB_SHA")
+            title="Preview ${GITHUB_SHA:0:12}"
+          else
+            tag="$GITHUB_REF_NAME"
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            version=$(cargo metadata --locked --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "code-flow") | .version')
+            [[ "$tag" == "v$version" ]]
+            git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+            options=(--verify-tag)
+            title="Code Flow $tag"
+          fi
+          if gh release view "$tag" --json id >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" "${options[@]}" --title "$title" --generate-notes
+          fi

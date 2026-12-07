@@ -1,74 +1,13 @@
 //! Keep the pinned Git changes available independently of diagram generation.
-use super::{model::hunk_lines, review_flow::ReviewFlow, FilePatch, PatchText};
+use super::{
+    model::{patch_parts, Hunk},
+    review_flow::ReviewFlow,
+    FilePatch, PatchText,
+};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 mod locales;
-
-#[derive(Default)]
-pub(crate) struct Hunk {
-    pub bytes: Range<usize>,
-    header: Range<usize>,
-    pub old: Range<usize>,
-    pub new: Range<usize>,
-    pub additions: usize,
-    pub deletions: usize,
-}
-
-/// Ranges point into the unmodified Git output, including each @@ header.
-pub(crate) fn patch_hunks(raw: &str) -> Vec<Hunk> {
-    patch_parts(raw)
-        .into_iter()
-        .filter(|h| !h.bytes.is_empty())
-        .collect()
-}
-
-fn patch_parts(raw: &str) -> Vec<Hunk> {
-    let mut parts = Vec::new();
-    let mut header = 0..0;
-    let mut in_hunk = false;
-    let mut offset = 0;
-    for line in raw.split_inclusive('\n') {
-        if line.starts_with("diff --git ") {
-            if !in_hunk && !header.is_empty() {
-                parts.push(Hunk {
-                    header,
-                    ..Default::default()
-                });
-            }
-            header = offset..offset;
-            in_hunk = false;
-        }
-        if line.starts_with("@@ ") {
-            if let Some((old, new)) = hunk_lines(line) {
-                parts.push(Hunk {
-                    header: header.clone(),
-                    bytes: offset..offset,
-                    old,
-                    new,
-                    ..Default::default()
-                });
-                in_hunk = true;
-            }
-        }
-        offset += line.len();
-        if in_hunk {
-            let hunk = parts.last_mut().unwrap();
-            hunk.bytes.end = offset;
-            hunk.additions += usize::from(line.starts_with('+'));
-            hunk.deletions += usize::from(line.starts_with('-'));
-        } else {
-            header.end = offset;
-        }
-    }
-    if !in_hunk {
-        parts.push(Hunk {
-            header,
-            ..Default::default()
-        });
-    }
-    parts
-}
 
 #[derive(Default)]
 pub(super) struct GroupChanges {
@@ -110,7 +49,8 @@ impl FileChanges {
             }
         }
         // A metadata-only patch has one review item and no source coordinates.
-        if !self.evidence.is_empty() && patch.edited_lines(false).next().is_none()
+        if !self.evidence.is_empty()
+            && patch.edited_lines(false).next().is_none()
             && patch.edited_lines(true).next().is_none()
         {
             rows.extend(all);
@@ -299,8 +239,15 @@ impl ChangeIndex {
                             .flatten()
                     }) {
                         let patch = &patches[file];
-                        if let Some(rows) = super::behavior_inspector::BehaviorInspector::anchor_rows(patch, anchor.line, base) {
-                            for &row in patch.review_rows().iter().filter(|row| rows.contains(*row)) {
+                        if let Some(rows) =
+                            super::behavior_inspector::BehaviorInspector::anchor_rows(
+                                patch,
+                                anchor.line,
+                                base,
+                            )
+                        {
+                            for &row in patch.review_rows().iter().filter(|row| rows.contains(*row))
+                            {
                                 for side in [true, false] {
                                     if let Some(line) = patch.source_line(row, side) {
                                         direct[group].insert((file, side, line));
@@ -482,10 +429,7 @@ mod tests {
                 .collect::<String>()
         };
         assert_eq!(balance[1].direct_lines, 2);
-        assert_eq!(
-            drawn_rows(&balance[1]),
-            "-oldFallback()\n+fallback()\n"
-        );
+        assert_eq!(drawn_rows(&balance[1]), "-oldFallback()\n+fallback()\n");
         assert_eq!(modal[1].direct_lines, 2); // both sides of the replacement, through the old path
         assert_eq!(drawn_rows(&modal[1]), "");
         assert_eq!(
@@ -495,12 +439,17 @@ mod tests {
         assert_eq!(drawn_rows(&modal[2]), "old mode 100644\nnew mode 100755\n");
         let review_rows = |entry: &FileChanges| {
             let patch = &patches[entry.file];
-            entry.evidence_review_rows(patch).into_iter()
+            entry
+                .evidence_review_rows(patch)
+                .into_iter()
                 .map(|row| (patch.source_line(row, true), patch.source_line(row, false)))
                 .collect::<Vec<_>>()
         };
         assert!(review_rows(&modal[1]).is_empty());
-        assert_eq!(review_rows(&balance[1]), [(Some(80), None), (None, Some(80))]);
+        assert_eq!(
+            review_rows(&balance[1]),
+            [(Some(80), None), (None, Some(80))]
+        );
         assert_eq!(review_rows(&modal[2]), [(None, None)]);
         for group in &result.groups {
             let mapped: usize = group

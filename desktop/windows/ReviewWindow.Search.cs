@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+sealed partial class ReviewWindow
+{
+    readonly Timer searchTimer = new Timer { Interval = 180 };
+    readonly RowStyle searchHeight = new RowStyle(SizeType.Absolute, 0);
+    readonly TextBox searchEntry = new TextBox { MaxLength = 512, BorderStyle = BorderStyle.None,
+        AccessibleName = "Search changed text" };
+    readonly Label searchCount = new Label { Dock = DockStyle.Top, Height = 25, Margin = Padding.Empty,
+        TextAlign = ContentAlignment.MiddleCenter, Font = ReviewStyle.Mono, Tag = "panel", AccessibleName = "Search results" };
+    TableLayoutPanel searchBar;
+    Button searchPrevious, searchNext;
+    int searchVersion;
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+    static extern IntPtr SetSearchCue(IntPtr window, int message, IntPtr alwaysShow, string text);
+
+    void SetupDiffSearch(TableLayoutPanel reader)
+    {
+        searchBar = Row(0, 94, 65, 53, 56);
+        searchBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
+        searchBar.Padding = new Padding(9, 6, 9, 3);
+        searchBar.Tag = "panel";
+        searchBar.Visible = false;
+        Fill(searchBar, Entry(searchEntry), 0, 29);
+        searchBar.Controls.Add(searchCount, 1, 0);
+        searchPrevious = Compact("Previous", 60, () => SearchDiff(-1));
+        searchNext = Compact("Next", 48, () => SearchDiff(1));
+        searchBar.Controls.Add(searchPrevious, 2, 0);
+        searchBar.Controls.Add(searchNext, 3, 0);
+        searchBar.Controls.Add(Compact("Close", 52, CloseDiffSearch), 4, 0);
+        reader.Controls.Add(searchBar, 0, 4);
+        searchEntry.HandleCreated += (sender, e) =>
+            SetSearchCue(searchEntry.Handle, 0x1501, new IntPtr(1), "Search changed text");
+        searchEntry.TextChanged += (sender, e) => ScheduleDiffSearch();
+        searchTimer.Tick += (sender, e) => { if (!busy) SearchDiff(0); };
+        SetSearchCount("0 matches", false);
+    }
+
+    void OpenDiffSearch()
+    {
+        if (visualState == null || home.Visible) return;
+        RememberFlowPosition();
+        searchHeight.Height = 40;
+        searchBar.Show();
+        searchEntry.Focus();
+        searchEntry.SelectAll();
+    }
+
+    void CloseDiffSearch()
+    {
+        searchHeight.Height = 0;
+        searchBar.Hide();
+        searchEntry.Clear();
+        searchTimer.Stop();
+        codeSurface.ShowSearchMatch(-1);
+        if (diff.Visible) diff.Select(diff.SelectionStart, 0);
+        if (!home.Visible) surface.Focus();
+    }
+
+    void SetSearchCount(string text, bool canNavigate)
+    {
+        searchCount.Text = text;
+        searchCount.AccessibleDescription = text;
+        searchPrevious.Enabled = searchNext.Enabled = canNavigate;
+    }
+
+    void ScheduleDiffSearch()
+    {
+        searchVersion++;
+        if (!searchBar.Visible) return;
+        searchTimer.Stop();
+        codeSurface.ShowSearchMatch(-1);
+        if (searchEntry.Text.Length == 0) SetSearchCount("0 matches", false);
+        else {
+            SetSearchCount("Searching…", false);
+            searchTimer.Start();
+        }
+    }
+
+    void SearchDiff(int direction, Action after = null)
+    {
+        if (busy || !searchBar.Visible || searchEntry.Text.Length == 0) return;
+        if (searchTimer.Enabled) direction = 0;
+        searchTimer.Stop();
+        int version = searchVersion;
+        var request = Request("search", "query", searchEntry.Text);
+        request["direction"] = direction;
+        if (showingFolderMap) request["visible_file"] = index;
+        if (folderKey != null) request["known_folder"] = folderKey;
+        Send(request, result => {
+            if (!searchBar.Visible || searchVersion != version || result == null) return;
+            var review = Value(result, "review") as Dictionary<string, object>;
+            if (review != null) Render(review);
+            var hit = Value(result, "hit") as Dictionary<string, object>;
+            if (hit == null) {
+                SetSearchCount("0 matches", false);
+            } else {
+                SetSearchCount(Field(result, "position") + " / " + Field(result, "total"), true);
+                int row = Convert.ToInt32(Value(hit, "row"));
+                int first = Convert.ToInt32(Value(hit, "first"));
+                int last = Convert.ToInt32(Value(hit, "last"));
+                if (editorTarget != null) editorTarget["line"] = Value(result, "head_line");
+                codeSurface.ShowSearchMatch(row, first, last);
+                if (diff.Visible && row < diff.Lines.Length) {
+                    int gutter = Convert.ToInt32(Value(result, "gutter"));
+                    string line = diff.Lines[row];
+                    int start = DiffSurface.Utf16Index(line, gutter + first);
+                    int end = DiffSurface.Utf16Index(line, gutter + last);
+                    diff.HideSelection = false;
+                    diff.Select(diff.GetFirstCharIndexFromLine(row) + start, end - start);
+                    diff.ScrollToCaret();
+                }
+            }
+            if (after != null) after();
+        }, false, () => {
+            if (searchBar.Visible && searchVersion == version && searchCount.Text == "Searching…")
+                SetSearchCount("Search failed", false);
+        });
+    }
+
+    protected override bool ProcessCmdKey(ref Message message, Keys keys)
+    {
+        if (keys == (Keys.Control | Keys.F) && visualState != null && !home.Visible) {
+            OpenDiffSearch();
+            return true;
+        }
+        if (searchBar.Visible && keys == Keys.Escape) {
+            CloseDiffSearch();
+            return true;
+        }
+        if (searchEntry.ContainsFocus && (keys == Keys.Enter || keys == (Keys.Shift | Keys.Enter))) {
+            SearchDiff(keys == Keys.Enter ? 1 : -1);
+            return true;
+        }
+        return base.ProcessCmdKey(ref message, keys);
+    }
+}

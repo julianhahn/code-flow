@@ -1,5 +1,12 @@
 # Code Flow instructions
 
+## Shared Rust core
+
+- Put reusable review models, deterministic rules, controller decisions, and model-output validation in `crates/core`. Keep that crate free of GUI toolkits and platform APIs.
+- Let clients render state and map native input to shared actions. Put Git, filesystem, network, agent-process, and desktop integration behind host adapters.
+- Preserve flow data formats and approval semantics across clients. Test a shared rule in Rust and exercise its normal entry point in a client when needed.
+- Build and test the workspace on Linux, macOS, and Windows before publishing desktop packages. Keep preview builds distinct from stable releases.
+
 ## macOS and Linux are both required
 
 Every feature, fix, setup step, and instruction must work on both macOS and Linux.
@@ -21,3 +28,5 @@ After installing a Code Flow update, close any running instance gracefully and l
 ## Review UI changes visually
 
 Before changing an existing screen, capture or inspect a screenshot of the current UI. After changing it, capture and inspect fresh screenshots of the normal and affected interaction states. Check layout, labels, and control shape against the user’s request, and refine the UI before handing it back.
+
+For the Windows client, compare full-window Storybook and native screenshots with the same fixture, viewport, theme, and sidebar state before marking a screen complete. Component comparisons alone do not verify the layout of a screen.
