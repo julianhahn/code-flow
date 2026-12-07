@@ -8,14 +8,20 @@ id="${CODE_FLOW_DESKTOP_ID:-code-flow}"
 [[ "$id" =~ ^[a-zA-Z0-9_-]+$ ]] || { echo 'Invalid desktop ID.' >&2; exit 2; }
 [[ "$app" = *.app ]] || { echo 'Specify an application path ending in .app.' >&2; exit 2; }
 [[ ! -e "$app" ]] || { echo "$app already exists. Choose another destination." >&2; exit 1; }
-payload="$root/payload/code-flow"
-if [[ ! -x "$payload" ]]; then
-    cargo build --locked --release --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
-    payload="$root/target/release/code-flow"
-fi
 mkdir -p "$(dirname "$app")"
 stage=$(mktemp -d "$(dirname "$app")/.code-flow.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
+payload="$root/payload/code-flow"
+appkit="$root/payload/code-flow-appkit"
+packaged=true
+if [[ ! -x "$payload" ]]; then
+    packaged=false
+    cargo build --locked --release --no-default-features --bin code-flow \
+        --manifest-path "$root/Cargo.toml" --target-dir "$root/target"
+    payload="$root/target/release/code-flow"
+    appkit="$stage/code-flow-appkit"
+    bash "$root/scripts/build-macos-appkit.sh" "$appkit"
+fi
 bundle="$stage/Code Flow.app"
 resources="$bundle/Contents/Resources"
 iconset="$stage/code-flow.iconset"
@@ -50,9 +56,11 @@ plutil -replace CFBundleName -string "$display_name" "$bundle/Contents/Info.plis
 plutil -replace CFBundleDisplayName -string "$display_name" "$bundle/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string "dev.julianhahn.$id.rust" "$bundle/Contents/Info.plist"
 cp "$payload" "$bundle/Contents/MacOS/code-flow-native"
-if [[ -x "$root/payload/code-flow-appkit" ]]; then
-    cp "$root/payload/code-flow-appkit" "$bundle/Contents/MacOS/code-flow-appkit"
-    touch "$bundle/Contents/MacOS/desktop-install"
+if [[ -x "$appkit" ]]; then
+    cp "$appkit" "$bundle/Contents/MacOS/code-flow-appkit"
+    if "$packaged"; then
+        touch "$bundle/Contents/MacOS/desktop-install"
+    fi
 fi
 {
     echo '#!/bin/bash'

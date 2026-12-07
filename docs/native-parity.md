@@ -23,7 +23,14 @@ A package can build and open while its client still has gaps. Use this checklist
 ## Current coverage boundaries
 
 - **Windows:** The CI suite compares real WinForms and GPU renders with Storybook. Fixture captures cover static and selected interaction states. Visible recordings are a separate check.
-- **macOS:** AppKit currently has a native file/step list and code pane. It still needs the Storybook flow map, PR overview workspace, and full comparison and interaction captures.
+- **macOS:** The AppKit window renders the Storybook review workspace in WebKit. It uses the shared Rust service for discovery, review state, traversal, approvals, and agent actions. The packaged fixture covers the flow and folder maps, code search, sidebar, divider, PR draft and edit preview, and refresh. Capture and recording commands are below.
 - **Linux:** The GTK client uses the shared Rust review model. Its existing visual tests cover the GTK layout and motion. Full-window comparisons to the current Storybook and a complete interaction record are still needed.
 
 Use [Storybook](../desktop/storybook/README.md) to reproduce visual references and the [desktop workflow](../.github/workflows/desktop.yml) for build, test and package checks.
+
+
+## macOS packaged fixture
+
+Build an archive with `bash scripts/package-desktop.sh macos-arm64` and install it to a separate application bundle. The installer uses the same Pi and command search settings as the installing shell. Linux continues to use the GTK fixture documented in [visual regression](../tests/visual/README.md).
+
+From the repository root, run `python3 tests/visual/macos_capture.py APP OUTPUT` with the installed bundle path and an output directory. This uses the shared offline Git fixture and captures the installed client's full 1920 × 1009 content area. Add `--wide` to capture the chat and resized divider at 3840 × 2160. Use `--record` without an output directory to pause between the same actions for a window recording. Use `--stress` without an output directory for the 123-file pan and selection check.

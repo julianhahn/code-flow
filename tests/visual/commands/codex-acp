@@ -23,13 +23,23 @@ for line in sys.stdin:
         })
     elif method == "session/prompt":
         text = params["prompt"][0]["text"]
-        if not text.endswith("What changed in this PR?"):
+        if text.startswith("Propose a focused edit"):
+            if '"file":"pkgs/docs-worker/src/publish.ts"' not in text:
+                send(id=request_id, error={"code": -32602, "message": "Unexpected fixture edit file"})
+                continue
+            response = json.dumps({"replacement": "export const publish = () => true;\n"
+                                                  "export const publicationMessage = 'Published';\n"})
+        elif text.endswith("Please add a publication message to this file."):
+            response = 'CODE_FLOW_DRAFT: {"request":"Add a publication message."}'
+        elif text.endswith("What changed in this PR?"):
+            response = "This PR adds document publishing."
+        else:
             send(id=request_id, error={"code": -32602, "message": "Unexpected fixture review question"})
             continue
         send(method="session/update", params={
             "sessionId": params["sessionId"],
             "update": {"sessionUpdate": "agent_message_chunk", "content": {
-                "type": "text", "text": "This PR adds document publishing.",
+                "type": "text", "text": response,
             }},
         })
         send(id=request_id, result={"stopReason": "end_turn"})

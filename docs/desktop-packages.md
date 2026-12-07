@@ -8,11 +8,13 @@ Download the package for your operating system and CPU from the Desktop workflow
 | macOS Apple silicon | AppKit with a toolkit-independent Rust host. Run `bash install-macos.sh` to create the Finder launcher. |
 | Windows x64 | WinForms and Direct3D. Run `.\install-windows.ps1` in PowerShell to create the Start menu shortcut. |
 
-The AppKit and Windows clients use the same Rust review service. Their packaged host runs without the GTK runtime. The Linux client runs GTK. See the [parity checklist](native-parity.md) for the current client coverage.
+The macOS AppKit window hosts the Storybook review workspace in WebKit. The macOS and Windows clients use the same Rust review service. Their packaged host runs without the GTK runtime. The Linux client runs GTK. See the [parity checklist](native-parity.md) for the current client coverage.
 
 Install a preview in a separate location to keep your usual app available. The macOS installer accepts a destination ending in `.app`. The Linux installer uses `CODE_FLOW_DESKTOP_ID` and `CODE_FLOW_DESKTOP_NAME`. The Windows installer accepts `-Name` and `-Destination`. Review data and preferences are stored outside the app.
 
 ## Builds and releases
+
+The macOS source installer builds the same AppKit and WebKit client as the packaged installer. Source builds require Node.js and the Swift compiler. Linux source and packaged installations use the GTK client.
 
 The public repository uses standard GitHub-hosted runners to test the Rust workspace and build all three packages. A successful push to `main` publishes a commit-specific preview release. A `vMAJOR.MINOR.PATCH` tag on a commit in `main` publishes a stable release when the tag matches the app version in `Cargo.toml`.
 
