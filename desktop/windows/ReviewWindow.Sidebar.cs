@@ -117,15 +117,27 @@ sealed partial class ReviewWindow
         if (reveal) conversation.ScrollControlIntoView(card.Controls[0]);
     }
 
+    static string CancelMarker(string token)
+    {
+        return Path.Combine(Path.GetTempPath(), "code-flow-cancel-" + token);
+    }
+
+    bool RequestCancellation(string token)
+    {
+        if (token == null) return false;
+        try {
+            File.WriteAllText(CancelMarker(token), "");
+            status.Text = "Stopping…";
+            return true;
+        } catch (IOException error) {
+            status.Text = error.Message;
+            return false;
+        }
+    }
+
     void StopChat()
     {
-        if (chatToken == null) return;
-        var marker = Path.Combine(Path.GetTempPath(), "code-flow-cancel-" + chatToken);
-        try {
-            File.WriteAllText(marker, "");
-            stopChat.Enabled = false;
-            status.Text = "Stopping…";
-        } catch (IOException error) { status.Text = error.Message; }
+        if (RequestCancellation(chatToken)) stopChat.Enabled = false;
     }
 
     void AlignSidebar()
@@ -168,7 +180,7 @@ sealed partial class ReviewWindow
             if (proposal.Length > 0) ShowDraft(Field(data, "target"), proposal);
         }, true, () => {
             if (chatToken != null) {
-                try { File.Delete(Path.Combine(Path.GetTempPath(), "code-flow-cancel-" + chatToken)); }
+                try { File.Delete(CancelMarker(chatToken)); }
                 catch (IOException) { }
             }
             chatToken = null;

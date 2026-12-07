@@ -43,9 +43,13 @@ __declspec(dllexport) MapHit cf_map_hit(HWND window, float x, float y);
 __declspec(dllexport) void cf_diff_begin(HWND window);
 __declspec(dllexport) void cf_diff_row(HWND window, LPCWSTR number, LPCWSTR sign, LPCWSTR text, int kind);
 __declspec(dllexport) void cf_diff_token(HWND window, int row, int first, int last, int kind);
+__declspec(dllexport) void cf_diff_set_font_size(HWND window, int pixels);
 __declspec(dllexport) void cf_diff_focus(HWND window, int row);
 __declspec(dllexport) void cf_diff_match(HWND window, int row, int first, int last);
 __declspec(dllexport) void cf_diff_scroll(HWND window, float dx, float dy);
+// 0 outside the tracks, 1 vertical, 2 horizontal.
+__declspec(dllexport) int cf_diff_scrollbar_at(HWND window, float x, float y);
+__declspec(dllexport) void cf_diff_drag_scrollbar(HWND window, int axis, float coordinate, BOOL begin);
 __declspec(dllexport) TextHit cf_diff_hit(HWND window, float x, float y);
 __declspec(dllexport) void cf_diff_select(HWND window, int first_row, int first_column, int last_row, int last_column);
 __declspec(dllexport) BOOL cf_map_capture(HWND window, LPCWSTR path);

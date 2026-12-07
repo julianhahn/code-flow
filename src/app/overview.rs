@@ -26,6 +26,9 @@ impl App {
                 button.connect_clicked(clone!(@weak app => move |_| {
                     app.mode.set_active(Some(if is_pr {1} else {0}));
                     (if is_pr {&app.pr} else {&app.branch}).set_text(&item.value);
+                    if let Some(base) = &item.base {
+                        app.base.set_text(base);
+                    }
                     app.load();
                 }));
                 panel.pack_start(&button, false, false, 0);
@@ -86,6 +89,7 @@ impl App {
                 mode: "pr".into(),
                 value: num.to_string(),
                 title: field("title").into(),
+                base: None,
             });
             add(&format!("PULL REQUEST  #{num}"), &["eyebrow"]);
             add(field("title"), &["review-title"]);
@@ -152,6 +156,7 @@ impl App {
                 mode: "branch".into(),
                 value: branch.clone(),
                 title: branch.clone(),
+                base: Some(self.base.text().to_string()),
             });
             add(branch, &[]);
             add("No pull request found for this branch.", &[]);

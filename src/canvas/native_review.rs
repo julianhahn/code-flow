@@ -1,10 +1,11 @@
 use super::{
-    behavior_graph::ordered_nodes, flow_patch::FlowPatch, model::patch_text,
+    behavior_graph::ordered_nodes, code_preferences, flow_patch::FlowPatch, model::patch_text,
     review_flow::ReviewFlow, review_position::ReviewPosition, session::ReviewSession, PatchText,
 };
 use crate::{
     backend::{self, Review, ViewKind},
     desktop_update,
+    review_sources::{self, Recent},
 };
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -106,6 +107,29 @@ impl Board {
             }
         };
         Self::from_review(selection, review, pr, bundle.as_deref())
+    }
+
+    fn remember(&self) -> io::Result<()> {
+        let entry = if let Some(pr) = self.selection.pr {
+            Recent {
+                mode: "pr".into(),
+                value: pr.to_string(),
+                title: self
+                    .pr_metadata
+                    .as_ref()
+                    .and_then(|metadata| metadata["title"].as_str())
+                    .map_or_else(|| format!("Pull request #{pr}"), str::to_owned),
+                base: None,
+            }
+        } else {
+            Recent {
+                mode: "branch".into(),
+                value: self.selection.branch.clone(),
+                title: self.selection.branch.clone(),
+                base: Some(self.selection.base.clone()),
+            }
+        };
+        review_sources::remember_recent(&backend::state_dir(), entry)
     }
 
     fn from_review(
@@ -598,6 +622,7 @@ impl Board {
         });
         json!({
             "pr": self.selection.pr, "branch": self.selection.branch, "base": self.selection.base,
+            "code_font_size": code_preferences::font_size(&backend::state_dir()),
             "light_mode": fs::read_to_string(backend::state_dir().join("appearance"))
                 .map_or(true, |appearance| appearance.trim() == "light"),
             "head": self.review.head, "base_oid": self.review.base, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
@@ -1003,9 +1028,19 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 serde_json::from_value(request.clone())?
             };
             let next = Board::open(selection)?;
-            let state = next.snapshot(request);
+            let mut state = next.snapshot(request);
+            if let Err(error) = next.remember() {
+                eprintln!("Could not save recent reviews: {error}");
+                state["recent_warning"] = json!("Could not save recent reviews.");
+            }
             *board = Some(next);
             Ok(state)
+        }
+        Some("code-font-size") => {
+            let size = request["size"].as_i64().and_then(|size| i32::try_from(size).ok())
+                .context("Choose a code font size.")?;
+            code_preferences::save_font_size(&backend::state_dir(), size)?;
+            Ok(json!({"size": size}))
         }
         Some("theme") => {
             let path = backend::state_dir().join("appearance");
@@ -1027,7 +1062,10 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             }
             let settings =
                 backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
-            let bytes = cancellable_chat(request, |cancel| {
+            let bytes = cancellable_operation(request, |cancel| {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    bail!("Diagram generation stopped.");
+                }
                 backend::authored::generate(
                     &backend::review_root(),
                     &current.review,
@@ -1124,14 +1162,16 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 "column": found.column, "source": found.source
             }))))
         }
-        Some("recent") => {
-            let path = backend::state_dir().join("recent-selections.json");
-            let recent = match fs::read(path) {
-                Ok(content) => serde_json::from_slice::<Value>(&content)?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => json!([]),
-                Err(error) => return Err(error.into()),
-            };
-            Ok(json!({"recent": recent}))
+        Some("recent") => Ok(json!({
+            "recent": review_sources::read_recent(&backend::state_dir())?
+        })),
+        Some("branch-options") => {
+            let (branches, base) =
+                backend::branches(&backend::review_root(), request["fetch"] == true)
+                    .map_err(anyhow::Error::msg)?;
+            let matches =
+                review_sources::fuzzy(request["query"].as_str().unwrap_or_default(), &branches);
+            Ok(json!({"options": matches.into_iter().take(100).collect::<Vec<_>>(), "base": base}))
         }
         Some("history") => {
             let board = board.as_ref().context("Open a review first.")?;
@@ -1193,7 +1233,7 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
         }
         Some("ask") => {
             let board = board.as_mut().context("Open a review first.")?;
-            cancellable_chat(request, |cancel| board.ask(request, cancel))
+            cancellable_operation(request, |cancel| board.ask(request, cancel))
         }
         Some("push") => board.as_mut().context("Open a review first.")?.push(),
         Some(_) => board
@@ -1204,19 +1244,19 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
     }
 }
 
-fn cancellable_chat<T>(request: &Value, work: impl FnOnce(&AtomicBool) -> Result<T>) -> Result<T> {
+fn cancellable_operation<T>(request: &Value, work: impl FnOnce(&AtomicBool) -> Result<T>) -> Result<T> {
     use std::{
         sync::{atomic::Ordering, mpsc},
         time::Duration,
     };
-    let cancel = AtomicBool::new(false);
     let Some(token) = request["cancel_token"]
         .as_str()
         .filter(|token| token.len() == 32 && token.bytes().all(|byte| byte.is_ascii_hexdigit()))
     else {
-        return work(&cancel);
+        return work(&AtomicBool::new(false));
     };
     let flag = std::env::temp_dir().join(format!("code-flow-cancel-{token}"));
+    let cancel = AtomicBool::new(flag.is_file());
     let result = std::thread::scope(|scope| {
         let (done, monitor) = mpsc::channel::<()>();
         let marker = &flag;

@@ -59,7 +59,7 @@ export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
 export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
   fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
-  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"})] : input("Pull request", "27698"),
+  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : input("Pull request", "27698"),
   button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
   bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
       : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
@@ -286,6 +286,33 @@ export function fixtureFolders(filtered = false, dark = false, search = false) {
     node("div", "review-workspace", map, inspector));
 }
 
+export function fixtureGenerating() {
+  const view = fixtureReview(false);
+  const bars = view.querySelectorAll(".status-bar > .bar");
+  bars[1].insertBefore(code("Generating diagrams…"), bars[1].lastElementChild);
+  bars[2].append(node("span", "fixture-generation-gap"), button("Stop generation"));
+  return view;
+}
+
+export function fixtureLargeDiff() {
+  const view = fixtureReview(false);
+  view.querySelector(".code-pane .diff").classList.add("fixture-large-diff");
+  return view;
+}
+
+export function fixtureScrollableDiff() {
+  const view = fixtureReview(false);
+  const target = view.querySelector(".code-pane .diff");
+  const source = "const publishDocument = (document) => publishWithDocuments(document, { mode: '" + "x".repeat(126) + "' });";
+  const sample = Array.from({length: 85}, (_, index) => ({
+    number: String(index + 1), sign: "+", kind: "inserted", text: source,
+  }));
+  target.replaceChildren(...fixtureDiff(sample, []), node("div", "fixture-scrollbar vertical"),
+    node("div", "fixture-scrollbar horizontal"));
+  target.classList.add("fixture-scrollable-diff");
+  return view;
+}
+
 export function fixtureScreen(view) {
   const title = view === "dashboard" ? "Recent reviews" : view === "overview" ? "Review overview" : "Changed files";
   const detail = view === "dashboard" ? "Open a pull request or branch to start a review."
@@ -353,6 +380,22 @@ function fixtureSidebar(tab) {
 }
 
 export function fixtureDialog(kind) {
+  if (kind === "code-options") {
+    const controls = node("section", "fixture-dialog fixture-code-options",
+      heading("Code options"),
+      node("label", "bar", "Code font size", grow(), Object.assign(input("Code font size in pixels", "18"), {type: "number", min: 8, max: 24})),
+      node("label", "bar", Object.assign(node("input", ""), {type: "checkbox"}), "Use text view"),
+      bar(grow(), button("Cancel"), button("Apply", "primary")));
+    return node("div", "review-overlay-host", fixtureLargeDiff(), node("div", "screen-modal", controls));
+  }
+  if (kind === "branch-picker") {
+    const controls = node("section", "fixture-dialog fixture-branch-picker",
+      heading("Browse branches"), input("Find a branch"),
+      body("Type part of a branch name."),
+      node("div", "fixture-branch-results", node("div", "", "origin/feature/publishing")),
+      bar(grow(), button("Fetch"), button("Cancel"), button("Use branch", "primary")));
+    return node("div", "review-overlay-host", fixtureReview(false), node("div", "screen-modal", controls));
+  }
   if (kind === "map-options") {
     const controls = node("section", "fixture-dialog fixture-map-options",
       heading("Map options"),

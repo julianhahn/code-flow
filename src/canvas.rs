@@ -4,6 +4,7 @@ mod behavior_graph;
 mod behavior_inspector;
 mod box_review;
 mod change_pane;
+mod code_preferences;
 mod code_selection;
 mod definition_view;
 mod diff_syntax;

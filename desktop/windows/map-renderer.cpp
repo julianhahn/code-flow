@@ -57,9 +57,15 @@ struct Card {
     }
 };
 
-constexpr float code_height = 18.0f;
+constexpr float default_code_size = 13.0f;
 constexpr float code_gutter = 68.0f;
 constexpr float code_top = 4.0f;
+constexpr float scroll_track = 12.0f;
+
+struct Scrollbars {
+    D2D1_SIZE_F content_view;
+    float max_x, max_y;
+};
 
 struct Token {
     DWRITE_TEXT_RANGE range;
@@ -98,7 +104,10 @@ struct Renderer {
     bool full_connections = false;
     int diff_focus = -1;
     int match_row = -1, match_first = 0, match_last = 0;
-    float diff_width = 0, scroll_x = 0, scroll_y = 0;
+    size_t widest_code_row = 0;
+    float code_size = default_code_size, scroll_x = 0, scroll_y = 0;
+    float code_height() const { return code_size + 5.0f; }
+    float scrollbar_grab = 0;
     TextHit selection_start{-1, 0}, selection_end{-1, 0};
     ComPtr<ID3D11Device> graphics;
     ComPtr<ID3D11DeviceContext> immediate;
@@ -110,7 +119,7 @@ struct Renderer {
     ComPtr<ID2D1StrokeStyle> dashed;
     ComPtr<ID2D1BitmapBrush> background;
     ComPtr<IDWriteFactory> fonts;
-    ComPtr<IDWriteTextFormat> title_format, body_format, meta_format, code_format, gutter_format, sign_format;
+    ComPtr<IDWriteTextFormat> title_format, body_format, meta_format, code_format, diff_format, gutter_format, sign_format;
     std::vector<Card> cards;
     Layout evidence_title, evidence_summary, evidence_action;
     float evidence_x = 0, evidence_y = 0;
@@ -162,11 +171,8 @@ struct Renderer {
                 FAILED(hr = make_format(design::titleSize, DWRITE_FONT_WEIGHT_BOLD, &title_format)) ||
                 FAILED(hr = make_format(design::metaSize, DWRITE_FONT_WEIGHT_NORMAL, &meta_format)) ||
                 FAILED(hr = make_format(design::bodySize, DWRITE_FONT_WEIGHT_NORMAL, &body_format)) ||
-                FAILED(hr = make_format(13, DWRITE_FONT_WEIGHT_NORMAL, &code_format, L"Consolas")) ||
-                FAILED(hr = make_format(12, DWRITE_FONT_WEIGHT_NORMAL, &gutter_format, L"Consolas")) ||
-                FAILED(hr = make_format(12, DWRITE_FONT_WEIGHT_NORMAL, &sign_format, L"Consolas"))) return hr;
-            gutter_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
-            sign_format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+                FAILED(hr = make_format(default_code_size, DWRITE_FONT_WEIGHT_NORMAL, &code_format, L"Consolas")) ||
+                FAILED(hr = set_code_formats(code_size))) return hr;
         }
         body_format->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         body_format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, 19.0f, 15.0f);
@@ -187,6 +193,35 @@ struct Renderer {
             (*format)->SetTrimming(&trimming, ellipsis.Get());
         }
         return S_OK;
+    }
+
+    HRESULT set_code_formats(float size) {
+        ComPtr<IDWriteTextFormat> text, gutter, sign;
+        HRESULT hr;
+        if (FAILED(hr = make_format(size, DWRITE_FONT_WEIGHT_NORMAL, &text, L"Consolas")) ||
+            FAILED(hr = make_format(size - 1, DWRITE_FONT_WEIGHT_NORMAL, &gutter, L"Consolas")) ||
+            FAILED(hr = make_format(size - 1, DWRITE_FONT_WEIGHT_NORMAL, &sign, L"Consolas"))) return hr;
+        gutter->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING);
+        sign->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        diff_format = std::move(text);
+        gutter_format = std::move(gutter);
+        sign_format = std::move(sign);
+        return S_OK;
+    }
+
+    void update_code_size(float size) {
+        size = std::clamp(size, 8.0f, 24.0f);
+        if (size == code_size || FAILED(set_code_formats(size))) return;
+        const float former_size = code_size, former_height = code_height();
+        code_size = size;
+        scroll_y *= code_height() / former_height;
+        scroll_x *= code_size / former_size;
+        for (auto &row : code_rows) {
+            row.number = {};
+            row.sign = {};
+            row.text = {};
+        }
+        clamp_diff();
     }
 
     Layout layout(const std::wstring &value, IDWriteTextFormat *format, float max_width, float row_height, bool wrap = false) {
@@ -502,19 +537,75 @@ struct Renderer {
 
     void prepare_row(DiffRow &row) {
         if (row.text.text) return;
-        row.number = layout(row.number_value, gutter_format.Get(), 44, code_height);
-        row.sign = layout(row.sign_value, sign_format.Get(), 24, code_height);
-        row.text = layout(row.value, code_format.Get(), 32768, code_height);
+        row.number = layout(row.number_value, gutter_format.Get(), 44, code_height());
+        row.sign = layout(row.sign_value, sign_format.Get(), 24, code_height());
+        row.text = layout(row.value, diff_format.Get(), 32768, code_height());
         if (row.kind == 3 && row.text.text)
             row.text.text->SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, {0, static_cast<UINT32>(row.value.size())});
         for (const auto &token : row.tokens) paint_token(row, token);
     }
 
+    Scrollbars diff_scrollbars(D2D1_SIZE_F view) const {
+        const float total_y = code_rows.empty() ? 0 : code_rows.size() * code_height() + 2 * code_top;
+        const float total_x = widest_code_row * (8.0f * code_size / default_code_size) + code_gutter;
+        bool vertical = total_y > view.height;
+        const bool horizontal = total_x > view.width - (vertical ? scroll_track : 0);
+        if (horizontal) view.height = std::max(0.0f, view.height - scroll_track);
+        vertical = total_y > view.height;
+        if (vertical) view.width = std::max(0.0f, view.width - scroll_track);
+        return {view, horizontal ? std::max(0.0f, total_x - view.width) : 0.0f,
+            vertical ? std::max(0.0f, total_y - view.height) : 0.0f};
+    }
+
     void clamp_diff() {
-        auto view = viewport();
-        const float max_y = std::max(0.0f, code_rows.size() * code_height + 2 * code_top - view.height);
-        scroll_y = std::clamp(scroll_y, 0.0f, max_y);
-        scroll_x = std::clamp(scroll_x, 0.0f, std::max(0.0f, diff_width + code_gutter - view.width));
+        const auto bars = diff_scrollbars(viewport());
+        scroll_y = std::clamp(scroll_y, 0.0f, bars.max_y);
+        scroll_x = std::clamp(scroll_x, 0.0f, bars.max_x);
+    }
+
+    float thumb_length(float extent, float maximum) const {
+        if (extent <= 0) return 0;
+        return std::min(extent, std::max(28.0f, extent * extent / (extent + maximum)));
+    }
+
+    float thumb_start(float extent, float maximum, float scroll) const {
+        return (extent - thumb_length(extent, maximum)) * scroll / maximum;
+    }
+
+    void paint_diff_scrollbars(const Scrollbars &bars, D2D1_SIZE_F size) {
+        const auto &p = palette();
+        const auto view = bars.content_view;
+        constexpr float inset = 3.0f;
+        const auto thumb = dark ? 0x7d8ca0u : 0x8c9fb4u;
+        if (bars.max_x > 0) {
+            context->FillRectangle(RectF(0, view.height, size.width, size.height), color(p.canvas));
+            const float start = thumb_start(view.width, bars.max_x, scroll_x);
+            const float end = start + thumb_length(view.width, bars.max_x);
+            context->FillRoundedRectangle(RoundedRect(RectF(start, view.height + inset,
+                end, size.height - inset), 3, 3), color(thumb));
+        }
+        if (bars.max_y > 0) {
+            context->FillRectangle(RectF(view.width, 0, size.width, view.height), color(p.canvas));
+            const float start = thumb_start(view.height, bars.max_y, scroll_y);
+            const float end = start + thumb_length(view.height, bars.max_y);
+            context->FillRoundedRectangle(RoundedRect(RectF(view.width + inset, start,
+                size.width - inset, end), 3, 3), color(thumb));
+        }
+    }
+
+    bool move_diff_scrollbar(bool vertical, float cursor, bool begin) {
+        const auto bars = diff_scrollbars(viewport());
+        const float limit = vertical ? bars.max_y : bars.max_x;
+        const float extent = vertical ? bars.content_view.height : bars.content_view.width;
+        const float length = thumb_length(extent, limit);
+        if (limit <= 0 || extent <= length) return false;
+        float &scroll = vertical ? scroll_y : scroll_x;
+        if (begin) {
+            const float start = thumb_start(extent, limit, scroll);
+            scrollbar_grab = cursor >= start && cursor <= start + length ? cursor - start : length * .5f;
+        }
+        scroll = std::clamp((cursor - scrollbar_grab) / (extent - length), 0.0f, 1.0f) * limit;
+        return true;
     }
 
     float position(const DiffRow &row, int column) const {
@@ -525,10 +616,14 @@ struct Renderer {
         return x;
     }
 
-    void draw_diff(D2D1_SIZE_F size) {
+    void draw_diff(D2D1_SIZE_F window_size) {
         const auto &p = palette();
         clamp_diff();
+        const auto bars = diff_scrollbars(window_size);
+        const auto size = bars.content_view;
+        const float code_height = this->code_height();
         context->Clear(ColorF(p.panel));
+        context->PushAxisAlignedClip(RectF(0, 0, size.width, size.height), D2D1_ANTIALIAS_MODE_ALIASED);
         const int first = std::max(0, static_cast<int>(std::floor((scroll_y - code_top) / code_height)));
         const int end = std::min(static_cast<int>(code_rows.size()),
             static_cast<int>(std::ceil((scroll_y + size.height - code_top) / code_height)));
@@ -563,6 +658,8 @@ struct Renderer {
             text(row.text, code_gutter - scroll_x, top, p.ink);
             context->PopAxisAlignedClip();
         }
+        context->PopAxisAlignedClip();
+        paint_diff_scrollbars(bars, window_size);
     }
 
     bool draw() {
@@ -958,7 +1055,7 @@ void cf_diff_begin(HWND window) {
     if (auto renderer = get(window)) {
         renderer->diff_mode = true;
         renderer->code_rows.clear();
-        renderer->diff_width = 0;
+        renderer->widest_code_row = 0;
         renderer->scroll_y = renderer->scroll_x = 0;
         renderer->diff_focus = -1;
         renderer->match_row = -1;
@@ -972,7 +1069,7 @@ void cf_diff_row(HWND window, LPCWSTR number, LPCWSTR sign, LPCWSTR text, int ki
         // Estimate the scroll limit from fixed-width text without laying out
         // thousands of offscreen lines. Tabs use their default four-cell width.
         auto cells = row.value.size() + 3 * std::count(row.value.begin(), row.value.end(), L'\t');
-        renderer->diff_width = std::max(renderer->diff_width, cells * 8.0f);
+        renderer->widest_code_row = std::max(renderer->widest_code_row, cells);
         renderer->code_rows.push_back(std::move(row));
     }
 }
@@ -985,12 +1082,20 @@ void cf_diff_token(HWND window, int row, int first, int last, int kind) {
     }
 }
 
+void cf_diff_set_font_size(HWND window, int pixels) {
+    if (auto renderer = get(window)) {
+        renderer->update_code_size(static_cast<float>(pixels));
+        redraw(window);
+    }
+}
+
 void cf_diff_focus(HWND window, int row) {
     if (auto renderer = get(window)) {
         if (renderer->diff_focus == row) return;
         renderer->diff_focus = row;
+        const float code_height = renderer->code_height();
         float y = row * code_height;
-        float height = renderer->viewport().height;
+        float height = renderer->diff_scrollbars(renderer->viewport()).content_view.height;
         if (row >= 0 && (y < renderer->scroll_y + code_height || y > renderer->scroll_y + height * 0.8f)) {
             renderer->scroll_y = y - height * 0.25f;
             renderer->clamp_diff();
@@ -1015,7 +1120,8 @@ void cf_diff_match(HWND window, int row, int first, int last) {
     renderer->match_first = first;
     renderer->match_last = last;
     if (row >= 0 && row < static_cast<int>(renderer->code_rows.size())) {
-        const auto view = renderer->viewport();
+        const auto view = renderer->diff_scrollbars(renderer->viewport()).content_view;
+        const float code_height = renderer->code_height();
         const float y = row * code_height;
         if (y < renderer->scroll_y || y + code_height > renderer->scroll_y + view.height)
             renderer->scroll_y = y - view.height * .25f;
@@ -1029,10 +1135,30 @@ void cf_diff_match(HWND window, int row, int first, int last) {
     redraw(window);
 }
 
+int cf_diff_scrollbar_at(HWND window, float x, float y) {
+    auto renderer = get(window);
+    if (!renderer) return 0;
+    const auto viewport = renderer->viewport();
+    const auto bars = renderer->diff_scrollbars(viewport);
+    x = renderer->dip(x);
+    y = renderer->dip(y);
+    if (bars.max_y > 0 && contains(RectF(bars.content_view.width, 0, viewport.width,
+            bars.content_view.height), x, y)) return 1;
+    if (bars.max_x > 0 && contains(RectF(0, bars.content_view.height, bars.content_view.width,
+            viewport.height), x, y)) return 2;
+    return 0;
+}
+
+void cf_diff_drag_scrollbar(HWND window, int axis, float coordinate, BOOL begin) {
+    if (auto renderer = get(window); renderer && (axis == 1 || axis == 2) &&
+            renderer->move_diff_scrollbar(axis == 1, renderer->dip(coordinate), begin))
+        redraw(window);
+}
+
 TextHit cf_diff_hit(HWND window, float x, float y) {
     auto renderer = get(window);
     if (!renderer || renderer->code_rows.empty()) return {-1, 0};
-    auto index = static_cast<int>((renderer->dip(y) + renderer->scroll_y - code_top) / code_height);
+    auto index = static_cast<int>((renderer->dip(y) + renderer->scroll_y - code_top) / renderer->code_height());
     index = std::clamp(index, 0, static_cast<int>(renderer->code_rows.size()) - 1);
     auto &row = renderer->code_rows[index];
     renderer->prepare_row(row);
@@ -1040,7 +1166,7 @@ TextHit cf_diff_hit(HWND window, float x, float y) {
     BOOL trailing = false, inside = false;
     DWRITE_HIT_TEST_METRICS hit{};
     const float gutter = row.kind == 3 || row.kind == 4 ? 8 : code_gutter;
-    if (!layout || FAILED(layout->HitTestPoint(renderer->dip(x) + renderer->scroll_x - gutter, 9.0f,
+    if (!layout || FAILED(layout->HitTestPoint(renderer->dip(x) + renderer->scroll_x - gutter, renderer->code_height() * .5f,
             &trailing, &inside, &hit))) return {index, 0};
     return {index, static_cast<int>(hit.textPosition + (trailing ? hit.length : 0))};
 }

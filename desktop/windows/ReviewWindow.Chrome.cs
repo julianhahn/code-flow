@@ -65,16 +65,26 @@ sealed partial class ReviewWindow
         var command = Row(145, 0, 61, 71, 51, 45);
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
-        var source = Row(0, 126);
+        var source = Row(0, 126, 77);
         source.ColumnStyles[1].Width = 0;
+        source.ColumnStyles[2].Width = 0;
         target.BorderStyle = BorderStyle.None;
         baseRef.BorderStyle = BorderStyle.None;
         Fill(source, Entry(target), 0);
         Fill(source, Entry(baseRef), 1);
+        var browseBranches = Button("Browse", ShowBranchPicker);
+        browseBranches.AccessibleName = "Browse branches";
+        Fill(source, browseBranches, 2);
         mode.SelectedIndexChanged += (sender, e) => {
-            source.ColumnStyles[1].Width = mode.SelectedIndex == 1 ? 126 : 0;
+            bool branchMode = mode.SelectedIndex == 1;
+            source.ColumnStyles[1].Width = branchMode ? 126 : 0;
+            source.ColumnStyles[2].Width = branchMode ? 77 : 0;
+            source.GetControlFromPosition(1, 0).Visible = branchMode;
+            source.GetControlFromPosition(2, 0).Visible = branchMode;
             source.PerformLayout();
         };
+        source.GetControlFromPosition(1, 0).Hide();
+        source.GetControlFromPosition(2, 0).Hide();
         Fill(command, Entry(mode), 0);
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
@@ -121,7 +131,7 @@ sealed partial class ReviewWindow
         github.Enabled = false;
         Fill(context, github, 1);
         Fill(context, update, 2);
-        generateDiagrams = Button("Generate diagrams", () => SendReview(Request("generate-diagrams")));
+        generateDiagrams = Button("Generate diagrams", GenerateOrStopDiagrams);
         generateDiagrams.Visible = false;
         var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         generateArea.Controls.Add(generateDiagrams);
@@ -232,6 +242,24 @@ sealed partial class ReviewWindow
         return row >= 0 && row < lines.Length ? Field((Dictionary<string, object>)lines[row], "number") : "";
     }
 
+    void RenderRecent(Dictionary<string, object> data)
+    {
+        if (!home.Visible || homeTitle.Text != "Recent reviews") return;
+        foreach (var item in ArrayField(data, "recent").OfType<Dictionary<string, object>>()) {
+            bool isPullRequest = Field(item, "mode") == "pr";
+            string value = Field(item, "value");
+            string compare = Field(item, "base");
+            var itemButton = Button(Field(item, "title"), () => {
+                mode.SelectedIndex = isPullRequest ? 0 : 1;
+                target.Text = value;
+                if (!isPullRequest) baseRef.Text = compare.Length > 0 ? compare : "origin/main";
+                OpenReview();
+            });
+            itemButton.AccessibleName = (isPullRequest ? "Pull request " : "Branch ") + value;
+            homeActions.Controls.Add(itemButton);
+        }
+    }
+
     void ShowOverview(bool dashboard)
     {
         ShowHomeSurface(!dashboard);
@@ -245,19 +273,12 @@ sealed partial class ReviewWindow
             homeTitle.Text = "Recent reviews";
             homeDetail.Text = "Open a pull request or branch to start a review.";
             homePurpose.Text = "";
-            if (visualState != null)
-                homeActions.Controls.Add(Button(pr != null ? Field(pr, "title") : Field(visualState, "branch"), ShowBoard));
-            if (captureDirectory == null) Send(Request("recent"), data => {
-                if (!home.Visible || homeTitle.Text != "Recent reviews") return;
-                foreach (var review in ArrayField(data, "recent").Cast<Dictionary<string, object>>()) {
-                    var item = review;
-                    homeActions.Controls.Add(Button(Field(item, "title"), () => {
-                        mode.SelectedIndex = Field(item, "mode").Equals("pr", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
-                        target.Text = Field(item, "value");
-                        OpenReview();
-                    }));
-                }
-            }, false);
+            if (captureDirectory != null) {
+                if (visualState != null)
+                    homeActions.Controls.Add(Button(Field(visualState, "branch"), ShowBoard));
+            } else {
+                Send(Request("recent"), RenderRecent);
+            }
         } else {
             homeTitle.Text = "Review overview";
             homeDetail.Text = visualState == null ? "Open a pull request or branch to start a review."

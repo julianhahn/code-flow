@@ -71,6 +71,29 @@ int verify(HWND window, const std::wstring &output) {
     if (!capture(L"diff")) return 14;
     cf_diff_select(window, 2, 6, 4, 5);
     if (!capture(L"diff-selection")) return 15;
+    if (cf_diff_scrollbar_at(window, 695, 80) || cf_diff_scrollbar_at(window, 50, 132))
+        return 17;
+
+    cf_diff_begin(window);
+    const std::wstring long_line(230, L'x');
+    for (int line = 0; line < 60; ++line)
+        cf_diff_row(window, L"67", L"+", long_line.c_str(), 1);
+    if (!capture(L"scrollable-diff")) return 18;
+    const auto first = cf_diff_hit(window, 82, 12);
+    if (cf_diff_scrollbar_at(window, 695, 80) != 1 || cf_diff_scrollbar_at(window, 50, 132) != 2)
+        return 19;
+    cf_diff_drag_scrollbar(window, 1, 0, true);
+    cf_diff_drag_scrollbar(window, 1, 120, false);
+    cf_diff_drag_scrollbar(window, 2, 0, true);
+    cf_diff_drag_scrollbar(window, 2, 684, false);
+    const auto last = cf_diff_hit(window, 82, 12);
+    if (last.row < 50 || last.row <= first.row || last.column <= first.column + 70)
+        return 20;
+    cf_diff_scroll(window, -10000, -10000);
+    const auto normal = cf_diff_hit(window, 120, 45);
+    cf_diff_set_font_size(window, 22);
+    const auto large = cf_diff_hit(window, 120, 45);
+    if (large.row >= normal.row || large.column >= normal.column) return 21;
     return 0;
 }
 

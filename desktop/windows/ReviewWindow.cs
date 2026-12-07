@@ -247,15 +247,8 @@ sealed partial class ReviewWindow : Form
         codePosition.Margin = Padding.Empty;
         nav.Controls.Add(codePosition);
         reader.Controls.Add(nav, 0, 6);
-        var textView = Compact("Code", 57, () => { });
-        textView.Click += (sender, e) => {
-            if (!codeSurface.Available) return;
-            codeSurface.Visible = !codeSurface.Visible;
-            diff.Visible = !codeSurface.Visible;
-            textView.Text = codeSurface.Visible ? "Code" : "Map code";
-            if (diff.Visible && visualState != null)
-                RenderDiff(Field(visualState, "diff"), Value(visualState, "row"), ArrayField(visualState, "syntax"));
-        };
+        var textView = Compact("Code", 57, ShowCodeOptions);
+        textView.AccessibleName = "Code options";
         pathBar.Controls.Add(textView);
         var footerActions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         markFile = Compact("Mark file viewed", 115, MarkFile);
@@ -286,7 +279,6 @@ sealed partial class ReviewWindow : Form
             var diffHandle = codeSurface.Handle;
             codeSurface.Visible = codeSurface.Available;
             diff.Visible = !codeSurface.Available;
-            textView.Visible = codeSurface.Available;
             side.SplitterDistance = Math.Max(350, (int)(side.Width * 0.775));
             if (args.Contains("--desktop-smoke") && !VerifyWindowIcon()) {
                 Environment.ExitCode = 1;
@@ -311,6 +303,7 @@ sealed partial class ReviewWindow : Form
             referenceHelp.Dispose();
             if (backend == null) return;
             if (chatToken != null) StopChat();
+            RequestCancellation(diagramToken);
             try { backend.StandardInput.Close(); } catch (IOException) { }
             if (captureDirectory != null && !backend.WaitForExit(5000)) {
                 backend.Kill();
@@ -480,6 +473,8 @@ sealed partial class ReviewWindow : Form
         if (visualState == null) lightMode.Checked = !Equals(Value(data, "light_mode"), false);
         if (visualState != null && Field(visualState, "head") != Field(data, "head")) HideRevisionNotice();
         visualState = data;
+        int codeSize;
+        if (int.TryParse(Field(data, "code_font_size"), out codeSize)) ApplyCodeFont(codeSize);
         ShowBoard();
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
         if (!target.Focused) {
@@ -492,7 +487,7 @@ sealed partial class ReviewWindow : Form
         RenderMap(data);
         mapOptions.Enabled = true;
         UpdateReferenceMode();
-        status.Text = "";
+        status.Text = Field(data, "recent_warning");
         UpdateChrome(data);
         chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
         chatContext.Text += " · " + Field(data, "path");

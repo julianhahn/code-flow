@@ -253,6 +253,21 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-dialog p { margin: 3px 0; white-space: pre-line; }
 .fixture-map-options { width: 480px; height: 255px; grid-template-rows: 40px 32px 32px 65px 50px; }
 .fixture-map-options label { display: flex; align-items: center; gap: 5px; }
+.fixture-branch-picker { width: 480px; height: 340px; grid-template-rows: 40px 35px 29px minmax(0, 1fr) 44px; }
+.fixture-branch-results { border: 1px solid var(--cf-line); font: 12px Consolas, monospace; }
+.fixture-branch-results div { color: white; background: var(--cf-accent); padding: 2px 4px; }
+.fixture-code-options { width: 420px; height: 200px; grid-template-rows: 40px 37px 38px 48px; }
+.fixture-code-options input[type=number] { flex: none; width: 72px; min-height: 27px; padding: 0 4px; }
+.fixture-large-diff .code-line { font-size: 18px; line-height: 23px; }
+.fixture-scrollable-diff { position: relative; overflow: hidden; }
+.fixture-scrollbar { position: absolute; background: var(--cf-canvas); padding: 3px; }
+.fixture-scrollbar::before { content: ""; display: block; background: #8c9fb4; border-radius: 3px; }
+.fixture-scrollbar.vertical { top: 0; bottom: 12px; right: 0; width: 12px; padding-block: 0; }
+.fixture-scrollbar.vertical::before { width: 6px; height: 45%; }
+.fixture-scrollbar.horizontal { bottom: 0; left: 0; right: 0; height: 12px; padding-inline: 0; }
+.fixture-scrollbar.horizontal::before { height: 6px; width: 63%; }
 .fixture-edit { width: 760px; height: 515px; grid-template-rows: 40px 30px 1fr 44px; }
 .fixture-edit-diff { background: var(--cf-canvas); font-family: Consolas, monospace; }
 .fixture-edit-diff pre { margin: 0; }
+
+.fixture-generation-gap { width: 290px; }

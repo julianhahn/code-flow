@@ -9,6 +9,7 @@ using System.Windows.Forms;
 sealed class DiffSurface : Control
 {
     const string Library = "code-flow-map.dll";
+    const int VerticalScrollbar = 1;
 
     [StructLayout(LayoutKind.Sequential)]
     struct Hit
@@ -22,9 +23,12 @@ sealed class DiffSurface : Control
     [DllImport(Library)] static extern void cf_diff_begin(IntPtr window);
     [DllImport(Library, CharSet = CharSet.Unicode)] static extern void cf_diff_row(IntPtr window, string number, string sign, string text, int kind);
     [DllImport(Library)] static extern void cf_diff_token(IntPtr window, int row, int first, int last, int kind);
+    [DllImport(Library)] static extern void cf_diff_set_font_size(IntPtr window, int pixels);
     [DllImport(Library)] static extern void cf_diff_focus(IntPtr window, int row);
     [DllImport(Library)] static extern void cf_diff_match(IntPtr window, int row, int first, int last);
     [DllImport(Library)] static extern void cf_diff_scroll(IntPtr window, float dx, float dy);
+    [DllImport(Library)] static extern int cf_diff_scrollbar_at(IntPtr window, float x, float y);
+    [DllImport(Library)] static extern void cf_diff_drag_scrollbar(IntPtr window, int axis, float coordinate, bool begin);
     [DllImport(Library)] static extern Hit cf_diff_hit(IntPtr window, float x, float y);
     [DllImport(Library)] static extern void cf_diff_select(IntPtr window, int firstRow, int firstColumn, int lastRow, int lastColumn);
 
@@ -42,9 +46,11 @@ sealed class DiffSurface : Control
     public bool Available { get; private set; }
     public event Action<string, int, int> DefinitionRequested;
     string revision;
+    int fontSize = 13;
     IList<Line> lines = new List<Line>();
     Hit anchor = new Hit { Row = -1 }, end = new Hit { Row = -1 };
     Point mouse;
+    int scrollbarDrag;
     readonly Timer selectionScroll = new Timer { Interval = 16 };
 
     public DiffSurface()
@@ -60,10 +66,10 @@ sealed class DiffSurface : Control
                 selectionScroll.Stop();
                 return;
             }
-            float offset = mouse.Y < 0 ? Math.Max(-48, mouse.Y)
-                : mouse.Y >= ClientSize.Height ? Math.Min(48, mouse.Y - ClientSize.Height + 1) : 0;
-            if (offset != 0) {
-                cf_diff_scroll(Handle, 0, offset);
+            float x = DragOffset(mouse.X, ClientSize.Width);
+            float y = DragOffset(mouse.Y, ClientSize.Height);
+            if (x != 0 || y != 0) {
+                cf_diff_scroll(Handle, x, y);
                 Extend(mouse);
             }
         };
@@ -82,6 +88,13 @@ sealed class DiffSurface : Control
         if (Available) cf_map_theme(Handle, dark);
     }
 
+    public void SetFontSize(int pixels)
+    {
+        if (fontSize == pixels) return;
+        fontSize = pixels;
+        if (Available && IsHandleCreated) cf_diff_set_font_size(Handle, pixels);
+    }
+
     protected override void OnHandleCreated(EventArgs args)
     {
         base.OnHandleCreated(args);
@@ -91,6 +104,7 @@ sealed class DiffSurface : Control
         revision = null;
         if (Available) {
             cf_diff_begin(Handle);
+            cf_diff_set_font_size(Handle, fontSize);
             cf_map_theme(Handle, SystemColors.Window.GetBrightness() < 0.45f);
         }
     }
@@ -185,11 +199,29 @@ sealed class DiffSurface : Control
         cf_diff_select(Handle, first.Row, first.Column, last.Row, last.Column);
     }
 
+    static float DragOffset(int position, int extent)
+    {
+        if (position < 0) return Math.Max(-48, position);
+        return position >= extent ? Math.Min(48, position - extent + 1) : 0;
+    }
+
+    void DragScrollbar(Point at, bool begin)
+    {
+        cf_diff_drag_scrollbar(Handle, scrollbarDrag, scrollbarDrag == VerticalScrollbar ? at.Y : at.X, begin);
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         if (!Available || e.Button != MouseButtons.Left) return;
         Focus();
+        scrollbarDrag = cf_diff_scrollbar_at(Handle, e.X, e.Y);
+        if (scrollbarDrag != 0) {
+            Capture = true;
+            Cursor = Cursors.Default;
+            DragScrollbar(e.Location, true);
+            return;
+        }
         var hit = cf_diff_hit(Handle, e.X, e.Y);
         if (ModifierKeys == Keys.Control && hit.Row >= 0 && hit.Row < lines.Count) {
             var line = lines[hit.Row];
@@ -213,16 +245,27 @@ sealed class DiffSurface : Control
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
+        if (!Available) return;
         mouse = e.Location;
-        if (Available && Capture) Extend(mouse);
+        if (scrollbarDrag != 0) DragScrollbar(mouse, false);
+        else if (Capture) Extend(mouse);
+        else Cursor = cf_diff_scrollbar_at(Handle, e.X, e.Y) == 0 ? Cursors.IBeam : Cursors.Default;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (!Available || !Capture) return;
-        Extend(e.Location);
+        if (!Available || !Capture || e.Button != MouseButtons.Left) return;
+        if (scrollbarDrag != 0) DragScrollbar(e.Location, false);
+        else Extend(e.Location);
         Capture = false;
+    }
+
+    protected override void OnMouseCaptureChanged(EventArgs e)
+    {
+        base.OnMouseCaptureChanged(e);
+        if (Capture) return;
+        scrollbarDrag = 0;
         selectionScroll.Stop();
     }
 
@@ -233,7 +276,7 @@ sealed class DiffSurface : Control
         float offset = -e.Delta * 0.45f;
         bool horizontal = ModifierKeys == Keys.Shift;
         cf_diff_scroll(Handle, horizontal ? offset : 0, horizontal ? 0 : offset);
-        if (Capture) Extend(mouse);
+        if (Capture && scrollbarDrag == 0) Extend(mouse);
     }
 
     protected override bool ProcessCmdKey(ref Message message, Keys keys)
@@ -241,6 +284,10 @@ sealed class DiffSurface : Control
         if (keys == (Keys.Control | Keys.C)) {
             var text = SelectedText;
             if (text.Length != 0) Clipboard.SetText(text);
+            return true;
+        }
+        if (Available && (keys == Keys.PageUp || keys == Keys.PageDown)) {
+            cf_diff_scroll(Handle, 0, (keys == Keys.PageDown ? 1 : -1) * ClientSize.Height * 0.9f);
             return true;
         }
         return base.ProcessCmdKey(ref message, keys);

@@ -47,26 +47,61 @@ sealed partial class ReviewWindow
                 return;
             }
             CaptureWindow("review");
-            referenceMode = true;
-            UpdateReferenceMode();
-            using (var options = BuildMapOptions()) CaptureWindow("map-options", options);
-            referenceMode = false;
-            mapTitle.Text = "Flow map";
-            UpdateReferenceMode();
-            surface.ShowAllConnections(true);
-            CaptureWindow("full-connections");
-            surface.ShowAllConnections(false);
-            surface.PanDrag(60, 40, true);
-            CaptureWindow("middle-drag");
-            surface.PanDrag(-60, -40, true);
-            selectedEvidence.UnionWith(evidenceItems.Take(2));
-            surface.MarkEvidence(selectedEvidence);
-            CaptureWindow("evidence");
-            selectedEvidence.Clear();
-            surface.MarkEvidence(selectedEvidence);
-            ToggleChat();
-            Send(Request("history"), CaptureSidebarWindows, false);
+            Send(Request("branch-options", "query", "FEAT PUB"), branches => {
+                if (!ArrayField(branches, "options").Contains("origin/feature/publishing"))
+                    throw new InvalidOperationException("The branch picker fixture did not find the review branch.");
+                using (var picker = BuildBranchPicker(branches)) CaptureWindow("branch-picker", picker);
+                CaptureScrollableDiff();
+                Render(data);
+                ApplyCodeFont(18);
+                CaptureWindow("diff-large-font");
+                using (var options = BuildCodeOptions()) CaptureWindow("code-options", options);
+                ApplyCodeFont(13);
+                generateDiagrams.Text = StopDiagramsLabel;
+                generateDiagrams.Show();
+                status.Text = "Generating diagrams…";
+                CaptureWindow("generating");
+                generateDiagrams.Hide();
+                generateDiagrams.Text = GenerateDiagramsLabel;
+                status.Text = "";
+                CaptureMapWindows();
+            }, false);
         });
+    }
+
+    void CaptureScrollableDiff()
+    {
+        const string definition = "const publishDocument = (document) => publishWithDocuments(document, { mode: ";
+        var rows = Enumerable.Range(1, 85).Select(index => new DiffSurface.Line {
+            Number = index.ToString(), Sign = "+", Kind = "inserted",
+            Text = definition + "'" + new string('x', 126) + "' });",
+            File = "apps/docs-frontend/src/Review.tsx"
+        }).ToArray();
+        codeSurface.ShowDiff("scrollbar-fixture", rows, new DiffSurface.Token[0], -1);
+        CaptureWindow("diff-scrollbars");
+    }
+
+    void CaptureMapWindows()
+    {
+        referenceMode = true;
+        UpdateReferenceMode();
+        using (var options = BuildMapOptions()) CaptureWindow("map-options", options);
+        referenceMode = false;
+        mapTitle.Text = "Flow map";
+        UpdateReferenceMode();
+        surface.ShowAllConnections(true);
+        CaptureWindow("full-connections");
+        surface.ShowAllConnections(false);
+        surface.PanDrag(60, 40, true);
+        CaptureWindow("middle-drag");
+        surface.PanDrag(-60, -40, true);
+        selectedEvidence.UnionWith(evidenceItems.Take(2));
+        surface.MarkEvidence(selectedEvidence);
+        CaptureWindow("evidence");
+        selectedEvidence.Clear();
+        surface.MarkEvidence(selectedEvidence);
+        ToggleChat();
+        Send(Request("history"), CaptureSidebarWindows, false);
     }
 
     void CaptureSidebarWindows(Dictionary<string, object> data)

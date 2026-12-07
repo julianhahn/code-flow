@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "visual"))
 from fixture import prepare
@@ -88,6 +89,17 @@ def exercise(binary, workspace):
     (resumed,) = exchange({"op": "resume"})
     assert resumed["head"] == board["head"]
     assert resumed["items"][file]["approved"] is False
+    recent, matching, absent = exchange(
+        {"op": "recent"},
+        {"op": "branch-options", "query": "FEAT PUB"},
+        {"op": "branch-options", "query": "does-not-exist"},
+    )
+    assert recent["recent"] == [{
+        "mode": "branch", "value": "origin/feature/publishing",
+        "title": "origin/feature/publishing", "base": "origin/main",
+    }, {"mode": "pr", "title": "Review document publishing", "value": "42"}]
+    assert "origin/feature/publishing" in matching["options"]
+    assert absent["options"] == []
 
     flow_bundle = seed_diagram(workspace)
     graph, focus, approved, unfocused = exchange(
@@ -183,6 +195,12 @@ def exercise(binary, workspace):
     assert accepted["approved"] == reverted["approved"]
     _, _, dark = exchange({"op": "resume"}, {"op": "theme", "light": False}, {"op": "resume"})
     assert dark["light_mode"] is False
+    assert dark["code_font_size"] == 13
+    saved, = exchange({"op": "code-font-size", "size": 18})
+    assert saved["size"] == 18
+    assert "from 8 to 24" in exchange({"op": "code-font-size", "size": 25}, expect_error=True)
+    dark, = exchange({"op": "resume"})
+    assert dark["code_font_size"] == 18
     file_index = next(i for i, item in enumerate(dark["items"])
                       if item["kind"] == "file" and item["path"].endswith("Review.tsx"))
     restored, marked = exchange(
@@ -208,6 +226,18 @@ def exercise(binary, workspace):
     assert imported["view_id"] != graph["view_id"] and "rows" in imported["flow_diff"]
     reopened, = exchange({"op": "resume"})
     assert reopened["view_id"] == imported["view_id"]
+
+    token = uuid.uuid4().hex
+    marker = Path(tempfile.gettempdir()) / f"code-flow-cancel-{token}"
+    try:
+        marker.touch(exist_ok=False)
+        assert "Diagram generation stopped" in exchange({"op": "resume"},
+            {"op": "generate-diagrams", "cancel_token": token}, expect_error=True)
+        assert not marker.exists()
+    finally:
+        marker.unlink(missing_ok=True)
+    still_open, = exchange({"op": "resume"})
+    assert still_open["view_id"] == imported["view_id"]
 
 
 if __name__ == "__main__":

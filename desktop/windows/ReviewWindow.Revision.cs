@@ -80,7 +80,7 @@ sealed partial class ReviewWindow
         request.Add("base", baseOid);
         checkingRevision = true;
         try {
-            var data = await Task.Run(() => CheckRevision(request));
+            var data = await Task.Run(() => Probe(request));
             if (IsDisposed || visualState == null || Field(visualState, "head") != source ||
                 Field(visualState, "base_oid") != baseOid || Field(visualState, "pr") != pr.ToString()) return;
             if (data != null && Equals(Value(data, "changed"), true))
@@ -93,7 +93,7 @@ sealed partial class ReviewWindow
         }
     }
 
-    Dictionary<string, object> CheckRevision(Dictionary<string, object> request)
+    Dictionary<string, object> Probe(Dictionary<string, object> request)
     {
         var info = BackendInfo("--desktop-service");
         info.RedirectStandardInput = true;
@@ -110,7 +110,9 @@ sealed partial class ReviewWindow
             }
             string text = probe.StandardOutput.ReadLine();
             if (string.IsNullOrEmpty(text)) return null;
-            return Value(format.Deserialize<Dictionary<string, object>>(text), "ok") as Dictionary<string, object>;
+            var envelope = format.Deserialize<Dictionary<string, object>>(text);
+            if (envelope.ContainsKey("error")) throw new IOException(Convert.ToString(envelope["error"]));
+            return Value(envelope, "ok") as Dictionary<string, object>;
         }
     }
 }
