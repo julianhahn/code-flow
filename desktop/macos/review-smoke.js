@@ -23,6 +23,15 @@ function assertDialogAction(text) {
   assert(control.right <= bounds.right && control.bottom <= bounds.bottom,
     "The dialog clips its " + text + " control");
 }
+function assertToolbarFits(selector) {
+  const toolbar = document.querySelector(selector);
+  const bounds = toolbar.getBoundingClientRect();
+  for (const element of toolbar.children) {
+    const control = element.getBoundingClientRect();
+    assert(control.right <= bounds.right + 1 && control.bottom <= bounds.bottom + 1,
+      "The toolbar clips " + element.textContent.trim());
+  }
+}
 const pause = async () => {
   if (recording) await new Promise(resolve => setTimeout(resolve, 1700));
 };
@@ -309,6 +318,8 @@ if (definition) {
   }));
   await waitFor(() => document.querySelector("dialog h1")?.textContent === "publish", "code definition");
   assert(document.querySelector("dialog code")?.textContent === "pkgs/docs-worker/src/publish.ts:1", "Unexpected definition");
+  assertToolbarFits(".map-toolbar");
+  assertToolbarFits(".diff-toolbar");
   assertDialogAction("Open in Zed");
   await capture("definition");
   await pause();
