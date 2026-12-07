@@ -133,7 +133,7 @@ def capture(package, output):
 
 
 def compare(storybook, native, output):
-    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
+    case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "startup-loading": 77, "overview": 119, "folders": 178,
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,
                     "map-options": 178, "full-connections": 178, "branch-picker": 178, "generating": 178,

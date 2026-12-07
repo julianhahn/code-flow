@@ -355,8 +355,20 @@ pub(crate) fn find_pull_requests(query: &str) -> Result<Value> {
         return Ok(serde_json::json!([]));
     }
     let search = format!("q=repo:{repo} is:pr in:title {terms}");
-    gh(&root, &["api", "--method", "GET", "search/issues", "-f", &search, "-F", "per_page=30",
-        "--jq", "[.items[] | {number,title,state}]"], None)
+    let result = gh(&root, &["api", "--method", "GET", "search/issues", "-f", &search, "-F", "per_page=30",
+        "--jq", "[.items[] | {number,title,state}]"], None)?;
+    if result.as_array().is_some_and(|matches| !matches.is_empty()) {
+        return Ok(result);
+    }
+    let endpoint = format!("repos/{repo}/pulls?state=all&per_page=50");
+    let recent = gh(&root, &["api", &endpoint, "--jq", "[.[] | {number,title,state}]"], None)?;
+    let records = recent.as_array().ok_or("Expected a pull request list")?;
+    let titles: Vec<_> = records.iter().filter_map(|record| record["title"].as_str().map(str::to_owned)).collect();
+    let matches = crate::review_sources::fuzzy(query, &titles);
+    Ok(serde_json::json!(matches.into_iter().filter_map(|title|
+        records.iter().find(|record| record["title"].as_str() == Some(title))
+    ).take(15).collect::<Vec<_>>()))
+
 }
 
 fn rest_pull_request(root: &Path, number: &str, cancel: Option<&AtomicBool>) -> Result<Value> {

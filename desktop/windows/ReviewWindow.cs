@@ -138,7 +138,7 @@ sealed partial class ReviewWindow : Form
         overviewLayout.Controls.Add(homeActions);
         home.Controls.Add(overviewLayout);
         home.Controls.Add(pullRequestOverview);
-        target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
+        SetupPullRequestSuggestions();
 
         side.Panel1.Controls.Add(body);
         body.ResizeViewport += width => {
@@ -277,6 +277,9 @@ sealed partial class ReviewWindow : Form
         approve.Enabled = false;
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
+        ShowHomeSurface(false);
+        homeTitle.Text = "Opening Code Flow";
+        homeDetail.Text = "Loading your last review…";
         Shown += (sender, e) => {
             body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
             if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
@@ -294,17 +297,27 @@ sealed partial class ReviewWindow : Form
                 Close();
                 return;
             }
-            Send(Request("check-update"), result => {
-                if (result == null) return;
-                var version = Field(result, "version");
-                update.Text = "Install Code Flow " + version;
-                update.Visible = true;
-                update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
-            }, false, () => {
-                if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
-                else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"));
-                else SendReview(Request("resume"));
-            });
+            if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
+            else if (captureDirectory != null) {
+                if (!captureWideSidebar && !args.Contains("--capture-pr-overview")) {
+                    Directory.CreateDirectory(captureDirectory);
+                    CaptureWindow("startup-loading");
+                }
+                CaptureFixture(args.Contains("--capture-pr-overview"));
+            } else {
+                var request = Request("resume");
+                request["flow_diff"] = true;
+                Send(request, data => {
+                    if (data != null) Render(data);
+                    else ShowOverview(true);
+                }, false, () => {
+                    if (visualState == null && homeTitle.Text == "Opening Code Flow") {
+                        homeTitle.Text = "Open a review";
+                        homeDetail.Text = "Your last review could not be opened. Use Find to choose a review.";
+                    }
+                    CheckForDesktopUpdate();
+                });
+            }
         };
         FormClosed += (sender, e) => {
             watchRevision.Dispose();
@@ -412,6 +425,24 @@ sealed partial class ReviewWindow : Form
 
     static object[] ArrayField(Dictionary<string, object> data, string key)
     { return (Value(data, key) as System.Collections.IEnumerable ?? new object[0]).Cast<object>().ToArray(); }
+
+    async void CheckForDesktopUpdate()
+    {
+        Dictionary<string, object> result;
+        try {
+            result = await Task.Run(() => Probe(Request("check-update")));
+        } catch (IOException) {
+            return;
+        } catch (System.ComponentModel.Win32Exception) {
+            return;
+        }
+        if (result == null || IsDisposed) return;
+        var version = Field(result, "version");
+        if (version.Length == 0) return;
+        update.Text = "Install Code Flow " + version;
+        update.Visible = true;
+        update.Click += (sender, e) => Send(Request("install-update", "version", version), ignored => Close());
+    }
 
     void OpenReview(bool overview = true)
     {

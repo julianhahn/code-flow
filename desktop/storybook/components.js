@@ -58,8 +58,7 @@ export function mapCard(data, selected = false) {
 export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
 export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
-  fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
-  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : [input("Pull request", "27698"), button("Find PR")],
+  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Find")] : [input("Pull request", "27698"), button("Find")],
   button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
   bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
       : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
@@ -338,9 +337,20 @@ export function fixtureScreen(view) {
     node("section", "publish-home", heading(title), code(detail), node("div", "bar home-actions", actions)));
 }
 
+export function fixtureStartupLoading() {
+  const view = fixtureScreen("dashboard");
+  const header = view.querySelector(".publish-home");
+  header.replaceChildren(heading("Opening Code Flow"), code("Loading your last review…"));
+  const chrome = statusBar();
+  chrome.querySelector("input").value = "";
+  chrome.querySelector(".revision").textContent = "";
+  view.replaceChild(chrome, view.firstElementChild);
+  return view;
+}
+
 export function fixturePullRequestOverview(dark = false) {
   const chrome = node("section", "status-bar", bar(
-    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"), button("Find PR"),
+    input("Pull request", "42"), button("Find"),
     button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
       node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),

@@ -92,3 +92,5 @@ export const WindowFixtureDividerRight = story(() => ui.fixtureDivider("right"))
 export const WindowFixtureDivider4k = { ...story(() => ui.fixtureDivider("wide")), name: "Window Fixture Divider 4k" };
 
 export const WindowFixturePrFinder = story(() => ui.fixtureDialog("pr-finder"));
+
+export const WindowFixtureStartupLoading = story(ui.fixtureStartupLoading);

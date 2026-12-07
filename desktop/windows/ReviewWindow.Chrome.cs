@@ -62,7 +62,9 @@ sealed partial class ReviewWindow
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(chrome);
 
-        var command = Row(145, 0, 61, 71, 51, 45);
+        var command = Row(0, 0, 61, 71, 51, 45);
+        command.ColumnStyles[0].SizeType = SizeType.Absolute;
+        command.ColumnStyles[0].Width = 0;
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
         var source = Row(0, 126, 77);
@@ -72,25 +74,17 @@ sealed partial class ReviewWindow
         baseRef.BorderStyle = BorderStyle.None;
         Fill(source, Entry(target), 0);
         Fill(source, Entry(baseRef), 1);
-        var browseBranches = Button("Find PR", () => {
-            if (mode.SelectedIndex == 1) ShowBranchPicker();
-            else ShowPullRequestPicker();
-        });
-        browseBranches.AccessibleName = "Find a pull request";
+        var browseBranches = Button("Find", () => { target.Focus(); SearchReviewSources(); });
+        browseBranches.AccessibleName = "Find a pull request or branch";
         Fill(source, browseBranches, 2);
         mode.SelectedIndexChanged += (sender, e) => {
             bool branchMode = mode.SelectedIndex == 1;
             source.ColumnStyles[1].Width = branchMode ? 126 : 0;
-            source.ColumnStyles[2].Width = branchMode ? 77 : 82;
             source.GetControlFromPosition(1, 0).Visible = branchMode;
-            browseBranches.Text = branchMode ? "Browse" : "Find PR";
-            browseBranches.AccessibleName = branchMode ? "Browse branches" : "Find a pull request";
-            target.AccessibleName = branchMode ? "Branch name" : "Pull request number or title";
             source.PerformLayout();
         };
         source.GetControlFromPosition(1, 0).Hide();
-        target.AccessibleName = "Pull request number or title";
-        Fill(command, Entry(mode), 0);
+        target.AccessibleName = "Pull request number, title, or branch";
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
         Fill(command, Button("Refresh", () => OpenReview(false)), 3);
