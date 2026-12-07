@@ -196,7 +196,7 @@ def check_refresh_approvals(command):
             def checked(name):
                 return control("check box", "Approve box: " + name).get_state_set().contains(Atspi.StateType.CHECKED)
 
-            press("Pr · " + TITLE)
+            press("PR · " + TITLE)
             flow = control("push button", "Review by flow")
             folder = control("push button", "Open diff map")
             assert box(flow)[2] < box(folder)[0], "Review by flow should be the first action"
@@ -273,7 +273,7 @@ def check_chat_during_authoring(command, env, home):
         def control(role, name):
             return until(name, lambda: find(window, role, name), timeout=15)
 
-        click(*midpoint(control("push button", "Pr · " + TITLE)))
+        click(*midpoint(control("push button", "PR · " + TITLE)))
         pr = json.loads(metadata.read_text())
         for turn, trigger in enumerate(("Review by flow", "Refresh"), start=1):
             if trigger == "Refresh":
@@ -360,7 +360,7 @@ def check_behavior_graph(command):
             def box_count(done):
                 control("label", f"{done} / {len(graph['nodes'])} boxes approved")
 
-            activate("Pr · " + TITLE)
+            activate("PR · " + TITLE)
             activate("Review by flow")
             box_count(int(reopened))
             if not reopened:
@@ -554,7 +554,7 @@ def run(command):
                 button = until(label, lambda: find(window, "push button", label), timeout=15)
                 click(*midpoint(button))
 
-            press("Pr · " + TITLE)
+            press("PR · " + TITLE)
             press("Review by flow")
             def label_visible(label):
                 try:

@@ -279,7 +279,7 @@ def open_navigation_map():
     window = until("review window missing from accessibility tree",
                    lambda: find(desktop, "frame", MAIN), timeout=15)
     recent = until("fixture's recent review missing",
-                   lambda: find(window, "push button", "Pr · " + TITLE))
+                   lambda: find(window, "push button", "PR · " + TITLE))
     click(*midpoint(recent))
     button = until("PR overview did not load", lambda: find(window, "push button", "Open diff map"))
     click(*midpoint(button))
