@@ -5,8 +5,10 @@ sealed class LiveReviewSplit : SplitContainer
 {
     public event Action<int> ResizeViewport;
 
-    bool dragging;
-    int grabOffset;
+    public event Action ResizeFrameChanged;
+
+    bool dragging, framePending;
+    int grabOffset, pendingPointer;
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
@@ -17,9 +19,9 @@ sealed class LiveReviewSplit : SplitContainer
         }
 
         grabOffset = e.X - SplitterDistance;
+        if (ResizeViewport != null) ResizeViewport(ClientSize.Width);
         dragging = true;
         Capture = true;
-        if (ResizeViewport != null) ResizeViewport(ClientSize.Width);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -29,7 +31,13 @@ sealed class LiveReviewSplit : SplitContainer
             return;
         }
 
-        MoveDivider(e.X);
+        pendingPointer = e.X;
+        if (framePending) return;
+        framePending = true;
+        BeginInvoke((MethodInvoker)delegate {
+            framePending = false;
+            if (dragging) MoveDivider(pendingPointer);
+        });
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -61,6 +69,8 @@ sealed class LiveReviewSplit : SplitContainer
         int maximum = ClientSize.Width - SplitterWidth - Panel2MinSize;
         if (maximum < Panel1MinSize) return;
         int distance = Math.Max(Panel1MinSize, Math.Min(maximum, x - grabOffset));
-        if (distance != SplitterDistance) SplitterDistance = distance;
+        if (distance == SplitterDistance) return;
+        SplitterDistance = distance;
+        if (ResizeFrameChanged != null) ResizeFrameChanged();
     }
 }

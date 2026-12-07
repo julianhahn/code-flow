@@ -88,6 +88,12 @@ sealed partial class ReviewWindow
             foreach (int distance in new[] { first, final }.Distinct()) {
                 int delta = distance - original;
                 mouse(move, 1, start + delta);
+                // The live divider coalesces pointer events on the UI thread.
+                var deadline = System.Diagnostics.Stopwatch.StartNew();
+                while (body.SplitterDistance != distance && deadline.ElapsedMilliseconds < 300) {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(1);
+                }
                 if (body.SplitterDistance != distance || surface.Width != originalMapWidth + delta ||
                     codeSurface.Width != originalCodeWidth - delta) {
                     var error = "The divider did not resize both panes before release. " +

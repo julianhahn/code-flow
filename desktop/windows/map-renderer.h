@@ -16,6 +16,7 @@ struct MapHit {
 
 extern "C" {
 __declspec(dllexport) BOOL cf_map_attach(HWND window);
+__declspec(dllexport) BOOL cf_map_copy_resize_frame(HWND window, BYTE *pixels, int stride, UINT width, UINT height);
 __declspec(dllexport) void cf_map_live_resize(HWND window, UINT width);
 __declspec(dllexport) void cf_map_begin(HWND window);
 __declspec(dllexport) BOOL cf_map_add_card(HWND window, int id, float x, float y,

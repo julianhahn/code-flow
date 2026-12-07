@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <commctrl.h>
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -24,7 +25,6 @@ using D2D1::RoundedRect;
 
 namespace {
 constexpr UINT_PTR subclass_id = 1;
-constexpr UINT_PTR present_retry_timer = 0x4346;
 
 struct Layout {
     ComPtr<IDWriteTextLayout> text;
@@ -112,6 +112,7 @@ struct Renderer {
     TextHit selection_start{-1, 0}, selection_end{-1, 0};
     ComPtr<ID3D11Device> graphics;
     ComPtr<ID3D11DeviceContext> immediate;
+    ComPtr<ID3D11Texture2D> resize_readback;
     ComPtr<IDXGISwapChain1> swap;
     ComPtr<ID2D1Factory1> factory;
     ComPtr<ID2D1DeviceContext> context;
@@ -292,6 +293,7 @@ struct Renderer {
         context.Reset();
         factory.Reset();
         swap.Reset();
+        resize_readback.Reset();
         immediate.Reset();
         graphics.Reset();
     }
@@ -721,15 +723,37 @@ struct Renderer {
     }
 
     void present() {
-        if (!draw()) return;
-        const HRESULT result = live_resize_width ? swap->Present(0, DXGI_PRESENT_DO_NOT_WAIT)
-                                                 : swap->Present(1, 0);
-        if (result == DXGI_ERROR_WAS_STILL_DRAWING) {
-            SetTimer(window, present_retry_timer, 16, nullptr);
-        } else if (FAILED(result)) {
+        if (draw() && FAILED(swap->Present(live_resize_width ? 0 : 1, 0))) {
             reset_device();
             InvalidateRect(window, nullptr, false);
         }
+    }
+
+    bool copy_resize_frame(BYTE *pixels, int stride, UINT expected_width, UINT expected_height) {
+        if (!draw() || width != expected_width || height != expected_height) return false;
+        ComPtr<ID3D11Texture2D> source;
+        if (FAILED(swap->GetBuffer(0, IID_PPV_ARGS(&source)))) return false;
+        D3D11_TEXTURE2D_DESC storage{};
+        if (resize_readback) resize_readback->GetDesc(&storage);
+        if (storage.Width < width || storage.Height < height) {
+            source->GetDesc(&storage);
+            storage.BindFlags = 0;
+            storage.MiscFlags = 0;
+            storage.Usage = D3D11_USAGE_STAGING;
+            storage.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            resize_readback.Reset();
+            if (FAILED(graphics->CreateTexture2D(&storage, nullptr, &resize_readback))) return false;
+        }
+        const D3D11_BOX visible_buffer{0, 0, 0, width, height, 1};
+        immediate->CopySubresourceRegion(resize_readback.Get(), 0, 0, 0, 0, source.Get(), 0, &visible_buffer);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (FAILED(immediate->Map(resize_readback.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+        for (UINT y = 0; y < height; ++y) {
+            std::memcpy(pixels, static_cast<const BYTE *>(mapped.pData) + y * mapped.RowPitch, width * 4);
+            pixels += stride;
+        }
+        immediate->Unmap(resize_readback.Get(), 0);
+        return true;
     }
 
     bool capture(LPCWSTR path) {
@@ -795,13 +819,6 @@ LRESULT CALLBACK paint(HWND window, UINT message, WPARAM wparam, LPARAM lparam, 
         EndPaint(window, &region);
         return 0;
     }
-    case WM_TIMER:
-        if (wparam == present_retry_timer) {
-            KillTimer(window, present_retry_timer);
-            InvalidateRect(window, nullptr, false);
-            return 0;
-        }
-        break;
     case WM_SIZE:
     case WM_DPICHANGED_AFTERPARENT:
         InvalidateRect(window, nullptr, false);
@@ -840,10 +857,15 @@ void cf_map_live_resize(HWND window, UINT width) {
             RECT client{};
             GetClientRect(window, &client);
             renderer->width = static_cast<UINT>(std::max(0L, client.right));
-            KillTimer(window, present_retry_timer);
+            renderer->resize_readback.Reset();
             redraw(window);
         }
     }
+}
+
+BOOL cf_map_copy_resize_frame(HWND window, BYTE *pixels, int stride, UINT width, UINT height) {
+    auto renderer = get(window);
+    return renderer && pixels && renderer->copy_resize_frame(pixels, stride, width, height);
 }
 
 void cf_map_begin(HWND window) {

@@ -144,7 +144,10 @@ sealed partial class ReviewWindow : Form
         body.ResizeViewport += width => {
             if (surface.Available && surface.IsHandleCreated) cf_map_live_resize(surface.Handle, width);
             if (codeSurface.Available && codeSurface.IsHandleCreated) cf_map_live_resize(codeSurface.Handle, width);
+            if (width > 0) StartDividerPreview();
+            else StopDividerPreview();
         };
+        body.ResizeFrameChanged += DrawDividerPreview;
         var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
             BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };
         mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
