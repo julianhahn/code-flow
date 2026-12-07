@@ -344,7 +344,7 @@ export function fixturePullRequestOverview(dark = false) {
     button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
       node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
-    bar(button("Open diff map", "primary"), button("View on GitHub"), button("Open flows")));
+    bar(button("Open diff map"), button("View on GitHub"), button("Review flow", "primary")));
   const card = node("article", "pr-overview-card",
     node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
     heading("Review document publishing"),

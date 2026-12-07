@@ -93,7 +93,7 @@ sealed partial class ReviewWindow
         Fill(command, Entry(mode), 0);
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
-        Fill(command, Button("Refresh", OpenReview), 3);
+        Fill(command, Button("Refresh", () => OpenReview(false)), 3);
         var sidebarButton = Button("◫", ToggleChat);
         sidebarButton.AccessibleName = "Toggle review sidebar";
         Fill(command, sidebarButton, 4);
@@ -140,7 +140,7 @@ sealed partial class ReviewWindow
         generateDiagrams.Visible = false;
         var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         generateArea.Controls.Add(generateDiagrams);
-        diagramAction = Compact("Open flows", 96, OpenFlowReview);
+        diagramAction = Compact("Review flow", 102, OpenFlowReview);
         diagramAction.Height = 38;
         diagramAction.Visible = false;
         generateArea.Controls.Add(diagramAction);
@@ -229,7 +229,7 @@ sealed partial class ReviewWindow
         flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
         folderAction.Text = showingFolderMap ? "Back to flow" : "Back to folders";
-        folderAction.Enabled = !showingFolderMap || flowStarts.Count != 0;
+        folderAction.Visible = !showingFolderMap || flowStarts.Count != 0;
         SizeFlowPicker();
     }
 
@@ -258,7 +258,7 @@ sealed partial class ReviewWindow
                 mode.SelectedIndex = isPullRequest ? 0 : 1;
                 target.Text = value;
                 if (!isPullRequest) baseRef.Text = compare.Length > 0 ? compare : "origin/main";
-                OpenReview();
+                OpenReview(isPullRequest);
             });
             itemButton.AccessibleName = (isPullRequest ? "Pull request " : "Branch ") + value;
             homeActions.Controls.Add(itemButton);

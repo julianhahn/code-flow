@@ -413,7 +413,7 @@ sealed partial class ReviewWindow : Form
     static object[] ArrayField(Dictionary<string, object> data, string key)
     { return (Value(data, key) as System.Collections.IEnumerable ?? new object[0]).Cast<object>().ToArray(); }
 
-    void OpenReview()
+    void OpenReview(bool overview = true)
     {
         if (mode.SelectedIndex == 0) {
             var term = target.Text.Trim();
@@ -421,7 +421,7 @@ sealed partial class ReviewWindow : Form
             ulong number;
             if (ulong.TryParse(digits, System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out number) && number > 0) {
-                OpenPullRequest(number, false);
+                OpenPullRequest(number, overview);
             } else {
                 ShowPullRequestPicker(term);
             }
