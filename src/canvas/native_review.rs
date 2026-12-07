@@ -201,7 +201,11 @@ impl Board {
         let last = backend::state_dir().join("last-review.json");
         fs::create_dir_all(last.parent().unwrap())?;
         let mut pending = tempfile::NamedTempFile::new_in(last.parent().unwrap())?;
-        serde_json::to_writer(&mut pending, &selection)?;
+        let mut saved_selection = serde_json::to_value(&selection)?;
+        if let Some(metadata) = &pr {
+            saved_selection["metadata"] = metadata.clone();
+        }
+        serde_json::to_writer(&mut pending, &saved_selection)?;
         pending.persist(last)?;
         let active_flow = match items.get(selected) {
             Some(Item::Node { group, .. }) => Some(*group),
@@ -1014,6 +1018,22 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             let changed = request["head"] != remote.head || request["base"] != remote.base;
             Ok(json!({"changed": changed, "head": remote.head, "base": remote.base}))
         }
+        Some("resume-cached") => {
+            let bytes = fs::read(backend::state_dir().join("last-review.json"))?;
+            let saved: Value = serde_json::from_slice(&bytes)?;
+            let selection: Selection = serde_json::from_value(saved.clone())?;
+            let review = backend::cached_review(&selection.branch, &selection.base, selection.pr)
+                .context("No cached review is available. Search for the PR or branch to open it again.")?;
+            let bundle = backend::saved_bundle(&review, ViewKind::Diagrams).flatten()
+                .or_else(|| backend::saved_bundle(&review, ViewKind::Flows).flatten());
+            let metadata = saved.get("metadata")
+                .filter(|pr| pr["headRefOid"] == review.head && pr["baseRefOid"] == review.base)
+                .cloned();
+            let next = Board::from_review(selection, review, metadata, bundle.as_deref())?;
+            let state = next.snapshot(request);
+            *board = Some(next);
+            Ok(state)
+        }
         Some("open") | Some("resume") => {
             let selection = if request["op"] == "resume" {
                 let path = backend::state_dir().join("last-review.json");
@@ -1162,9 +1182,14 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
                 "column": found.column, "source": found.source
             }))))
         }
-        Some("recent") => Ok(json!({
-            "recent": review_sources::read_recent(&backend::state_dir())?
-        })),
+        Some("recent") => {
+            let dir = backend::state_dir();
+            let last = fs::read(dir.join("last-review.json")).ok()
+                .and_then(|bytes| serde_json::from_slice::<Selection>(&bytes).ok())
+                .filter(|selection| backend::cached_review(&selection.branch, &selection.base, selection.pr).is_some());
+            Ok(json!({"recent": review_sources::read_recent(&dir)?, "last": last}))
+        }
+
         Some("pr-options") => Ok(json!({
             "options": backend::find_pull_requests(request["query"].as_str().unwrap_or_default())
                 .map_err(anyhow::Error::msg)?

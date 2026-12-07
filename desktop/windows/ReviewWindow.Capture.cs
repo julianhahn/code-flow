@@ -30,7 +30,15 @@ sealed partial class ReviewWindow
                 Close();
                 return;
             }
+            target.Text = "search in progress";
             Render(data);
+            if (target.Text != "search in progress") {
+                Environment.ExitCode = 1;
+                Close();
+                return;
+            }
+            var pr = Field(data, "pr");
+            target.Text = pr.Length == 0 ? Field(data, "branch") : pr;
             Directory.CreateDirectory(captureDirectory);
             if (captureWideSidebar) {
                 ToggleChat();

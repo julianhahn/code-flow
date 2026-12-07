@@ -39,7 +39,6 @@ sealed partial class ReviewWindow
         list.MouseClick += (sender, e) => {
             if (list.IndexFromPoint(e.Location) != ListBox.NoMatches) choose();
         };
-        mode.SelectedIndexChanged += (sender, e) => hide();
         target.TextChanged += (sender, e) => {
             hide();
             if (target.Focused && target.Text.Trim().Length != 0)
@@ -69,6 +68,7 @@ sealed partial class ReviewWindow
             delay.Stop();
             if (searching || !target.Focused) return;
             var query = target.Text.Trim();
+            if (query.Length == 0) { hide(); return; }
             var digits = query.StartsWith("#", StringComparison.Ordinal) ? query.Substring(1) : query;
             ulong requestNumber;
             bool exactNumber = ulong.TryParse(digits, out requestNumber) && requestNumber > 0;

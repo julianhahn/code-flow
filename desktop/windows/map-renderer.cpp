@@ -369,7 +369,6 @@ struct Renderer {
             text(card.title, r.left + 28, r.top + 5, p.ink);
         }
         approval_mark(card, r.right - 26, r.top + 9);
-        if (zoom < 0.55f && !card.selected) return;
         context->FillRectangle(RectF(r.left + 1, r.top + 34, r.right - 1, r.bottom - 8), color(p.canvas));
         float y = r.top + 38;
         for (size_t i = 0; i < card.steps.size(); i++) {
@@ -384,7 +383,7 @@ struct Renderer {
     }
 
     void draw_evidence_header() {
-        if (!evidence_title.text || zoom < 0.47f) return;
+        if (!evidence_title.text) return;
         const auto &p = palette();
         text(evidence_title, evidence_x, evidence_y, p.ink);
         text(evidence_summary, evidence_x, evidence_y + 43, p.muted);
@@ -422,10 +421,8 @@ struct Renderer {
         outline.rect = RectF(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         context->DrawRoundedRectangle(outline, color(card.selected ? p.accent : p.line), thickness);
         text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
-        const bool show_steps = card.selected || zoom >= 0.55f;
-        if (show_steps) text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
+        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
         approval_mark(card, rect.right - 1 - design::cardInset - 16, rect.top + 11);
-        if (!show_steps) return;
         float top = rect.top + design::cardHeader;
         for (size_t step = 0; step < card.steps.size(); ++step) {
             const float height = card.steps[step].height;
@@ -1082,7 +1079,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
     if (auto renderer = get(window)) {
         x = (renderer->dip(x) - renderer->offset_x) / renderer->zoom;
         y = (renderer->dip(y) - renderer->offset_y) / renderer->zoom;
-        if (renderer->evidence_title.text && renderer->evidence_count && renderer->zoom >= 0.47f &&
+        if (renderer->evidence_title.text && renderer->evidence_count &&
             contains(RectF(renderer->evidence_x + 235, renderer->evidence_y, renderer->evidence_x + 386, renderer->evidence_y + 36), x, y))
             return {-2, -1, 0};
         for (auto card = renderer->cards.rbegin(); card != renderer->cards.rend(); ++card) {
@@ -1097,7 +1094,6 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             }
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
-            if (!card->selected && renderer->zoom < 0.55f) return {card->id, -1, 0};
             float top = design::cardHeader;
             for (size_t step = 0; step < card->steps.size(); ++step) {
                 if (dy >= top && dy < top + card->steps[step].height) {

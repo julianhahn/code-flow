@@ -324,8 +324,8 @@ export function fixtureScrollableDiff() {
 }
 
 export function fixtureScreen(view) {
-  const title = view === "dashboard" ? "Recent reviews" : view === "overview" ? "Review overview" : "Changed files";
-  const detail = view === "dashboard" ? "Find a pull request by number or title, or open a branch."
+  const title = view === "dashboard" ? "Open a review" : view === "overview" ? "Review overview" : "Changed files";
+  const detail = view === "dashboard" ? "Search for a pull request or branch."
     : view === "overview" ? "origin/feature/publishing → origin/main" : "7 files in this review";
   const files = ["README.md", "apps/docs-frontend/src/Review.tsx", "libs/dbtypes/src/document.ts",
     "libs/dbtypes/src/model.spec.ts", "libs/dbtypes/src/model.ts", "pkgs/docs-shared/src/format.ts",
@@ -340,7 +340,7 @@ export function fixtureScreen(view) {
 export function fixtureStartupLoading() {
   const view = fixtureScreen("dashboard");
   const header = view.querySelector(".publish-home");
-  header.replaceChildren(heading("Opening Code Flow"), code("Loading your last review…"));
+  header.replaceChildren(heading("Open a review"), code("Search for a pull request or branch."));
   const chrome = statusBar();
   chrome.querySelector("input").value = "";
   chrome.querySelector(".revision").textContent = "";

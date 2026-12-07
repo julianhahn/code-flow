@@ -88,6 +88,9 @@ def exercise(binary, workspace):
     assert undone["items"][file]["approved"] is False
     (resumed,) = exchange({"op": "resume"})
     assert resumed["head"] == board["head"]
+    cached, = exchange({"op": "resume-cached"})
+    assert cached["head"] == board["head"] and cached["items"] == resumed["items"]
+
     assert resumed["items"][file]["approved"] is False
     recent, matching, absent = exchange(
         {"op": "recent"},

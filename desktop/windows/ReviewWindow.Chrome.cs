@@ -87,7 +87,7 @@ sealed partial class ReviewWindow
         target.AccessibleName = "Pull request number, title, or branch";
         command.Controls.Add(source, 1, 0);
         Fill(command, Button("Home", () => ShowOverview(true)), 2);
-        Fill(command, Button("Refresh", () => OpenReview(false)), 3);
+        Fill(command, Button("Refresh", RefreshCurrentReview), 3);
         var sidebarButton = Button("◫", ToggleChat);
         sidebarButton.AccessibleName = "Toggle review sidebar";
         Fill(command, sidebarButton, 4);
@@ -243,20 +243,18 @@ sealed partial class ReviewWindow
 
     void RenderRecent(Dictionary<string, object> data)
     {
-        if (!home.Visible || homeTitle.Text != "Recent reviews") return;
-        foreach (var item in ArrayField(data, "recent").OfType<Dictionary<string, object>>()) {
-            bool isPullRequest = Field(item, "mode") == "pr";
-            string value = Field(item, "value");
-            string compare = Field(item, "base");
-            var itemButton = Button(Field(item, "title"), () => {
-                mode.SelectedIndex = isPullRequest ? 0 : 1;
-                target.Text = value;
-                if (!isPullRequest) baseRef.Text = compare.Length > 0 ? compare : "origin/main";
-                OpenReview(isPullRequest);
-            });
-            itemButton.AccessibleName = (isPullRequest ? "Pull request " : "Branch ") + value;
-            homeActions.Controls.Add(itemButton);
-        }
+        if (!home.Visible || homeTitle.Text != "Open a review") return;
+        var last = Value(data, "last") as Dictionary<string, object>;
+        if (last == null) return;
+        var pr = Field(last, "pr");
+        var name = pr.Length == 0 ? Field(last, "branch") : "PR #" + pr;
+        var resume = (ReviewButton)Button("Resume " + name, () => SendReview(Request("resume-cached")));
+        resume.Primary = true;
+        resume.Visible = target.Text.Trim().Length == 0;
+        EventHandler update = (sender, e) => { resume.Visible = target.Text.Trim().Length == 0; };
+        target.TextChanged += update;
+        resume.Disposed += (sender, e) => target.TextChanged -= update;
+        homeActions.Controls.Add(resume);
     }
 
     void ShowOverview(bool dashboard)
@@ -269,14 +267,14 @@ sealed partial class ReviewWindow
             return;
         }
         if (dashboard) {
-            homeTitle.Text = "Recent reviews";
-            homeDetail.Text = "Find a pull request by number or title, or open a branch.";
+            homeTitle.Text = "Open a review";
+            homeDetail.Text = "Search for a pull request or branch.";
             homePurpose.Text = "";
             if (captureDirectory != null) {
                 if (visualState != null)
                     homeActions.Controls.Add(Button(Field(visualState, "branch"), ShowBoard));
             } else {
-                Send(Request("recent"), RenderRecent);
+                Send(Request("recent"), RenderRecent, false);
             }
         } else {
             homeTitle.Text = "Review overview";

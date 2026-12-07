@@ -593,6 +593,14 @@ fn branch_scope(root: &Path, branch: &str, base: &str) -> String {
     format!("{}:branch:{branch}:base:{base}", root.display())
 }
 
+pub(crate) fn cached_review(branch: &str, base: &str, pr: Option<u64>) -> Option<Review> {
+    let scope = match pr {
+        Some(number) => pr_scope(number),
+        None => branch_scope(&review_root().canonicalize().ok()?, branch, base),
+    };
+    review_cache::Cache::new(&state_dir(), &scope).latest_diff(&scope)
+}
+
 pub(crate) fn saved_bundle(review: &Review, kind: ViewKind) -> Option<Option<Vec<u8>>> {
     review_cache::Cache::new(&state_dir(), &review.scope)
         .view()?

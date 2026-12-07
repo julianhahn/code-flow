@@ -278,8 +278,8 @@ sealed partial class ReviewWindow : Form
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
         ShowHomeSurface(false);
-        homeTitle.Text = "Opening Code Flow";
-        homeDetail.Text = "Loading your last review…";
+        homeTitle.Text = "Open a review";
+        homeDetail.Text = "Search for a pull request or branch.";
         Shown += (sender, e) => {
             body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
             if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
@@ -305,18 +305,8 @@ sealed partial class ReviewWindow : Form
                 }
                 CaptureFixture(args.Contains("--capture-pr-overview"));
             } else {
-                var request = Request("resume");
-                request["flow_diff"] = true;
-                Send(request, data => {
-                    if (data != null) Render(data);
-                    else ShowOverview(true);
-                }, false, () => {
-                    if (visualState == null && homeTitle.Text == "Opening Code Flow") {
-                        homeTitle.Text = "Open a review";
-                        homeDetail.Text = "Your last review could not be opened. Use Find to choose a review.";
-                    }
-                    CheckForDesktopUpdate();
-                });
+                ShowOverview(true);
+                CheckForDesktopUpdate();
             }
         };
         FormClosed += (sender, e) => {
@@ -444,6 +434,20 @@ sealed partial class ReviewWindow : Form
         update.Click += (sender, e) => Send(Request("install-update", "version", version), ignored => Close());
     }
 
+    void RefreshCurrentReview()
+    {
+        if (visualState == null) return;
+        ulong pr;
+        if (ulong.TryParse(Field(visualState, "pr"), out pr)) {
+            bool overviewVisible = pullRequestOverview.Visible;
+            SendReview(Request("open", "pr", pr), overviewVisible ? (Action)(() => ShowOverview(false)) : null);
+        } else {
+            var request = Request("open", "branch", Field(visualState, "branch"));
+            request.Add("base", baseRef.Text.Trim());
+            SendReview(request);
+        }
+    }
+
     void OpenReview(bool overview = true)
     {
         if (mode.SelectedIndex == 0) {
@@ -526,12 +530,8 @@ sealed partial class ReviewWindow : Form
         if (int.TryParse(Field(data, "code_font_size"), out codeSize)) ApplyCodeFont(codeSize);
         ShowBoard();
         items = ArrayField(data, "items").Cast<Dictionary<string, object>>().ToList();
-        if (!target.Focused) {
-            var pr = Field(data, "pr");
-            mode.SelectedIndex = pr.Length == 0 ? 1 : 0;
-            target.Text = pr.Length == 0 ? Field(data, "branch") : pr;
-            baseRef.Text = Field(data, "base");
-        }
+        mode.SelectedIndex = Field(data, "pr").Length == 0 ? 1 : 0;
+        if (!baseRef.Focused) baseRef.Text = Field(data, "base");
         index = Convert.ToInt32(Value(data, "selected"));
         RenderMap(data);
         mapOptions.Enabled = true;
