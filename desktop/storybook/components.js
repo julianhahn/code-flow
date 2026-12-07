@@ -73,9 +73,10 @@ export const flowBar = (fixture = false) => node("div", "bar flow-bar", fixture 
   picker("Flow", fixture ? "Publish the document" : "Open the PDF preview from a draft invoice"), fixture ? [] : button("Next flow →"),
   button(fixture ? "7 files" : "11 files"),
   grow(), fixture ? progress(1, 2) : progress(), button("Back to folders"), button("Flow details"));
-export const mapToolbar = (fixture = false) => node("header", "bar map-toolbar", node("strong", "grow", "Flow map"),
+export const mapToolbar = (fixture = false, references = false) => node("header", "bar map-toolbar",
+  node("strong", "grow", references ? "Flow map · References" : "Flow map"),
   button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"),
-  fixture ? button("List") : []);
+  fixture ? [button("List"), button("Options")] : []);
 export const connectedMap = () => node("section", "board", node("div", "connector", node("i", "")),
   node("div", "placed first", mapCard(card, true)), node("div", "placed second", mapCard(nextCard)));
 export const mapScene = () => node("section", "map", mapToolbar(), connectedMap());
@@ -147,7 +148,7 @@ export function fullScreen(content, showFlow = false) {
 export const fullReview = (side = null) => fullScreen(
   node("div", side ? "review-workspace with-side" : "review-workspace", mapScene(), codePane(), side ? sideBar(side) : []), true);
 
-export function fixtureReview(side, dark = false, marked = 0, middleDrag = false) {
+export function fixtureReview(side, dark = false, marked = 0, middleDrag = false, detail = "") {
   const first = {title: "Open the review", path: "Review.tsx", approved: true, activeStep: 0,
     steps: ["Open the publishing controls.", "Show the publish button."]};
   const second = {title: "Apply the change", path: "publish.ts", steps: ["Mark the document as published."]};
@@ -165,15 +166,16 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
           : row.startsWith("-") ? "deleted" : "", row))));
     })));
   const world = middleDrag ? "publish-world middle-drag" : "publish-world";
-  const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map", node("div", world,
+  const canvas = node("section", "map", mapToolbar(true, detail === "references"), node("section", "board publish-map", node("div", world,
     node("div", "publish-connection"), node("div", "placed publish-first", mapCard(first, true)),
+    detail === "connections" ? node("span", "publish-route-caption", "Publish") : [],
     node("div", "placed publish-second", mapCard(second)), evidence)));
   const diff = fixtureDiff(publishing.rows, publishing.syntax, publishing.selected);
   const inspector = node("section", "code-pane",
     node("header", "step-header",
       bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
       heading(first.steps[0]), body("Publish the document.")),
-    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), button("Find"), button("Code")),
+    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), button("Open in Zed"), button("Find"), button("Code")),
     node("section", "diff", diff),
     node("footer", "bar review-footer",
       node("small", "grow", "Line 1 · Selected step"), button("Mark file viewed"), button("✓ Box approved")));
@@ -263,13 +265,13 @@ export function fixtureFolders(filtered = false, dark = false, search = false) {
     node("header", "bar map-toolbar",
       node("strong", "grow", "Folder map · " + files.filter(file => file.approved).length + " / " + files.length + " viewed"),
       button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"), button("List"),
-      button(filtered ? "Show specs" : "Hide specs")),
+      button(filtered ? "Show specs" : "Hide specs"), button("Options")),
     node("section", "board publish-map", world));
   const focused = files.find(file => file.index === folderFixture.selected);
   const inspector = node("section", "code-pane",
     node("header", "step-header", node("strong", "accent", focused.path.slice(0, focused.path.lastIndexOf("/"))), heading(focused.title)),
     node("div", "bar diff-toolbar", node("code", "grow", focused.path),
-      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Find"), button("Code")),
+      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Open in Zed"), button("Find"), button("Code")),
     search ? node("div", "bar diff-search",
       input("Search changed text", search === "empty" ? "no matching text" : "published"),
       label(search === "empty" ? "0 matches" : "1 / 2"),
@@ -351,6 +353,16 @@ function fixtureSidebar(tab) {
 }
 
 export function fixtureDialog(kind) {
+  if (kind === "map-options") {
+    const controls = node("section", "fixture-dialog fixture-map-options",
+      heading("Map options"),
+      node("label", "", Object.assign(node("input", ""), {type: "checkbox"}), "Show all connections"),
+      node("label", "", Object.assign(node("input", ""), {type: "checkbox", checked: true}), "Reference mode"),
+      body("Reference links for apps/docs-frontend/src/Review.tsx\nFile dependencies are not analyzed for this review."),
+      bar(grow(), button("Import flow JSON"), button("Close")));
+    return node("div", "review-overlay-host", fixtureReview(false, false, 0, false, "references"),
+      node("div", "screen-modal", controls));
+  }
   const underlay = fixtureReview(true);
   if (kind === "refresh") return node("div", "review-overlay-host",
     underlay, node("div", "screen-notice fixture-notice", refreshNotice()));
@@ -367,5 +379,6 @@ export function fixtureDialog(kind) {
   return node("div", "review-overlay-host", underlay, node("div", "screen-modal",
     node("section", edit || definition ? "fixture-dialog fixture-edit" : "fixture-dialog",
       heading(title), body(description), edit || definition ? preview : [],
-      bar(grow(), button(edit ? "Keep reviewing" : "Close"), edit ? button("Push edit", "primary") : []))));
+      bar(grow(), definition ? button("Open in Zed") : [], button(edit ? "Keep reviewing" : "Close"),
+        edit ? button("Push edit", "primary") : []))));
 }

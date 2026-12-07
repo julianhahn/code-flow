@@ -73,6 +73,24 @@ def capture(package, output):
         # The Rust service runs gh from the review clone. Keep the fixture first
         # on PATH and separate from the user's configured GitHub executable.
         env["PATH"] = str(workspace) + os.pathsep + env["PATH"]
+        editor = workspace / "FixtureZed.cs"
+        editor.write_text(
+            "using System; using System.IO; static class FixtureZed { "
+            "static void Main(string[] args) { "
+            'File.WriteAllLines(Environment.GetEnvironmentVariable("CODE_FLOW_ZED_RESULT"), args); } }',
+            encoding="utf-8",
+        )
+        subprocess.run([str(compiler), "/nologo", f"/out:{workspace / 'zed.exe'}", str(editor)],
+                       env=env, check=True, timeout=30)
+        editor_args = workspace / "zed-args.txt"
+        env["CODE_FLOW_ZED_RESULT"] = str(editor_args)
+        editor_file = "apps/docs-frontend/src/Review.tsx"
+        call({"op": "resume"}, {"op": "open-in-zed", "path": editor_file, "line": 2, "column": 4})
+        root = Path(env["CODE_FLOW_REVIEW_ROOT"]).resolve()
+        expected = [str(root), f"{root / editor_file}:2:4"]
+        actual = editor_args.read_text(encoding="utf-8-sig").splitlines()
+        assert [arg.removeprefix("\\\\?\\") for arg in actual] == expected, actual
+
         pr, = call({"op": "open", "pr": 42})
         assert pr["overview"]["state"] == "Open" and pr["overview"]["decision"] == "Approved"
         assert pr["overview"]["checks"] == "Checks: no failures" and pr["overview"]["files"] == 7
@@ -89,6 +107,7 @@ def compare(storybook, native, output):
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178,
+                    "map-options": 178, "full-connections": 178,
                     "pull-request-overview": 119, "pull-request-overview-dark": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag"):

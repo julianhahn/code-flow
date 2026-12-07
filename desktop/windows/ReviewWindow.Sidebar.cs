@@ -179,6 +179,10 @@ sealed partial class ReviewWindow
     void ShowDraft(string destination, string proposal)
     {
         if (ShowReviewDialog("Review proposed edit", destination, proposal) == DialogResult.OK)
-            Send(Request("push"), data => { status.Text = "Edit pushed. Refresh the review to load it."; });
+            Send(Request("push"), data => {
+                status.Text = "Edit pushed.";
+                var head = Field(data, "commit");
+                if (head.Length > 0) ShowRevisionNotice(head + ":" + Field(visualState, "base_oid"));
+            });
     }
 }

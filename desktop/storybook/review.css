@@ -154,6 +154,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .publish-map .publish-first { top: 30px; left: 5px; }
 .publish-map .publish-second { top: 246px; left: 5px; }
 .publish-map .publish-connection { position: absolute; top: 158px; left: 200px; height: 88px; border-left: 2px solid var(--cf-connection); }
+.publish-route-caption { position: absolute; top: 183px; left: 208px; font-size: 11px; color: var(--cf-accent); }
 
 .full-review .step-header { height: 108px; min-height: 108px; padding: 5px 13px 10px; }
 .full-review .sidebar-body { background: var(--cf-canvas); }
@@ -250,6 +251,8 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-notice button { white-space: nowrap; }
 .fixture-dialog { display: grid; grid-template-rows: 40px 1fr 44px; width: 550px; height: 300px; padding: 17px; color: var(--cf-ink); background: var(--cf-panel); }
 .fixture-dialog p { margin: 3px 0; white-space: pre-line; }
+.fixture-map-options { width: 480px; height: 255px; grid-template-rows: 40px 32px 32px 65px 50px; }
+.fixture-map-options label { display: flex; align-items: center; gap: 5px; }
 .fixture-edit { width: 760px; height: 515px; grid-template-rows: 40px 30px 1fr 44px; }
 .fixture-edit-diff { background: var(--cf-canvas); font-family: Consolas, monospace; }
 .fixture-edit-diff pre { margin: 0; }

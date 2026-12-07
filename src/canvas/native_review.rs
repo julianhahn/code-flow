@@ -41,6 +41,7 @@ struct Board {
     review: Review,
     pr_metadata: Option<Value>,
     flow: Option<ReviewFlow>,
+    view_id: String,
     session: ReviewSession,
     patches: Vec<PatchText>,
     items: Vec<Item>,
@@ -113,6 +114,9 @@ impl Board {
         pr: Option<Value>,
         bundle: Option<&[u8]>,
     ) -> Result<Self> {
+        use sha2::{Digest, Sha256};
+        let view_id =
+            bundle.map_or_else(String::new, |bytes| format!("{:x}", Sha256::digest(bytes)));
         let paths = review
             .files
             .iter()
@@ -184,6 +188,7 @@ impl Board {
             review,
             pr_metadata: pr,
             flow,
+            view_id,
             session,
             patches,
             items,
@@ -457,7 +462,7 @@ impl Board {
         (code, syntax)
     }
 
-    fn connections(&self) -> Vec<[usize; 2]> {
+    fn connections(&self) -> Vec<Value> {
         let Some(flow) = &self.flow else {
             return Vec::new();
         };
@@ -475,10 +480,11 @@ impl Board {
                 graph.iter().flat_map(|graph| &graph.edges).filter_map({
                     let ids = &ids;
                     move |edge| {
-                        Some([
-                            *ids.get(&(group, edge.from.as_str()))?,
-                            *ids.get(&(group, edge.to.as_str()))?,
-                        ])
+                        Some(json!({
+                            "from": ids.get(&(group, edge.from.as_str()))?,
+                            "to": ids.get(&(group, edge.to.as_str()))?,
+                            "kind": edge.kind, "label": edge.label, "anchor": edge.from_anchor,
+                        }))
                     }
                 })
             })
@@ -502,7 +508,10 @@ impl Board {
         let patch = patches
             .entry(group)
             .or_insert_with(|| FlowPatch::build(&self.review.files, flow, group));
-        let key = format!("{}:{}:{group}", self.review.merge, self.review.head);
+        let key = format!(
+            "{}:{}:{}:{group}",
+            self.review.merge, self.review.head, self.view_id
+        );
         let row = file.and_then(|file| {
             line.and_then(|line| patch.source_lines.get(&(file, old, line)))
                 .or_else(|| patch.file_lines.get(&file))
@@ -575,6 +584,7 @@ impl Board {
             .filter(|item| matches!(item, Item::Node { .. }))
             .count();
         let (code, syntax) = self.diff_rows(file);
+        let routes = self.connections();
         let counts = |old| patch.map_or(0, |patch| patch.edited_lines(old).count());
         let overview = self.pr_metadata.as_ref().map(|pr| {
             let (state, decision) = backend::pull_request_status(pr);
@@ -592,7 +602,10 @@ impl Board {
                 .map_or(true, |appearance| appearance.trim() == "light"),
             "head": self.review.head, "base_oid": self.review.base, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
             "selected": self.selected, "step": self.step, "steps": steps, "path": path,
-            "active_flow": self.active_flow, "evidence_focus": self.evidence_focus,
+            "editor_target": (!path.is_empty() && file.is_none_or(|file| !self.review.files[file].status.starts_with('D')))
+                .then(|| json!({"path": path, "line": line.filter(|_| !old)})),
+            "reference_summary": (!path.is_empty()).then(|| code_flow_core::review::reference_summary(&path)),
+            "active_flow": self.active_flow, "evidence_focus": self.evidence_focus, "view_id": self.view_id,
             "folder_map": self.folder_map(request),
             "evidence": self.evidence_cards(),
             "flow_stats": self.active_flow.and_then(|group| {
@@ -608,7 +621,9 @@ impl Board {
             }),
             "overview": overview,
             "additions": counts(false), "deletions": counts(true),
-            "flow_diff": self.flow_diff(request, file, line, old), "diff": content, "row": row, "code_rows": code, "syntax": syntax, "connections": self.connections(), "boxes": boxes, "approved": approved
+            "flow_diff": self.flow_diff(request, file, line, old), "diff": content, "row": row, "code_rows": code, "syntax": syntax,
+            "connections": routes.iter().map(|edge| [&edge["from"], &edge["to"]]).collect::<Vec<_>>(),
+            "routes": routes, "boxes": boxes, "approved": approved
         })
     }
 
@@ -864,7 +879,8 @@ impl Board {
             .then(|| self.snapshot(request));
         json!({"total": self.search_matches.len(), "position": self.search_index + 1,
             "hit": hit, "gutter": self.patches[file].source_gutter(hit.row),
-            "review": review, "path": self.review.files[file].path})
+            "review": review, "path": self.review.files[file].path,
+            "head_line": self.patches[file].source_line(hit.row, false)})
     }
 
     fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
@@ -1032,6 +1048,55 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             let snapshot = next.snapshot(request);
             *board = Some(next);
             Ok(snapshot)
+        }
+        Some("import-flow") => {
+            let current = board.as_ref().context("Open a review first.")?;
+            let path = request["path"]
+                .as_str()
+                .context("Choose a Flowgen JSON file.")?;
+            let input = fs::File::open(path)?;
+            const MAX_FLOW_BYTES: u64 = 20 * 1024 * 1024;
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            input.take(MAX_FLOW_BYTES + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_FLOW_BYTES {
+                bail!("Choose a Flowgen JSON file up to 20 MB.");
+            }
+            let mut next = Board::from_review(
+                current.selection.clone(),
+                current.review.clone(),
+                current.pr_metadata.clone(),
+                Some(&bytes),
+            )?;
+            next.hide_specs = current.hide_specs;
+            let kind = if next.active_flow.is_some() {
+                ViewKind::Diagrams
+            } else {
+                ViewKind::Flows
+            };
+            backend::save_imported_review_view(&next.review, kind, &bytes)
+                .map_err(anyhow::Error::msg)?;
+            let snapshot = next.snapshot(request);
+            *board = Some(next);
+            Ok(snapshot)
+        }
+        Some("open-in-zed") => {
+            let board = board.as_ref().context("Open a review first.")?;
+            let path = request["path"].as_str().context("Select a file first.")?;
+            let coordinate = |key| {
+                request[key]
+                    .as_u64()
+                    .and_then(|value| u32::try_from(value).ok())
+            };
+            backend::open_pinned_in_zed(
+                &backend::review_root(),
+                &board.review.head,
+                path,
+                coordinate("line"),
+                coordinate("column"),
+            )
+            .map_err(anyhow::Error::msg)?;
+            Ok(Value::Null)
         }
         Some("definition") => {
             let board = board.as_ref().context("Open a review first.")?;

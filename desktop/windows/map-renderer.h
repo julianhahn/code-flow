@@ -29,6 +29,8 @@ __declspec(dllexport) float cf_map_height(HWND window, int id);
 __declspec(dllexport) void cf_map_place(HWND window, int id, float x, float y);
 __declspec(dllexport) void cf_map_approve(HWND window, int id, int value);
 __declspec(dllexport) void cf_map_connect(HWND window, int from, int to);
+__declspec(dllexport) void cf_map_route(HWND window, int from, int to, int kind, int anchor, LPCWSTR caption);
+__declspec(dllexport) void cf_map_connection_detail(HWND window, int full);
 __declspec(dllexport) void cf_map_commit(HWND window);
 __declspec(dllexport) void cf_map_pan(HWND window, float dx, float dy);
 __declspec(dllexport) void cf_map_zoom(HWND window, float x, float y, float amount);

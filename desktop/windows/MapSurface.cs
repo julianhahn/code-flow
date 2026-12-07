@@ -28,6 +28,8 @@ sealed class MapSurface : Control
     [DllImport(Library)] static extern void cf_map_place(IntPtr window, int id, float x, float y);
     [DllImport(Library)] static extern void cf_map_approve(IntPtr window, int id, int value);
     [DllImport(Library)] static extern void cf_map_connect(IntPtr window, int from, int to);
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern void cf_map_route(IntPtr window, int from, int to, int kind, int anchor, string caption);
+    [DllImport(Library)] static extern void cf_map_connection_detail(IntPtr window, int full);
     [DllImport(Library)] static extern void cf_map_commit(IntPtr window);
     [DllImport(Library)] static extern void cf_map_pan(IntPtr window, float dx, float dy);
     [DllImport(Library)] static extern void cf_map_zoom(IntPtr window, float x, float y, float amount);
@@ -45,6 +47,17 @@ sealed class MapSurface : Control
         public string[] Steps;
         public bool Approved, Evidence, Selectable;
         public int Changed;
+    }
+
+    public sealed class Route
+    {
+        public int From, To, Kind, Anchor;
+        public string Caption;
+    }
+
+    public void ShowAllConnections(bool full)
+    {
+        if (Available) cf_map_connection_detail(Handle, full ? 1 : 0);
     }
 
     public event Action<Hit> Picked;
@@ -150,7 +163,7 @@ sealed class MapSurface : Control
         cf_map_commit(Handle);
     }
 
-    public void ShowReview(string key, IList<Card> cards, IEnumerable<int[]> edges, int focus, int step, ISet<int> marked, int covered)
+    public void ShowReview(string key, IList<Card> cards, IEnumerable<Route> edges, int focus, int step, ISet<int> marked, int covered)
     {
         if (!IsHandleCreated || !Available) return;
         if (revision != key) {
@@ -194,7 +207,7 @@ sealed class MapSurface : Control
                 }
                 evidenceTop += height + 12;
             }
-            foreach (var edge in edges) if (edge.Length == 2) cf_map_connect(Handle, edge[0], edge[1]);
+            foreach (var edge in edges) cf_map_route(Handle, edge.From, edge.To, edge.Kind, edge.Anchor, edge.Caption);
         }
         foreach (var card in cards)
             cf_map_approve(Handle, card.Id, card.Approved ? 1 : 0);

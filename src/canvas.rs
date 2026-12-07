@@ -490,12 +490,7 @@ impl Canvas {
         let summary = self
             .active_file()
             .filter(|_| self.references.is_active())
-            .map(|file| {
-                format!(
-                    "Reference links for {}\nFile dependencies are not analyzed for this review.",
-                    file.path
-                )
-            });
+            .map(|file| model::reference_summary(&file.path));
         self.references.set_tooltip_text(summary.as_deref());
     }
 

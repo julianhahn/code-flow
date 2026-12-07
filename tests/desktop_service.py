@@ -39,6 +39,7 @@ def seed_diagram(workspace):
         **{key: comparison[key] for key in ["head", "merge", "base"]},
         "kind": "Diagrams", "bundle": json.dumps(bundle),
     }), encoding="utf-8")
+    return bundle
 
 
 def exercise(binary, workspace):
@@ -88,7 +89,7 @@ def exercise(binary, workspace):
     assert resumed["head"] == board["head"]
     assert resumed["items"][file]["approved"] is False
 
-    seed_diagram(workspace)
+    flow_bundle = seed_diagram(workspace)
     graph, focus, approved, unfocused = exchange(
         {"op": "resume"},
         {"op": "select", "index": 0, "step": 1},
@@ -96,8 +97,11 @@ def exercise(binary, workspace):
         {"op": "approve", "index": 0, "value": False},
     )
     assert graph["connections"] == [[0, 1]]
+    assert graph["routes"] == [{"from": 0, "to": 1, "kind": "call", "label": "Publish", "anchor": None}]
     assert graph["items"][0]["steps"][1] == "Show the publish button."
     assert focus["path"].endswith("Review.tsx") and focus["row"] is not None
+    assert focus["editor_target"] == {"path": "apps/docs-frontend/src/Review.tsx", "line": 2}
+    assert focus["reference_summary"].startswith("Reference links for apps/docs-frontend/src/Review.tsx")
     assert focus["code_rows"][focus["row"]]["kind"] == "inserted"
     assert approved["items"][0]["approved"] is True and approved["selected"] == 1
     assert unfocused["items"][0]["approved"] is False and unfocused["selected"] == 0
@@ -187,6 +191,23 @@ def exercise(binary, workspace):
     )
     assert marked["selected"] == restored["selected"]
     assert marked["items"][file_index]["approved"] is True
+    assert "not tracked" in exchange({"op": "resume"},
+        {"op": "open-in-zed", "path": "README.md"}, expect_error=True)
+    path = workspace / "portable flow.json"
+    invalid = {**flow_bundle, "head": "0" * 40}
+    path.write_text(json.dumps(invalid), encoding="utf-8")
+    assert "different PR comparison" in exchange({"op": "resume"},
+        {"op": "import-flow", "path": str(path)}, expect_error=True)
+    flow_bundle["flows"][0]["graph"]["nodes"][0]["title"] = "Read the imported review"
+    flow_bundle["flows"][0]["graph"]["edges"][0]["fromAnchor"] = 0
+    path.write_text(json.dumps(flow_bundle), encoding="utf-8")
+    _, imported = exchange({"op": "resume"}, {"op": "import-flow", "path": str(path), "flow_diff": True,
+                             "known_flow": flow["key"]})
+    assert imported["items"][0]["title"] == "Read the imported review"
+    assert imported["routes"][0]["anchor"] == 0
+    assert imported["view_id"] != graph["view_id"] and "rows" in imported["flow_diff"]
+    reopened, = exchange({"op": "resume"})
+    assert reopened["view_id"] == imported["view_id"]
 
 
 if __name__ == "__main__":

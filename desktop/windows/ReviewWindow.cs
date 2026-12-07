@@ -163,6 +163,10 @@ sealed partial class ReviewWindow : Form
         hideSpecs = Compact("Hide specs", 83, ToggleSpecs);
         hideSpecs.Visible = false;
         mapActions.Controls.Add(hideSpecs);
+        mapOptions = Compact("Options", 64, ShowMapOptions);
+        mapOptions.AccessibleName = "Map options";
+        mapOptions.Enabled = false;
+        mapActions.Controls.Add(mapOptions);
         mapBar.Controls.Add(mapActions);
         body.Panel1.Controls.Add(mapBar);
         body.Panel1.Controls.Add(surface);
@@ -192,19 +196,21 @@ sealed partial class ReviewWindow : Form
         stepPosition.TextAlign = ContentAlignment.MiddleRight;
         stepActions.Controls.AddRange(new Control[] { stepPosition, Compact("↑", 32, () => MoveStep(-1)), Compact("↓", 32, () => MoveStep(1)) });
         stepBar.Controls.Add(stepActions);
-        reader.Controls.Add(stepBar);
+        reader.Controls.Add(stepBar, 0, 0);
         heading.Font = new Font("Segoe UI", 18, FontStyle.Bold);
         heading.Margin = new Padding(13, 0, 10, 0);
         heading.AutoEllipsis = true;
         heading.TextAlign = ContentAlignment.MiddleLeft;
-        reader.Controls.Add(heading);
+        reader.Controls.Add(heading, 0, 1);
         details.Dock = DockStyle.Fill;
         details.Margin = new Padding(13, 0, 10, 0);
         details.AutoEllipsis = true;
-        reader.Controls.Add(details);
+        reader.Controls.Add(details, 0, 2);
         var pathBar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Padding = new Padding(9, 4, 9, 4), Margin = Padding.Empty };
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathBar.ColumnCount++;
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         pathBar.ColumnCount++;
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -221,14 +227,17 @@ sealed partial class ReviewWindow : Form
         });
         copyFilePath.Visible = false;
         pathBar.Controls.Add(copyFilePath);
+        zedAction = Compact("Open in Zed", 94, OpenSelectedInZed);
+        zedAction.Enabled = false;
+        pathBar.Controls.Add(zedAction);
         pathBar.Controls.Add(Compact("Find", 49, OpenDiffSearch));
-        reader.Controls.Add(pathBar);
+        reader.Controls.Add(pathBar, 0, 3);
         SetupDiffSearch(reader);
         var codeView = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 8, 0) };
         codeView.Controls.Add(diff);
         codeView.Controls.Add(codeSurface);
         codeSurface.BringToFront();
-        reader.Controls.Add(codeView);
+        reader.Controls.Add(codeView, 0, 5);
         var nav = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Padding = new Padding(7, 4, 7, 2), Margin = Padding.Empty };
         nav.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         nav.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -237,7 +246,7 @@ sealed partial class ReviewWindow : Form
         codePosition.TextAlign = ContentAlignment.MiddleLeft;
         codePosition.Margin = Padding.Empty;
         nav.Controls.Add(codePosition);
-        reader.Controls.Add(nav);
+        reader.Controls.Add(nav, 0, 6);
         var textView = Compact("Code", 57, () => { });
         textView.Click += (sender, e) => {
             if (!codeSurface.Available) return;
@@ -299,6 +308,7 @@ sealed partial class ReviewWindow : Form
         FormClosed += (sender, e) => {
             watchRevision.Dispose();
             searchTimer.Dispose();
+            referenceHelp.Dispose();
             if (backend == null) return;
             if (chatToken != null) StopChat();
             try { backend.StandardInput.Close(); } catch (IOException) { }
@@ -480,6 +490,8 @@ sealed partial class ReviewWindow : Form
         }
         index = Convert.ToInt32(Value(data, "selected"));
         RenderMap(data);
+        mapOptions.Enabled = true;
+        UpdateReferenceMode();
         status.Text = "";
         UpdateChrome(data);
         chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
@@ -516,6 +528,8 @@ sealed partial class ReviewWindow : Form
         heading.Text = steps.SelectedItem as string ?? (active != null ? Field(itemSelected, "title") :
             showingFolderMap ? "No files match this view" : "No changes in this review");
         path.Text = Field(data, "path");
+        editorTarget = Value(data, "editor_target") as Dictionary<string, object>;
+        zedAction.Enabled = editorTarget != null;
         var counts = Value(data, "flow_stats") as Dictionary<string, object> ?? data;
         diffCounts.Text = path.Text.Length == 0 ? "" : "+" + Field(counts, "additions") + " / −" + Field(counts, "deletions");
         approve.Enabled = active != null;

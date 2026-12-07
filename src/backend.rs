@@ -545,6 +545,14 @@ pub(crate) fn save_review_view(review: &Review, kind: ViewKind, bundle: Option<&
     }
 }
 
+pub(crate) fn save_imported_review_view(
+    review: &Review,
+    kind: ViewKind,
+    bundle: &[u8],
+) -> Result<()> {
+    review_cache::Cache::new(&state_dir(), &review.scope).save_view(review, kind, Some(bundle))
+}
+
 pub(crate) fn resume_review(
     root: &Path,
     branch: &str,
@@ -860,7 +868,10 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
     if let Some(line) = line {
         location.push(format!(":{}:{}", line.max(1), column.unwrap_or(1).max(1)));
     }
-    let output = Command::new("zed")
+    let mut command = Command::new("zed");
+    #[cfg(windows)]
+    hide_console(&mut command);
+    let output = command
         .arg(root)
         .arg(location)
         .stdin(Stdio::null())
@@ -878,6 +889,27 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
         });
     }
     Ok(())
+}
+
+pub(crate) fn open_pinned_in_zed(
+    root: &Path,
+    head: &str,
+    path: &str,
+    line: Option<u32>,
+    column: Option<u32>,
+) -> Result<()> {
+    let repo = Clone::open(root, None)?;
+    let _guard = repo.review_lock(false)?;
+    if repo.resolve("HEAD")? != head {
+        return Err("The review checkout has changed. Refresh before opening Zed.".into());
+    }
+    repo.clean()?;
+    if path.is_empty() || repo.git(&["ls-files", "--", path])?.is_empty() {
+        return Err(format!(
+            "File is not tracked at the reviewed commit: {path}"
+        ));
+    }
+    open_in_zed(root, path, line, column)
 }
 
 pub(crate) fn pull_request_status(pr: &Value) -> (&str, &str) {

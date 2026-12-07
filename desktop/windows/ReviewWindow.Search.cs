@@ -103,6 +103,7 @@ sealed partial class ReviewWindow
                 int row = Convert.ToInt32(Value(hit, "row"));
                 int first = Convert.ToInt32(Value(hit, "first"));
                 int last = Convert.ToInt32(Value(hit, "last"));
+                if (editorTarget != null) editorTarget["line"] = Value(result, "head_line");
                 codeSurface.ShowSearchMatch(row, first, last);
                 if (diff.Visible && row < diff.Lines.Length) {
                     int gutter = Convert.ToInt32(Value(result, "gutter"));

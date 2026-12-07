@@ -22,12 +22,13 @@ sealed partial class ReviewWindow
                 return;
             }
             using (var dialog = BuildReviewDialog(Field(data, "name"),
-                Field(data, "path") + ":" + Field(data, "line"), Field(data, "source"), false))
+                Field(data, "path") + ":" + Field(data, "line"), Field(data, "source"), false, data))
                 dialog.ShowDialog(this);
         });
     }
 
-    Form BuildReviewDialog(string title, string description, string diffText, bool allowPush = true)
+    Form BuildReviewDialog(string title, string description, string diffText, bool allowPush = true,
+        System.Collections.Generic.Dictionary<string, object> editor = null)
     {
         bool hasCode = diffText != null;
         bool edit = hasCode && allowPush;
@@ -73,6 +74,14 @@ sealed partial class ReviewWindow
         var close = Compact(edit ? "Keep reviewing" : "Close", edit ? 107 : 67, () => dialog.DialogResult = DialogResult.Cancel);
         close.Height = 33;
         footer.Controls.Add(close);
+        if (editor != null) {
+            var open = Compact("Open in Zed", 95, () => {
+                dialog.Close();
+                OpenInZed(editor);
+            });
+            open.Height = 33;
+            footer.Controls.Add(open);
+        }
         dialog.CancelButton = close;
         layout.Controls.Add(footer, 0, 3);
         return dialog;

@@ -47,6 +47,15 @@ sealed partial class ReviewWindow
                 return;
             }
             CaptureWindow("review");
+            referenceMode = true;
+            UpdateReferenceMode();
+            using (var options = BuildMapOptions()) CaptureWindow("map-options", options);
+            referenceMode = false;
+            mapTitle.Text = "Flow map";
+            UpdateReferenceMode();
+            surface.ShowAllConnections(true);
+            CaptureWindow("full-connections");
+            surface.ShowAllConnections(false);
             surface.PanDrag(60, 40, true);
             CaptureWindow("middle-drag");
             surface.PanDrag(-60, -40, true);
@@ -94,7 +103,7 @@ sealed partial class ReviewWindow
             "@@ -1 +1 @@\n-export const publish = () => false;\n+export const publish = () => true;"))
             CaptureWindow("edit", edit);
         using (var definition = BuildReviewDialog("publish", "pkgs/docs-worker/src/publish.ts:1",
-            "export const publish = () => true;", false))
+            "export const publish = () => true;", false, Request("open-in-zed", "path", "pkgs/docs-worker/src/publish.ts")))
             CaptureWindow("definition", definition);
         ShowOverview(false);
         CaptureWindow("overview");
@@ -132,6 +141,8 @@ sealed partial class ReviewWindow
     void CaptureWindow(string name, Form dialog = null)
     {
         PerformLayout();
+        if (side.Visible && codeSurface.Visible && codeSurface.ClientSize.Height < 100)
+            throw new InvalidOperationException("The selected review's code pane is clipped in " + name + ".");
         var output = Path.Combine(captureDirectory, "native-" + name + ".png");
         using (var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height)) {
             using (var graphics = Graphics.FromImage(bitmap)) graphics.Clear(BackColor);

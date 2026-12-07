@@ -105,6 +105,10 @@ pub fn folder_order(files: &[FilePatch], hide_specs: bool) -> Vec<(usize, usize)
     order
 }
 
+pub fn reference_summary(path: &str) -> String {
+    format!("Reference links for {path}\nFile dependencies are not analyzed for this review.")
+}
+
 pub struct PatchText {
     pub content: String,
     pub preview: PatchPreview,

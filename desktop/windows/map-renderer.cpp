@@ -1,6 +1,7 @@
 #include "map-renderer.h"
 #include "palette.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <commctrl.h>
 #include <d2d1_1.h>
@@ -74,6 +75,8 @@ struct DiffRow {
 
 struct Edge {
     int from, to;
+    int kind = 0, anchor = -1;
+    Layout caption;
 };
 
 bool contains(D2D1_RECT_F rect, float x, float y) {
@@ -92,6 +95,7 @@ struct Renderer {
     UINT grid_size = 0;
     float grid_dpi = 0;
     bool diff_mode = false;
+    bool full_connections = false;
     int diff_focus = -1;
     int match_row = -1, match_first = 0, match_last = 0;
     float diff_width = 0, scroll_x = 0, scroll_y = 0;
@@ -103,6 +107,7 @@ struct Renderer {
     ComPtr<ID2D1DeviceContext> context;
     ComPtr<ID2D1Bitmap1> target;
     ComPtr<ID2D1SolidColorBrush> brush;
+    ComPtr<ID2D1StrokeStyle> dashed;
     ComPtr<ID2D1BitmapBrush> background;
     ComPtr<IDWriteFactory> fonts;
     ComPtr<IDWriteTextFormat> title_format, body_format, meta_format, code_format, gutter_format, sign_format;
@@ -238,6 +243,7 @@ struct Renderer {
         colors.clear();
         target.Reset();
         brush.Reset();
+        dashed.Reset();
         context.Reset();
         factory.Reset();
         swap.Reset();
@@ -386,13 +392,17 @@ struct Renderer {
         }
     }
 
-    void draw_edge(const Card &from, const Card &to) {
+    void draw_edge(const Edge &edge, const Card &from, const Card &to) {
         auto source = from.bounds(), end = to.bounds();
         if (from.folder) {
             const auto corner = Point2F(from.x + 12, to.y + 13);
             const auto wire = color(file_color(to));
             context->DrawLine(Point2F(corner.x, source.bottom), corner, wire, 1.25f);
             context->DrawLine(corner, Point2F(to.x, corner.y), wire, 1.25f);
+            return;
+        }
+        if (full_connections || edge.kind != 0) {
+            draw_route(edge, from, to);
             return;
         }
         float x = from.x + design::cardWidth / 2;
@@ -404,6 +414,67 @@ struct Renderer {
         context->DrawLine(Point2F(dest, level), Point2F(dest, end.top), wire, 1.75f);
         context->DrawLine(Point2F(dest - 4, end.top - 5), Point2F(dest, end.top), wire, 1.75f);
         context->DrawLine(Point2F(dest + 4, end.top - 5), Point2F(dest, end.top), wire, 1.75f);
+    }
+
+    void draw_route(const Edge &edge, const Card &from, const Card &to) {
+        const auto source = from.bounds(), target = to.bounds();
+        const bool returning = edge.kind == 1 || edge.kind == 3;
+        const bool side = edge.kind >= 2 && std::abs(from.y - to.y) < 70;
+        const bool right = to.x > from.x;
+        const bool outlet = full_connections && edge.anchor >= 0 &&
+            edge.anchor < static_cast<int>(from.steps.size());
+        float anchor_y = source.top + design::cardHeader;
+        if (outlet) {
+            for (int step = 0; step < edge.anchor; ++step) anchor_y += from.steps[step].height;
+            anchor_y += from.steps[edge.anchor].height * .5f;
+        }
+        std::array<D2D1_POINT_2F, 5> points{};
+        size_t length = 4;
+        D2D1_POINT_2F caption;
+        if (side) {
+            const float a = right ? source.right : source.left;
+            const float b = right ? target.left : target.right;
+            const float y = outlet ? anchor_y : source.top + (returning ? 35 : 22);
+            const float end = target.top + (returning ? 35 : 22);
+            const float rail = (a + b) * .5f;
+            points = {Point2F(a, y), Point2F(rail, y), Point2F(rail, end), Point2F(b, end)};
+            caption = Point2F(std::min(a, b) + 8, std::min(y, end) - 19);
+        } else if (target.top > source.top) {
+            const float x = outlet ? source.right : (source.left + source.right) * .5f;
+            const float y = outlet ? anchor_y : source.bottom;
+            const float rail = outlet ? x + 17 + (edge.anchor % 5) * 5 : x;
+            const float b = target.left + target.right;
+            const float level = (source.bottom + target.top) * .5f;
+            points = {Point2F(x, y), Point2F(rail, y), Point2F(rail, level),
+                Point2F(b * .5f, level), Point2F(b * .5f, target.top)};
+            length = 5;
+            caption = Point2F(std::min(rail, b * .5f) + 8, level - 19);
+        } else {
+            const float a = source.right;
+            const float b = target.right;
+            const float y = outlet ? anchor_y : source.top + 31;
+            const float end = target.top + 34;
+            const float rail = std::max(a, b) + 15 + (edge.anchor < 0 ? 0 : (edge.anchor % 5) * 5);
+            points = {Point2F(a, y), Point2F(rail, y), Point2F(rail, end), Point2F(b, end)};
+            caption = Point2F(b + 5, end - 19);
+        }
+        if (returning && !dashed)
+            factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
+                D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_DASH),
+                nullptr, 0, &dashed);
+        const auto &p = palette();
+        const auto ink = returning ? p.muted : from.selected ? p.accent : p.connection;
+        auto wire = color(ink);
+        const float thickness = from.selected && edge.anchor == from.active ? 2.75f : 1.65f;
+        for (size_t i = 1; i < length; ++i)
+            context->DrawLine(points[i - 1], points[i], wire, thickness, returning ? dashed.Get() : nullptr);
+        auto end = points[length - 1];
+        auto previous = points[length - 2];
+        const float angle = std::atan2(end.y - previous.y, end.x - previous.x);
+        for (float turn : {-0.48f, 0.48f})
+            context->DrawLine(end, Point2F(end.x - 7 * std::cos(angle + turn),
+                end.y - 7 * std::sin(angle + turn)), wire, thickness);
+        if (full_connections && edge.caption.text) text(edge.caption, caption.x, caption.y, ink);
     }
 
     unsigned token_color(int kind) const {
@@ -523,9 +594,9 @@ struct Renderer {
         for (const auto &edge : edges) {
             const auto &from = cards[by_id.at(edge.from)];
             const auto &to = cards[by_id.at(edge.to)];
-            if (std::min(from.x, to.x) > visible.right || std::max(from.x, to.x) + design::cardWidth < visible.left ||
+            if (std::min(from.x, to.x) > visible.right || std::max(from.x, to.x) + design::cardWidth + 42 < visible.left ||
                 std::min(from.y, to.y) > visible.bottom || std::max(from.y + from.height(), to.y + to.height()) < visible.top) continue;
-            draw_edge(from, to);
+            draw_edge(edge, from, to);
         }
         draw_evidence_header();
         for (const auto &card : cards) {
@@ -756,7 +827,20 @@ void cf_map_approve(HWND window, int id, int value) {
 
 void cf_map_connect(HWND window, int from, int to) {
     if (auto renderer = get(window); renderer && renderer->by_id.count(from) && renderer->by_id.count(to)) {
-        renderer->edges.push_back({from, to});
+        renderer->edges.push_back({from, to, 0, -1, {}});
+    }
+}
+void cf_map_route(HWND window, int from, int to, int kind, int anchor, LPCWSTR caption) {
+    if (auto renderer = get(window); renderer && renderer->by_id.count(from) && renderer->by_id.count(to)) {
+        renderer->edges.push_back({from, to, kind, anchor,
+            renderer->layout(caption ? caption : L"", renderer->meta_format.Get(), 230, 18)});
+    }
+}
+
+void cf_map_connection_detail(HWND window, int full) {
+    if (auto renderer = get(window)) {
+        renderer->full_connections = full != 0;
+        redraw(window);
     }
 }
 void cf_map_commit(HWND window) { redraw(window); }

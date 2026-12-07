@@ -10,7 +10,7 @@ sealed partial class ReviewWindow
         var folder = Value(data, "folder_map") as Dictionary<string, object>;
         UpdateFolderMap(folder);
         var activeFlow = Value(data, "active_flow");
-        var key = Field(data, "head") + Field(data, "base") + "|" + Convert.ToString(activeFlow);
+        var key = Field(data, "head") + Field(data, "base") + "|" + Field(data, "view_id") + "|" + Convert.ToString(activeFlow);
         focusedEvidence = Equals(Value(data, "evidence_focus"), true);
         if (key != evidenceKey) {
             evidenceKey = key;
@@ -43,8 +43,14 @@ sealed partial class ReviewWindow
             });
             slot++;
         }
-        var edges = ArrayField(data, "connections").Cast<System.Collections.IEnumerable>()
-            .Select(pair => pair.Cast<object>().Select(Convert.ToInt32).ToArray());
+        var edges = ArrayField(data, "routes").OfType<Dictionary<string, object>>().Select(route => {
+            string kind = Field(route, "kind");
+            return new MapSurface.Route {
+                From = Convert.ToInt32(Value(route, "from")), To = Convert.ToInt32(Value(route, "to")),
+                Kind = kind == "return" ? 1 : kind == "handoff" ? 2 : kind == "response" ? 3 : kind == "sequence" ? 4 : 0,
+                Anchor = Convert.ToInt32(Value(route, "anchor") ?? -1), Caption = Field(route, "label"),
+            };
+        });
         var stats = Value(data, "flow_stats") as Dictionary<string, object>;
         int covered = stats == null ? 0 : Convert.ToInt32(Value(stats, "covered"));
         surface.ShowReview(key, cards, edges, index, Convert.ToInt32(Value(data, "step")), selectedEvidence, covered);
