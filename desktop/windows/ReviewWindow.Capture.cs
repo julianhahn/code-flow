@@ -108,7 +108,22 @@ sealed partial class ReviewWindow
                 lightMode.Checked = false;
                 SendReview(Request("folders", "hide_specs", false), () => {
                     CaptureWindow("folders-dark");
-                    Close();
+                    lightMode.Checked = true;
+                    var find = new Message();
+                    if (!ProcessCmdKey(ref find, Keys.Control | Keys.F)) {
+                        Environment.ExitCode = 1;
+                        Close();
+                        return;
+                    }
+                    searchEntry.Text = "published";
+                    SearchDiff(0, () => {
+                        CaptureWindow("diff-search");
+                        searchEntry.Text = "no matching text";
+                        SearchDiff(0, () => {
+                            CaptureWindow("diff-search-empty");
+                            Close();
+                        });
+                    });
                 });
             });
         });

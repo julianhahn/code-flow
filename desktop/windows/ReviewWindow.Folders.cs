@@ -18,12 +18,17 @@ sealed partial class ReviewWindow
     void OpenFolders(Action done = null)
     {
         if (visualState == null) return;
+        RememberFlowPosition();
+        SendReview(Request("folders"), done);
+    }
+
+    void RememberFlowPosition()
+    {
         if (!showingFolderMap && index >= 0 && index < items.Count && Field(items[index], "kind") == "box") {
             flowReturnHead = Field(visualState, "head");
             flowReturnIndex = index;
             flowReturnStep = Convert.ToInt32(Value(visualState, "step"));
         }
-        SendReview(Request("folders"), done);
     }
 
     void ShowFolders()
@@ -44,7 +49,7 @@ sealed partial class ReviewWindow
     {
         var folder = Value(visualState, "folder_map") as Dictionary<string, object>;
         if (folder != null)
-            SendReview(Request("folders", "hide_specs", !Equals(Value(folder, "hide_specs"), true)));
+            SendReview(Request("folders", "hide_specs", !Equals(Value(folder, "hide_specs"), true)), ScheduleDiffSearch);
     }
 
     void UpdateFolderMap(Dictionary<string, object> folder)

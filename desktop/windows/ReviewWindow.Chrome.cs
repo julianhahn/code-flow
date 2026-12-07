@@ -319,7 +319,7 @@ sealed partial class ReviewWindow
         ShowReviewDialog("Flow details", Field(item, "title") + "\n\n" + Field(item, "summary"), null);
     }
 
-    const string ShortcutDescription = "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition";
+    const string ShortcutDescription = "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition\nCtrl + F   Search changed text";
 
     void ShowHelp()
     {

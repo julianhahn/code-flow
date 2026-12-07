@@ -93,6 +93,7 @@ struct Renderer {
     float grid_dpi = 0;
     bool diff_mode = false;
     int diff_focus = -1;
+    int match_row = -1, match_first = 0, match_last = 0;
     float diff_width = 0, scroll_x = 0, scroll_y = 0;
     TextHit selection_start{-1, 0}, selection_end{-1, 0};
     ComPtr<ID3D11Device> graphics;
@@ -474,6 +475,12 @@ struct Renderer {
             text(row.number, 0, top, p.muted);
             text(row.sign, 44, top, p.ink);
             context->PushAxisAlignedClip(RectF(code_gutter, top, size.width, top + code_height), D2D1_ANTIALIAS_MODE_ALIASED);
+            if (line == match_row) {
+                const float left = code_gutter + position(row, match_first) - scroll_x;
+                const float right = code_gutter + position(row, match_last) - scroll_x;
+                context->FillRectangle(RectF(left, top, right, top + code_height), color(p.focusedLine));
+                context->DrawLine(Point2F(left, top + code_height - 1), Point2F(right, top + code_height - 1), color(p.accent), 1);
+            }
             if (line >= selection_start.row && line <= selection_end.row && selection_start.row >= 0) {
                 const float left = code_gutter + (line == selection_start.row ? position(row, selection_start.column) : 0) - scroll_x;
                 const float right = line == selection_end.row ? code_gutter + position(row, selection_end.column) - scroll_x : size.width;
@@ -870,6 +877,7 @@ void cf_diff_begin(HWND window) {
         renderer->diff_width = 0;
         renderer->scroll_y = renderer->scroll_x = 0;
         renderer->diff_focus = -1;
+        renderer->match_row = -1;
         renderer->selection_start = renderer->selection_end = {-1, 0};
     }
 }
@@ -914,6 +922,27 @@ void cf_diff_scroll(HWND window, float dx, float dy) {
         renderer->clamp_diff();
         redraw(window);
     }
+}
+
+void cf_diff_match(HWND window, int row, int first, int last) {
+    auto renderer = get(window);
+    if (!renderer) return;
+    renderer->match_row = row;
+    renderer->match_first = first;
+    renderer->match_last = last;
+    if (row >= 0 && row < static_cast<int>(renderer->code_rows.size())) {
+        const auto view = renderer->viewport();
+        const float y = row * code_height;
+        if (y < renderer->scroll_y || y + code_height > renderer->scroll_y + view.height)
+            renderer->scroll_y = y - view.height * .25f;
+        auto &line = renderer->code_rows[row];
+        renderer->prepare_row(line);
+        float x = renderer->position(line, first);
+        if (x < renderer->scroll_x || x + code_gutter + 24 > renderer->scroll_x + view.width)
+            renderer->scroll_x = std::max(0.0f, x - 12);
+        renderer->clamp_diff();
+    }
+    redraw(window);
 }
 
 TextHit cf_diff_hit(HWND window, float x, float y) {

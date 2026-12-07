@@ -147,6 +147,10 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .dark .folder-wire.status-D { border-color: #ffa2a2; }
 .folder-file .evidence-preview { padding-bottom: 10px; }
 .folder-toolbar-end { width: 96px; }
+.diff-search { min-height: 40px; padding: 5px 9px; }
+.diff-search input:not([type=checkbox]), .diff-search button { min-height: 28px; }
+.diff-search small { min-width: 80px; text-align: center; }
+.diff-match { background: var(--cf-focusedLine); color: inherit; box-shadow: inset 0 -1px var(--cf-accent); }
 .publish-map .publish-first { top: 30px; left: 5px; }
 .publish-map .publish-second { top: 246px; left: 5px; }
 .publish-map .publish-connection { position: absolute; top: 158px; left: 200px; height: 88px; border-left: 2px solid var(--cf-connection); }

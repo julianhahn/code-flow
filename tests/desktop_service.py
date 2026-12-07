@@ -130,6 +130,24 @@ def exercise(binary, workspace):
     )
     assert "files" not in cached_folder["folder_map"]
     assert cached_folder["path"].endswith("model.spec.ts")
+    _, first_hit, next_hit, previous_hit, absent = exchange(
+        {"op": "resume"},
+        {"op": "search", "query": "PUBLISHED"},
+        {"op": "search", "query": "PUBLISHED", "direction": 1,
+         "visible_file": folder["selected"]},
+        {"op": "search", "query": "PUBLISHED", "direction": -1},
+        {"op": "search", "query": "does-not-exist"},
+    )
+    assert first_hit["review"]["path"].endswith("document.ts")
+    assert first_hit["total"] == 2 and next_hit["position"] == 2
+    assert next_hit["review"] is None and next_hit["hit"]["row"] > first_hit["hit"]["row"]
+    assert previous_hit["hit"] == first_hit["hit"] and absent["total"] == 0
+    _, start, wrapped = exchange(
+        {"op": "resume"},
+        {"op": "search", "query": "publish"},
+        {"op": "search", "query": "publish", "direction": -1},
+    )
+    assert start["path"] != wrapped["path"] and wrapped["position"] == wrapped["total"]
     assert "changed file" in exchange(
         {"op": "resume"},
         {"op": "definition", "path": "../source.ts", "line": 1, "column": 1},

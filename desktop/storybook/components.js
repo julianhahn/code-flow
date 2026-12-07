@@ -173,7 +173,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     node("header", "step-header",
       bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
       heading(first.steps[0]), body("Publish the document.")),
-    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), button("Code")),
+    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), button("Find"), button("Code")),
     node("section", "diff", diff),
     node("footer", "bar review-footer",
       node("small", "grow", "Line 1 · Selected step"), button("Mark file viewed"), button("✓ Box approved")));
@@ -185,7 +185,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     node("div", side ? "review-workspace with-side" : "review-workspace", canvas, inspector, sidebar));
 }
 
-function fixtureDiff(rows, syntax, selected) {
+function fixtureDiff(rows, syntax, selected, match) {
   const syntaxByRow = Map.groupBy(syntax, span => span[1]);
   return rows.map((row, i) => {
     const pieces = [];
@@ -196,9 +196,12 @@ function fixtureDiff(rows, syntax, selected) {
     }
     for (let start = 0; start < source.length;) {
       let end = start + 1;
-      while (end < source.length && styles[end] === styles[start]) end++;
+      const marked = i === match?.row && start >= match.first && start < match.last;
+      while (end < source.length && styles[end] === styles[start] &&
+          marked === (i === match?.row && end >= match.first && end < match.last)) end++;
       const text = source.slice(start, end).join("");
-      pieces.push(styles[start] ? node("span", "syntax-" + styles[start], text) : text);
+      const styled = styles[start] ? node("span", "syntax-" + styles[start], text) : text;
+      pieces.push(marked ? node("mark", "diff-match", styled) : styled);
       start = end;
     }
     const style = i === selected ? "focused" : row.kind;
@@ -209,7 +212,7 @@ function fixtureDiff(rows, syntax, selected) {
   });
 }
 
-export function fixtureFolders(filtered = false, dark = false) {
+export function fixtureFolders(filtered = false, dark = false, search = false) {
   const files = folderFixture.current.filter(file => !filtered || folderFixture.filtered.includes(file.index));
   const world = node("div", "publish-world folder-world");
   function place(element, x, y) {
@@ -266,8 +269,14 @@ export function fixtureFolders(filtered = false, dark = false) {
   const inspector = node("section", "code-pane",
     node("header", "step-header", node("strong", "accent", focused.path.slice(0, focused.path.lastIndexOf("/"))), heading(focused.title)),
     node("div", "bar diff-toolbar", node("code", "grow", focused.path),
-      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Code")),
-    node("section", "diff", fixtureDiff(folderFixture.code_rows, folderFixture.syntax)),
+      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Find"), button("Code")),
+    search ? node("div", "bar diff-search",
+      input("Search changed text", search === "empty" ? "no matching text" : "published"),
+      label(search === "empty" ? "0 matches" : "1 / 2"),
+      Object.assign(button("Previous"), {disabled: search === "empty"}),
+      Object.assign(button("Next"), {disabled: search === "empty"}), button("Close")) : [],
+    node("section", "diff", fixtureDiff(folderFixture.code_rows, folderFixture.syntax, undefined,
+      search === true ? {row: 2, first: 21, last: 30} : undefined)),
     node("footer", "bar review-footer", grow(), button("Mark viewed", "primary")));
   const toolbar = node("div", "bar flow-bar", picker("Review", "Changed files"), button("7 files"),
     grow(), button("Back to flow"), node("span", "folder-toolbar-end"));
@@ -350,7 +359,7 @@ export function fixtureDialog(kind) {
   const title = edit ? "Review proposed edit" : definition ? "publish" : "Keyboard shortcuts";
   const description = edit ? "plancraft/plancraft · #42 · feature/publishing"
     : definition ? "pkgs/docs-worker/src/publish.ts:1"
-    : "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition";
+    : "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition\nCtrl + F   Search changed text";
   const preview = definition ? node("div", "fixture-edit-diff", node("pre", "", "export const publish = () => true;"))
     : node("div", "fixture-edit-diff", node("pre", "", "@@ -1 +1 @@"),
     node("pre", "deleted", "-export const publish = () => false;"),

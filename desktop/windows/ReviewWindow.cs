@@ -169,11 +169,12 @@ sealed partial class ReviewWindow : Form
         body.Panel1.Controls.Add(map);
         surface.BringToFront();
         surface.Picked += PickMapItem;
-        var reader = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = ReviewStyle.Panel };
+        var reader = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, BackColor = ReviewStyle.Panel };
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
+        reader.RowStyles.Add(searchHeight);
         reader.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         body.Panel2.Controls.Add(reader);
@@ -207,6 +208,8 @@ sealed partial class ReviewWindow : Form
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         pathBar.ColumnCount++;
         pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        pathBar.ColumnCount++;
+        pathBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         path.Font = ReviewStyle.Mono;
         path.TextAlign = ContentAlignment.MiddleLeft;
         pathBar.Controls.Add(path);
@@ -218,7 +221,9 @@ sealed partial class ReviewWindow : Form
         });
         copyFilePath.Visible = false;
         pathBar.Controls.Add(copyFilePath);
+        pathBar.Controls.Add(Compact("Find", 49, OpenDiffSearch));
         reader.Controls.Add(pathBar);
+        SetupDiffSearch(reader);
         var codeView = new Panel { Dock = DockStyle.Fill, Margin = new Padding(8, 0, 8, 0) };
         codeView.Controls.Add(diff);
         codeView.Controls.Add(codeSurface);
@@ -293,6 +298,7 @@ sealed partial class ReviewWindow : Form
         };
         FormClosed += (sender, e) => {
             watchRevision.Dispose();
+            searchTimer.Dispose();
             if (backend == null) return;
             if (chatToken != null) StopChat();
             try { backend.StandardInput.Close(); } catch (IOException) { }
@@ -302,7 +308,7 @@ sealed partial class ReviewWindow : Form
             }
         };
         KeyDown += (sender, e) => {
-            if (home.Visible || target.ContainsFocus || baseRef.ContainsFocus || side.Panel2.ContainsFocus ||
+            if (home.Visible || searchEntry.ContainsFocus || target.ContainsFocus || baseRef.ContainsFocus || side.Panel2.ContainsFocus ||
                 steps.ContainsFocus || mode.ContainsFocus || flowPicker.ContainsFocus)
                 return;
             switch (e.KeyCode) {
@@ -459,6 +465,8 @@ sealed partial class ReviewWindow : Form
     void Render(Dictionary<string, object> data)
     {
         painting = true;
+        bool newComparison = visualState != null && new[] { "head", "merge", "pr", "branch" }
+            .Any(key => Field(data, key) != Field(visualState, key));
         if (visualState == null) lightMode.Checked = !Equals(Value(data, "light_mode"), false);
         if (visualState != null && Field(visualState, "head") != Field(data, "head")) HideRevisionNotice();
         visualState = data;
@@ -532,6 +540,7 @@ sealed partial class ReviewWindow : Form
         var focusedRow = Value(data, "row");
         codePosition.Text = focusedRow == null ? "" : "Line " + SourceLine(data, focusedRow) + " · Selected step";
         var tokens = ArrayField(data, "syntax");
+        codeSurface.ShowSearchMatch(-1);
         if (codeSurface.Available) {
             var flowDiff = Value(data, "flow_diff") as Dictionary<string, object>;
             codeKey = flowDiff == null ? null : Field(flowDiff, "key");
@@ -553,6 +562,7 @@ sealed partial class ReviewWindow : Form
         }
         if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
         painting = false;
+        if (newComparison && searchBar.Visible) ScheduleDiffSearch();
     }
 
     void RenderDiff(string content, object focus, object[] spans)

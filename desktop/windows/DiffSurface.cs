@@ -23,6 +23,7 @@ sealed class DiffSurface : Control
     [DllImport(Library, CharSet = CharSet.Unicode)] static extern void cf_diff_row(IntPtr window, string number, string sign, string text, int kind);
     [DllImport(Library)] static extern void cf_diff_token(IntPtr window, int row, int first, int last, int kind);
     [DllImport(Library)] static extern void cf_diff_focus(IntPtr window, int row);
+    [DllImport(Library)] static extern void cf_diff_match(IntPtr window, int row, int first, int last);
     [DllImport(Library)] static extern void cf_diff_scroll(IntPtr window, float dx, float dy);
     [DllImport(Library)] static extern Hit cf_diff_hit(IntPtr window, float x, float y);
     [DllImport(Library)] static extern void cf_diff_select(IntPtr window, int firstRow, int firstColumn, int lastRow, int lastColumn);
@@ -133,6 +134,13 @@ sealed class DiffSurface : Control
         for (int i = 0; i < count && position < line.Length; i++)
             position += Char.IsHighSurrogate(line[position]) && position + 1 < line.Length ? 2 : 1;
         return position;
+    }
+
+    public void ShowSearchMatch(int row, int first = 0, int last = 0)
+    {
+        if (!IsHandleCreated || !Available) return;
+        if (row < 0 || row >= lines.Count) cf_diff_match(Handle, -1, 0, 0);
+        else cf_diff_match(Handle, row, Utf16Index(lines[row].Text, first), Utf16Index(lines[row].Text, last));
     }
 
     public string SelectedFile

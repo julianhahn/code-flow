@@ -117,7 +117,62 @@ pub struct PatchText {
     review_rows: Vec<usize>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct DiffMatch {
+    pub row: usize,
+    pub first: usize,
+    pub last: usize,
+}
+
+pub fn diff_search(query: &str) -> Option<Regex> {
+    if query.is_empty() {
+        return None;
+    }
+    regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+        .ok()
+}
+
 impl PatchText {
+    pub fn source_gutter(&self, row: usize) -> usize {
+        let old = self.source_line(row, true);
+        let new = self.source_line(row, false);
+        let digits =
+            |number: Option<usize>| number.map_or(5, |line| (line.ilog10() as usize + 1).max(5));
+        if old.is_some() || new.is_some() {
+            digits(old) + digits(new) + 4
+        } else {
+            0
+        }
+    }
+
+    pub fn search<'a>(&'a self, pattern: &'a Regex) -> impl Iterator<Item = DiffMatch> + 'a {
+        self.content
+            .lines()
+            .enumerate()
+            .flat_map(move |(row, line)| {
+                let gutter = self.source_gutter(row);
+                let text = if gutter == 0 {
+                    ""
+                } else {
+                    line.get(gutter..).unwrap_or_default()
+                };
+                let mut scanned = 0;
+                let mut column = 0;
+                pattern.find_iter(text).map(move |found| {
+                    column += text[scanned..found.start()].chars().count();
+                    let first = column;
+                    column += found.as_str().chars().count();
+                    scanned = found.end();
+                    DiffMatch {
+                        row,
+                        first,
+                        last: column,
+                    }
+                })
+            })
+    }
     /// Exact source lines edited by Git, excluding context and metadata.
     pub fn edited_lines(&self, base: bool) -> impl Iterator<Item = usize> + '_ {
         self.review_rows
@@ -470,6 +525,19 @@ mod tests {
         }
         assert!(!is_spec("a/specification.rs"));
     }
+    #[test]
+    fn searches_literal_unicode_code_without_matching_diff_gutters() {
+        let patch = patch_text("@@ -1 +1 @@\n-🦀 [é] old\n+🦀 [É] new [é]\n");
+        let hits: Vec<_> = patch.search(&diff_search("[é]").unwrap()).collect();
+        assert_eq!(
+            hits.iter()
+                .map(|hit| (hit.first, hit.last))
+                .collect::<Vec<_>>(),
+            vec![(2, 5), (2, 5), (10, 13)]
+        );
+        assert!(patch.search(&diff_search("@@").unwrap()).next().is_none());
+    }
+
     #[test]
     fn nul_in_a_text_diff_keeps_search_and_tag_offsets_without_changing_the_raw_patch() {
         let file = FilePatch {

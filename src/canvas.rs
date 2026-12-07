@@ -585,11 +585,7 @@ impl Canvas {
     fn find_hits(self: &Rc<Self>) {
         let query = self.search_entry.text();
         let mut hits = Vec::new();
-        if !query.is_empty() {
-            let regex = regex::RegexBuilder::new(&regex::escape(&query))
-                .case_insensitive(true)
-                .build()
-                .expect("escaped query");
+        if let Some(regex) = model::diff_search(&query) {
             for (i, f) in self.files.iter().enumerate() {
                 if self.spec.is_active() && is_spec(&f.path) {
                     continue;

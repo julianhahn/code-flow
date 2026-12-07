@@ -87,7 +87,8 @@ def capture(package, output):
 
 def compare(storybook, native, output):
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
-                    "folders-filtered": 178, "folders-dark": 178,
+                    "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
+                    "diff-search-empty": 178,
                     "pull-request-overview": 119, "pull-request-overview-dark": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag"):

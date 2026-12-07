@@ -49,6 +49,10 @@ struct Board {
     evidence_focus: bool,
     step: usize,
     hide_specs: bool,
+    search_query: String,
+    search_hides_specs: bool,
+    search_matches: Vec<(usize, code_flow_core::review::DiffMatch)>,
+    search_index: usize,
     draft: Option<backend::review_edit::Draft>,
     flow_patches: RefCell<HashMap<usize, FlowPatch>>,
 }
@@ -188,6 +192,10 @@ impl Board {
             evidence_focus: false,
             step,
             hide_specs: false,
+            search_query: String::new(),
+            search_hides_specs: false,
+            search_matches: Vec::new(),
+            search_index: 0,
             draft: None,
             flow_patches: RefCell::new(HashMap::new()),
         })
@@ -819,6 +827,46 @@ impl Board {
         Ok(self.snapshot(request))
     }
 
+    fn search(&mut self, request: &Value) -> Value {
+        let query: String = request["query"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(512)
+            .collect();
+        if query != self.search_query || self.search_hides_specs != self.hide_specs {
+            self.search_query = query;
+            self.search_hides_specs = self.hide_specs;
+            self.search_index = 0;
+            self.search_matches.clear();
+            if let Some(pattern) = code_flow_core::review::diff_search(&self.search_query) {
+                for (_, file) in self.folder_order() {
+                    self.search_matches
+                        .extend(self.patches[file].search(&pattern).map(|hit| (file, hit)));
+                }
+            }
+        } else if !self.search_matches.is_empty() {
+            let total = self.search_matches.len() as i64;
+            let direction = request["direction"].as_i64().unwrap_or_default().signum();
+            self.search_index = if direction == 0 {
+                0
+            } else {
+                (self.search_index as i64 + direction).rem_euclid(total) as usize
+            };
+        }
+        let Some(&(file, hit)) = self.search_matches.get(self.search_index) else {
+            return json!({"total": 0});
+        };
+        let index = self.items.len() - self.review.files.len() + file;
+        self.active_flow = None;
+        self.set_position(index, 0);
+        let review = (request["visible_file"].as_u64() != Some(index as u64))
+            .then(|| self.snapshot(request));
+        json!({"total": self.search_matches.len(), "position": self.search_index + 1,
+            "hit": hit, "gutter": self.patches[file].source_gutter(hit.row),
+            "review": review, "path": self.review.files[file].path})
+    }
+
     fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
         let question = request["question"]
             .as_str()
@@ -901,6 +949,10 @@ impl Board {
 
 fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
     match request["op"].as_str() {
+        Some("search") => Ok(board
+            .as_mut()
+            .context("Open a review first.")?
+            .search(request)),
         Some("ping") => Ok(json!({"version": env!("CARGO_PKG_VERSION")})),
         Some("check-update") => Ok(json!(desktop_update::check()?)),
         Some("install-update") => {

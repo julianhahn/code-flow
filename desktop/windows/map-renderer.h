@@ -42,6 +42,7 @@ __declspec(dllexport) void cf_diff_begin(HWND window);
 __declspec(dllexport) void cf_diff_row(HWND window, LPCWSTR number, LPCWSTR sign, LPCWSTR text, int kind);
 __declspec(dllexport) void cf_diff_token(HWND window, int row, int first, int last, int kind);
 __declspec(dllexport) void cf_diff_focus(HWND window, int row);
+__declspec(dllexport) void cf_diff_match(HWND window, int row, int first, int last);
 __declspec(dllexport) void cf_diff_scroll(HWND window, float dx, float dy);
 __declspec(dllexport) TextHit cf_diff_hit(HWND window, float x, float y);
 __declspec(dllexport) void cf_diff_select(HWND window, int first_row, int first_column, int last_row, int last_column);
