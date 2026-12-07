@@ -224,7 +224,8 @@ impl BehaviorGraph {
         changed_boxes.set_tooltip_text(Some(
             "Review changes since your previous review across all flows",
         ));
-        changed_boxes.connect_clicked(glib::clone!(@weak c => move |_| {
+        changed_boxes.connect_clicked(glib::clone!(@weak c, @weak popover => move |_| {
+            popover.popdown();
             if let Some(graph) = c.behavior() { graph.review_changed_box(&c); }
         }));
         let secondary = gtk::Box::new(V, 0);

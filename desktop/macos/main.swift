@@ -159,6 +159,10 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
             }
             return nil
         }
+        if let output = ProcessInfo.processInfo.environment["CODE_FLOW_CAPTURE_DIR"] {
+            captureReview(in: URL(fileURLWithPath: output, isDirectory: true))
+            return
+        }
         send(["op": "check-update"], quiet: true, done: { [weak self] reply in
             guard let self, let version = reply?["version"] as? String else { return }
             self.release = version
@@ -171,6 +175,43 @@ final class ReviewWindow: NSObject, NSApplicationDelegate, NSTableViewDataSource
                 self.window.makeFirstResponder(self.target)
             }
         })
+    }
+
+    private func captureReview(in directory: URL) {
+        window.appearance = NSAppearance(named: .aqua)
+        window.setContentSize(NSSize(width: 1920, height: 1009))
+        saveCapture("startup", in: directory)
+        send(["op": "resume-cached"], done: { [weak self] reply in
+            guard let self, let reply else { exit(EXIT_FAILURE) }
+            self.render(reply)
+            self.saveCapture("review", in: directory)
+            self.send(["op": "navigate", "unit": "step", "direction": 1], done: { [weak self] next in
+                guard let self, let next, next["step"] as? Int == 1 else { exit(EXIT_FAILURE) }
+                self.render(next)
+                self.saveCapture("step", in: directory)
+                self.toggleChat()
+                self.saveCapture("sidebar", in: directory)
+                NSApp.terminate(nil)
+            }, finished: { [weak self] in
+                if self?.chat.isHidden == true { exit(EXIT_FAILURE) }
+            })
+        }, finished: { [weak self] in
+            if self?.items.isEmpty != false { exit(EXIT_FAILURE) }
+        })
+    }
+
+    private func saveCapture(_ name: String, in directory: URL) {
+        guard let content = window.contentView else { exit(EXIT_FAILURE) }
+        content.layoutSubtreeIfNeeded()
+        guard let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else { exit(EXIT_FAILURE) }
+        content.cacheDisplay(in: content.bounds, to: bitmap)
+        guard let image = bitmap.representation(using: .png, properties: [:]) else { exit(EXIT_FAILURE) }
+        do {
+            try image.write(to: directory.appendingPathComponent("native-" + name + ".png"))
+        } catch {
+            fputs("Code Flow capture failed: \(error)\n", stderr)
+            exit(EXIT_FAILURE)
+        }
     }
 
     private func setupReview() {

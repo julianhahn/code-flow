@@ -193,6 +193,10 @@ def check_refresh_approvals(command):
             def press(name):
                 assert control("push button", name).do_action(0)
 
+            def show_flow_details():
+                toggle = control("toggle button", "Flow details")
+                click(*midpoint(toggle))
+
             def checked(name):
                 return control("check box", "Approve box: " + name).get_state_set().contains(Atspi.StateType.CHECKED)
 
@@ -242,16 +246,19 @@ def check_refresh_approvals(command):
             press("Called box changed")
             inspector_patch(window, 'if (!name) return ""')
             assert checked("Prepare model")
+            show_flow_details()
             press("Review 2 changed boxes")
             delta = control("toggle button", "Since your review")
             assert delta.get_state_set().contains(Atspi.StateType.CHECKED)
             inspector_patch(window, "Missing document")
             pixels(MAIN).save(destination / "changed-boxes.png")
             xdo("key", "v")
+            show_flow_details()
             press("Review 1 changed box")
             inspector_patch(window, 'if (!name) return ""')
             xdo("key", "v")
             control("label", "6/6")
+            show_flow_details()
             until("last changed box still pending", lambda: not find(window, "push button", "Review 1 changed box"))
             until("caller hint still present", lambda: not find(window, "push button", "Called box changed"))
 

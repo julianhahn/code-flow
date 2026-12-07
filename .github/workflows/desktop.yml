@@ -134,6 +134,13 @@ jobs:
           codesign --verify "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
           printf '{"op":"ping"}\n' | "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-service | jq -e '.ok.version'
           XDG_STATE_HOME="$work/state" "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-smoke
+          python3 tests/visual/macos_capture.py "$work/Code Flow.app" "$RUNNER_TEMP/appkit-captures"
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: macos-native-captures
+          path: ${{ runner.temp }}/appkit-captures
+          if-no-files-found: ignore
       - name: Test the packaged Windows installer
         if: runner.os == 'Windows'
         shell: pwsh

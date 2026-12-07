@@ -152,6 +152,7 @@ def check_pan(test, name, trace, edge, distance, animated):
 
 
 def pans(m, path, test, animated):
+    starting_zoom = m.zoom()
     l, t, r, b = box(m.board)
     x, y = midpoint(m.cards[path])
     horizontal = (l, y - 4, r, y + 4)
@@ -183,7 +184,7 @@ def pans(m, path, test, animated):
         key("Left")
         until("camera did not return to its start",
               lambda: abs(box(m.cards[path])[2] - (l + origin)) <= 2)
-    test.check(m.selected()[0] == path and m.zoom() == 100, "Shift+arrow changed the active file or zoom")
+    test.check(m.selected()[0] == path and m.zoom() == starting_zoom, "Shift+arrow changed the active file or zoom")
     if animated:
         # A plain selection arrow takes over the viewport during an in-flight
         # pan. The old callback must not pull it away from the new card later.
