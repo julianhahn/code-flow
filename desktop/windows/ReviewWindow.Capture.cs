@@ -15,6 +15,13 @@ sealed partial class ReviewWindow
 
     void CaptureFixture(bool prOverviewOnly)
     {
+        // Exact-number search skips the branch request and failed requests
+        // supply no response. Both must produce an empty option list.
+        if (ArrayField(null, "options").Length != 0) {
+            Environment.ExitCode = 1;
+            Close();
+            return;
+        }
         var request = Request("resume");
         request["flow_diff"] = true;
         Send(request, data => {

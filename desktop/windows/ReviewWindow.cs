@@ -417,7 +417,7 @@ sealed partial class ReviewWindow : Form
     static object Value(Dictionary<string, object> data, string key)
     {
         object value;
-        return data.TryGetValue(key, out value) ? value : null;
+        return data != null && data.TryGetValue(key, out value) ? value : null;
     }
 
     static string Field(Dictionary<string, object> data, string key)
