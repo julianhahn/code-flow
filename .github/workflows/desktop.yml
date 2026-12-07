@@ -2,7 +2,7 @@ name: Desktop
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/rust-core-release, codex/native-desktop-updates]
   push:
     branches: [main]
     tags: ['v*.*.*']
@@ -70,11 +70,45 @@ jobs:
         run: cargo test --workspace --release --locked
         env:
           XDG_STATE_HOME: ${{ runner.temp }}/code-flow-tests
+      - name: Prepare Windows screenshot directories
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/native-captures" | Out-Null
+          "CODE_FLOW_NATIVE_CAPTURES=$env:RUNNER_TEMP/native-captures" >> $env:GITHUB_ENV
       - name: Package the native executable
         env:
           PLATFORM: ${{ matrix.platform }}
         shell: bash
         run: bash scripts/package-desktop.sh "$PLATFORM"
+      - name: Test the offline desktop review service
+        shell: bash
+        run: |
+          binary=target/release/code-flow
+          if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
+          python tests/desktop_service.py "$binary"
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Compare Windows renders with Storybook
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:CODE_FLOW_CHROMIUM = "${env:ProgramFiles(x86)}/Microsoft/Edge/Application/msedge.exe"
+          npm --prefix desktop/storybook ci
+          npm --prefix desktop/storybook run build
+          npm --prefix desktop/storybook run capture -- "$env:RUNNER_TEMP/storybook-captures"
+          python -m pip install Pillow
+          python tests/visual/windows_parity.py "$env:RUNNER_TEMP/storybook-captures" "$env:CODE_FLOW_NATIVE_CAPTURES" "$env:RUNNER_TEMP/visual-comparisons"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tests/visual/windows_full_window.py "$env:RUNNER_TEMP/storybook-captures" "$env:RUNNER_TEMP/visual-comparisons" --package dist/code-flow-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: windows-visual-comparisons
+          path: ${{ runner.temp }}/visual-comparisons
+          if-no-files-found: ignore
       - name: Test the packaged Linux installer
         if: runner.os == 'Linux'
         shell: bash
@@ -83,6 +117,8 @@ jobs:
           tar -xzf dist/code-flow-linux-x64.tar.gz -C "$work"
           XDG_BIN_HOME="$work/bin" XDG_DATA_HOME="$work/share" bash "$work/install-linux.sh"
           cmp "$work/payload/code-flow" "$work/share/code-flow/bin/code-flow"
+          test -f "$work/share/code-flow/bin/desktop-install"
+          printf '{"op":"ping"}\n' | "$work/bin/code-flow" --desktop-service | jq -e '.ok.version'
       - name: Test the packaged macOS installer
         if: runner.os == 'macOS'
         shell: bash
@@ -91,7 +127,11 @@ jobs:
           tar -xzf dist/code-flow-macos-arm64.tar.gz -C "$work"
           bash "$work/install-macos.sh" "$work/Code Flow.app"
           cmp "$work/payload/code-flow" "$work/Code Flow.app/Contents/MacOS/code-flow-native"
+          cmp "$work/payload/code-flow-appkit" "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
           plutil -lint "$work/Code Flow.app/Contents/Info.plist"
+          codesign --verify "$work/Code Flow.app/Contents/MacOS/code-flow-appkit"
+          printf '{"op":"ping"}\n' | "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-service | jq -e '.ok.version'
+          XDG_STATE_HOME="$work/state" "$work/Code Flow.app/Contents/MacOS/code-flow" --desktop-smoke
       - name: Test the packaged Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -100,10 +140,16 @@ jobs:
           Expand-Archive -LiteralPath 'dist/code-flow-windows-x64.zip' -DestinationPath $work
           $gtk = Split-Path (Split-Path $env:PKG_CONFIG)
           $destination = Join-Path $work 'installed'
-          & (Join-Path $work 'install-windows.ps1') -Name 'Code Flow CI' -GtkPrefix $gtk -Destination $destination
+          $shortcut = & (Join-Path $work 'install-windows.ps1') -Name 'Code Flow CI' -GtkPrefix $gtk -Destination $destination
           $packaged = (Get-FileHash -LiteralPath (Join-Path $work 'payload/code-flow.exe')).Hash
           $installed = (Get-FileHash -LiteralPath (Join-Path $destination 'code-flow.exe')).Hash
           if ($packaged -ne $installed) { throw 'Installed executable differs from the package.' }
+          $client = Join-Path $destination 'code-flow-winforms.exe'
+          if (!(Test-Path -LiteralPath $client)) { throw 'Missing Windows review client.' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.IconLocation -ne "$client,0") { throw 'The Start menu shortcut uses the wrong icon.' }
+          $gui = Start-Process -FilePath $client -ArgumentList '--desktop-smoke' -WindowStyle Hidden -PassThru
+          if (!$gui.WaitForExit(15000) -or $gui.ExitCode -ne 0) { throw 'Windows client startup failed.' }
       - uses: actions/upload-artifact@v4
         with:
           name: code-flow-${{ matrix.platform }}
@@ -118,6 +164,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v5
         with:
@@ -128,6 +176,11 @@ jobs:
           pattern: code-flow-*
           path: dist
           merge-multiple: true
+      - name: Attest the three downloads
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/code-flow-*
       - name: Publish the three packages
         env:
           GH_TOKEN: ${{ github.token }}

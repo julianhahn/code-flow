@@ -72,7 +72,7 @@ impl ReviewSession {
         self.approved.borrow_mut()[file] = approved;
     }
 
-    fn set_box(
+    pub(super) fn set_box(
         &self,
         item: &BoxReview,
         files: &[FilePatch],
@@ -92,7 +92,7 @@ impl ReviewSession {
         Ok(())
     }
 
-    fn set_rows(
+    pub(super) fn set_rows(
         &self,
         file: usize,
         patch: &FilePatch,
@@ -106,7 +106,7 @@ impl ReviewSession {
         Ok(())
     }
 
-    fn set_file(
+    pub(super) fn set_file(
         &self,
         file: usize,
         patch: &FilePatch,

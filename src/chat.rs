@@ -2,7 +2,7 @@
 //! touches widgets or changes which review is active.
 mod conversations;
 mod markdown;
-mod notes;
+pub(crate) mod notes;
 mod review_edit;
 
 use crate::backend::{self, pi, pr_scope, str_field, PrRevision, Result};

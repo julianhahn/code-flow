@@ -21,6 +21,12 @@ pub(super) struct Span {
     columns: Range<i32>,
 }
 
+impl Span {
+    pub(super) fn parts(&self) -> (&'static str, i32, i32, i32) {
+        (self.kind, self.line, self.columns.start, self.columns.end)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Language {
     TypeScript,

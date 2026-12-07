@@ -1,4 +1,4 @@
-# Build the x64 native GTK desktop app and install a per-user Start menu entry.
+# Install the x64 desktop app and create a per-user Start menu entry.
 param(
     [string]$GtkPrefix,
     [string]$Destination,
@@ -47,6 +47,15 @@ try {
 
     $null = New-Item -ItemType Directory -Force -Path $Destination
     Copy-Item -LiteralPath $payload -Destination $Destination -Force
+    $desktopClient = Join-Path $PSScriptRoot 'payload/code-flow-winforms.exe'
+    if (Test-Path -LiteralPath $desktopClient -PathType Leaf) {
+        Copy-Item -LiteralPath $desktopClient -Destination $Destination -Force
+        $renderer = Join-Path $PSScriptRoot 'payload/code-flow-map.dll'
+        if (Test-Path -LiteralPath $renderer -PathType Leaf) {
+            Copy-Item -LiteralPath $renderer -Destination $Destination -Force
+        }
+        $null = New-Item -ItemType File -Path (Join-Path $Destination 'desktop-install') -Force
+    }
     # The desktop launch gets the same Git, Node and Pi configuration as this shell.
     $settings = [ordered]@{ PATH = $env:PATH }
     foreach ($item in @('PI_CODING_AGENT_DIR','XDG_STATE_HOME','XDG_DATA_HOME','CODE_FLOW_REVIEW_ROOT','CODE_FLOW_PROTECTED_ROOT','CODE_FLOW_REPO','CODE_FLOW_ROOT','CODE_FLOW_TYPESCRIPT','CODE_FLOW_ACP_EXECUTABLE')) {
@@ -60,9 +69,10 @@ try {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
     $link.TargetPath = (Get-Command powershell.exe).Source
     $link.WorkingDirectory = (Resolve-Path -LiteralPath $Destination).Path
-    $link.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$cfg = Get-Content -Raw -Encoding UTF8 -LiteralPath .\environment.json | ConvertFrom-Json; foreach ($p in $cfg.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name,$p.Value) }; Start-Process -FilePath .\code-flow.exe"'
+    $link.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$cfg = Get-Content -Raw -Encoding UTF8 -LiteralPath .\environment.json | ConvertFrom-Json; foreach ($p in $cfg.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name,$p.Value) }; $exe = if (Test-Path -LiteralPath .\code-flow-winforms.exe) { ''.\code-flow-winforms.exe'' } else { ''.\code-flow.exe'' }; Start-Process -FilePath $exe"'
     $link.Description = 'Review pull requests by architectural flow'
-    $link.IconLocation = (Join-Path $Destination 'code-flow.exe')
+    $iconExecutable = if (Test-Path -LiteralPath $desktopClient -PathType Leaf) { 'code-flow-winforms.exe' } else { 'code-flow.exe' }
+    $link.IconLocation = (Join-Path $Destination $iconExecutable) + ',0'
     $link.Save()
     Write-Output $shortcut
 } finally {

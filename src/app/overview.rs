@@ -26,6 +26,9 @@ impl App {
                 button.connect_clicked(clone!(@weak app => move |_| {
                     app.mode.set_active(Some(if is_pr {1} else {0}));
                     (if is_pr {&app.pr} else {&app.branch}).set_text(&item.value);
+                    if let Some(base) = &item.base {
+                        app.base.set_text(base);
+                    }
                     app.load();
                 }));
                 panel.pack_start(&button, false, false, 0);
@@ -86,22 +89,11 @@ impl App {
                 mode: "pr".into(),
                 value: num.to_string(),
                 title: field("title").into(),
+                base: None,
             });
             add(&format!("PULL REQUEST  #{num}"), &["eyebrow"]);
             add(field("title"), &["review-title"]);
-            let state = match field("state") {
-                "OPEN" if pr["isDraft"] == true => "Draft",
-                "OPEN" => "Open",
-                "CLOSED" => "Closed",
-                "MERGED" => "Merged",
-                s => s,
-            };
-            let decision = match field("reviewDecision") {
-                "APPROVED" => "Approved",
-                "CHANGES_REQUESTED" => "Changes requested",
-                "REVIEW_REQUIRED" => "Review required",
-                _ => "No review decision",
-            };
+            let (state, decision) = backend::pull_request_status(pr);
             add(
                 &format!("{state} · {decision}"),
                 &[
@@ -164,6 +156,7 @@ impl App {
                 mode: "branch".into(),
                 value: branch.clone(),
                 title: branch.clone(),
+                base: Some(self.base.text().to_string()),
             });
             add(branch, &[]);
             add("No pull request found for this branch.", &[]);
