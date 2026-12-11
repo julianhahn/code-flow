@@ -1,5 +1,9 @@
 # Code Flow instructions
 
+## Check main at the start of every session
+
+Before making changes, run `git fetch origin main` and check how the active branch compares with `origin/main`. Start new work from the fetched main. For existing work, incorporate upstream changes while preserving local commits and uncommitted edits. If the fetch fails, report that main's freshness could not be verified.
+
 ## Required workflow for every change
 
 Apply this workflow at the start of every change, in every session.
