@@ -52,9 +52,11 @@ impl Drop for Generation {
     }
 }
 
+type SummaryRows = Vec<(u64, Option<String>)>;
+
 struct HomeSummaries {
     cancel: Arc<AtomicBool>,
-    updates: mpsc::Receiver<Vec<(u64, Option<String>)>>,
+    updates: mpsc::Receiver<(bool, SummaryRows)>,
 }
 
 impl Drop for HomeSummaries {
@@ -319,62 +321,67 @@ impl Jobs {
             inputs[index].0.push(pr.number);
         }
         let state = backend::state_dir();
-        let refs = inputs
-            .iter()
-            .map(|(_, input)| input.clone())
-            .collect::<Vec<_>>();
-        let cached = home_summaries::cached(&state, &refs);
-        let mut ready = Vec::new();
-        let mut missing = Vec::new();
-        for (numbers, input) in inputs {
-            if let Some(summary) = cached.get(&input.key) {
-                ready.extend(numbers.into_iter().map(|number| (number, summary.clone())));
-            } else {
-                missing.push((numbers, input));
+        let mut ready = SummaryRows::new();
+        let mut goals = SummaryRows::new();
+        let (send, updates) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut started = false;
+        // Independent workers keep a slow or invalid stack reply from delaying PR summaries.
+        for (stack, inputs, output) in [
+            (true, home_summaries::stack_inputs(&prs), &mut goals),
+            (false, inputs, &mut ready),
+        ] {
+            let refs = inputs.iter().map(|(_, input)| input.clone()).collect::<Vec<_>>();
+            let cached = home_summaries::cached(&state, &refs);
+            let mut missing = Vec::new();
+            for (numbers, input) in inputs {
+                if let Some(summary) = cached.get(&input.key) {
+                    output.extend(numbers.into_iter().map(|number| (number, summary.clone())));
+                } else {
+                    missing.push((numbers, input));
+                }
             }
-        }
-        if !missing.is_empty() {
-            let (send, updates) = mpsc::channel();
-            let cancel = Arc::new(AtomicBool::new(false));
+            if missing.is_empty() {
+                continue;
+            }
+            started = true;
+            let send = send.clone();
+            let state = state.clone();
             let worker_cancel = cancel.clone();
             std::thread::spawn(move || {
-                for batch in missing.chunks(8) {
+                for batch in missing.chunks(if stack { 4 } else { 8 }) {
                     if worker_cancel.load(Ordering::Acquire) {
                         break;
                     }
-                    let inputs = batch
-                        .iter()
-                        .map(|(_, input)| input.clone())
-                        .collect::<Vec<_>>();
+                    let inputs = batch.iter().map(|(_, input)| input.clone()).collect::<Vec<_>>();
                     let Ok(generated) = home_summaries::generate(&state, &inputs, &worker_cancel)
                     else {
                         break;
                     };
-                    let values = batch
-                        .iter()
-                        .flat_map(|(numbers, input)| {
-                            let summary = generated.get(&input.key);
-                            numbers
-                                .iter()
-                                .filter_map(move |number| Some((*number, summary?.clone())))
-                        })
-                        .collect();
-                    if send.send(values).is_err() {
+                    let values = batch.iter().flat_map(|(numbers, input)| {
+                        let summary = generated.get(&input.key);
+                        numbers.iter().filter_map(move |number| Some((*number, summary?.clone())))
+                    }).collect();
+                    if send.send((stack, values)).is_err() {
                         break;
                     }
                 }
             });
+        }
+        if started {
             self.summaries = Some(HomeSummaries { cancel, updates });
         }
-        Ok(json!({"pull_requests": prs, "summaries": ready, "running": self.summaries.is_some()}))
+        Ok(json!({"pull_requests": prs, "summaries": ready, "stack_goals": goals, "running": self.summaries.is_some()}))
     }
 
     pub(super) fn home_summaries(&mut self) -> Value {
-        let mut ready = Vec::new();
+        let mut ready = SummaryRows::new();
+        let mut goals = SummaryRows::new();
         if let Some(job) = &self.summaries {
             loop {
                 match job.updates.try_recv() {
-                    Ok(batch) => ready.extend(batch),
+                    Ok((true, batch)) => goals.extend(batch),
+                    Ok((false, batch)) => ready.extend(batch),
                     Err(mpsc::TryRecvError::Empty) => break,
                     Err(mpsc::TryRecvError::Disconnected) => {
                         self.summaries.take();
@@ -383,6 +390,6 @@ impl Jobs {
                 }
             }
         }
-        json!({"summaries": ready, "running": self.summaries.is_some()})
+        json!({"summaries": ready, "stack_goals": goals, "running": self.summaries.is_some()})
     }
 }

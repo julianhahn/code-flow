@@ -31,6 +31,8 @@ sealed partial class ReviewWindow
     Dictionary<string, object>[] cachedPullRequests, shownPullRequests = new Dictionary<string, object>[0];
     readonly Dictionary<string, string> pullRequestSummaries = new Dictionary<string, string>();
     string listAuthor = "", pendingAuthor = "", pullRequestError = "";
+    readonly Dictionary<string, string> stackGoals = new Dictionary<string, string>();
+    readonly Dictionary<string, int> stackCoverage = new Dictionary<string, int>();
     bool fetchingPullRequests, partialInbox;
     Button personalScope;
 
@@ -132,13 +134,13 @@ sealed partial class ReviewWindow
         pullRequestGrid.CellPainting += PaintPullRequest;
         pullRequestGrid.CellMouseClick += (sender, e) => {
             if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
-            int titleTop = StartsStack(e.RowIndex) ? 43 : 13;
+            int titleTop = StackHeaderHeight(e.RowIndex) + 13;
             int titleLeft = StackNumber(e.RowIndex).Length == 0 ? 15 : 56;
             if (e.X >= titleLeft && e.Y >= titleTop && e.Y < titleTop + 22)
                 OpenListedPullRequest(e.RowIndex);
         };
-        pullRequestGrid.CellDoubleClick += (sender, e) => {
-            if (!busy) OpenListedPullRequest(e.RowIndex);
+        pullRequestGrid.CellMouseDoubleClick += (sender, e) => {
+            if (!busy && e.Y >= StackHeaderHeight(e.RowIndex)) OpenListedPullRequest(e.RowIndex);
         };
         pullRequestGrid.KeyDown += (sender, e) => {
             if (e.KeyCode == Keys.Enter && pullRequestGrid.CurrentCell != null) {
@@ -172,6 +174,8 @@ sealed partial class ReviewWindow
                     partialInbox = false;
                     listAuthor = pendingAuthor;
                     cachedPullRequests = ArrayField(data, "pull_requests").OfType<Dictionary<string, object>>().ToArray();
+                    stackGoals.Clear();
+                    stackCoverage.Clear();
                     pullRequestSummaries.Clear();
                     summaryMeasurements.Clear();
                     ApplyPullRequestSummaries(data);
@@ -215,6 +219,15 @@ sealed partial class ReviewWindow
         return number.Length != 0 && number != StackNumber(index - 1);
     }
 
+    int StackHeaderHeight(int row)
+    {
+        if (!StartsStack(row)) return 0;
+        string goal;
+        if (!stackGoals.TryGetValue(StackNumber(row), out goal)) return 30;
+        int width = Math.Max(1, pullRequestGrid.Columns[0].Width - 54);
+        return 64 + TextRenderer.MeasureText(goal, InboxSummaryFont, new Size(width, 0), InboxSummaryFlags).Height;
+    }
+
     int InboxRowHeight(int row)
     {
         if (row < 0 || row >= shownPullRequests.Length) return 94;
@@ -223,7 +236,7 @@ sealed partial class ReviewWindow
         bool wide = width >= 725;
         int summaryWidth = Math.Max(1, width - (wide ? 255 : 0));
         return 88 + SummaryHeight(shownPullRequests[row], summaryWidth) +
-            (wide ? 0 : 19) + (StartsStack(row) ? 30 : 0) + (EndsStack(row) ? 12 : 0);
+            (wide ? 0 : 19) + StackHeaderHeight(row) + (EndsStack(row) ? 12 : 0);
     }
 
     readonly Dictionary<string, Tuple<string, int, int>> summaryMeasurements =
@@ -286,7 +299,7 @@ sealed partial class ReviewWindow
         using (var selection = new SolidBrush(ReviewStyle.Selected))
         using (var border = new Pen(ReviewStyle.Line)) {
             using (var canvas = new SolidBrush(ReviewStyle.Canvas)) e.Graphics.FillRectangle(canvas, bounds);
-            int header = StartsStack(e.RowIndex) ? 30 : 0;
+            int header = StackHeaderHeight(e.RowIndex);
             if (stack != null) {
                 bool end = EndsStack(e.RowIndex);
                 var group = Rectangle.Inflate(bounds, -3, 0);
@@ -300,6 +313,18 @@ sealed partial class ReviewWindow
                     TextRenderer.DrawText(e.Graphics, "Stack #" + Field(stack, "number") + "  ·  " +
                         Field(stack, "size") + " pull requests", ReviewStyle.Bold,
                         new Rectangle(group.Left + 12, group.Top + 6, group.Width - 24, 20), ReviewStyle.Ink, flags);
+                    string goal;
+                    string id = Field(stack, "number");
+                    if (stackGoals.TryGetValue(id, out goal)) {
+                        int available = stackCoverage[id];
+                        int total = Convert.ToInt32(Value(stack, "size"));
+                        string source = available < total ? "  ·  Based on " + available + " of " + total + " PRs" : "";
+                        TextRenderer.DrawText(e.Graphics, "Stack goal · AI" + source, ReviewStyle.Bold,
+                            new Rectangle(group.Left + 22, group.Top + 28, group.Width - 44, 20), ReviewStyle.Accent, flags);
+                        TextRenderer.DrawText(e.Graphics, goal, InboxSummaryFont,
+                            new Rectangle(group.Left + 22, group.Top + 50, group.Width - 48, header - 54),
+                            ReviewStyle.Ink, InboxSummaryFlags);
+                    }
                 }
                 if (end) e.Graphics.DrawLine(border, group.Left, group.Bottom, group.Right, group.Bottom);
                 int markerTop = bounds.Top + header + 16;
@@ -407,6 +432,16 @@ sealed partial class ReviewWindow
 
     void ApplyPullRequestSummaries(Dictionary<string, object> data)
     {
+        foreach (var item in ArrayField(data, "stack_goals")) {
+            var pair = ((System.Collections.IEnumerable)item).Cast<object>().ToArray();
+            if (pair.Length != 2 || string.IsNullOrWhiteSpace(Convert.ToString(pair[1]))) continue;
+            string id = Convert.ToString(pair[0]);
+            stackCoverage[id] = cachedPullRequests.Count(entry => {
+                var member = Value(entry, "stack") as Dictionary<string, object>;
+                return member != null && Field(member, "number") == id;
+            });
+            stackGoals[id] = Convert.ToString(pair[1]);
+        }
         foreach (var item in ArrayField(data, "summaries")) {
             var pair = ((System.Collections.IEnumerable)item).Cast<object>().ToArray();
             if (pair.Length == 2) pullRequestSummaries[Convert.ToString(pair[0])] = Convert.ToString(pair[1]);

@@ -44,10 +44,18 @@ def exercise(binary, workspace):
             pr, = home["pull_requests"]
             assert pr["created_at"].startswith("2025-01-03")
             assert pr["requested_at"].startswith("2025-01-05") and pr["stack"]["number"] == 7
-            summary = wait("home-pr-summaries", lambda x: bool(x["summaries"]))
-            assert summary["summaries"] == [[42, "People can publish a draft document."]]
+            goals = []
+            rows = []
+            def summaries_ready(reply):
+                goals.extend(reply["stack_goals"])
+                rows.extend(reply["summaries"])
+                return bool(rows and goals)
+            summary = wait("home-pr-summaries", summaries_ready)
+            assert goals == [[7, "Reviewers can publish a prepared draft."]]
+            assert rows == [[42, "People can publish a draft document."]]
             call("home-prs", author="alex")
             author = wait("home-pr-status", lambda x: not x.get("loading"))
+            assert author["stack_goals"] == goals
             assert author["pull_requests"][0]["author"] == "alex"
 
             call("open", pr=42)

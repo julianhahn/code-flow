@@ -112,7 +112,19 @@ sealed partial class ReviewWindow
                 throw new InvalidOperationException("The long-summary fixture did not reserve space for all wrapped lines.");
             if (overviewLayout.VerticalScroll.Visible)
                 throw new InvalidOperationException("The inbox must scroll in one pane.");
+            int oldHeight = pullRequestGrid.Rows[1].Height;
+            var goal = Field(entries.Single(pr => Field(pr, "id") == "41"), "stackGoal");
+            ApplyPullRequestSummaries(new Dictionary<string, object> {
+                { "stack_goals", new object[] { new object[] { 7, goal } } }, { "running", true }
+            });
+            if (pullRequestGrid.Rows[1].Height <= oldHeight)
+                throw new InvalidOperationException("The stack goal must have its own space above the first PR.");
             CaptureWindow("author-inbox");
+            pullRequestSearch.Text = "feature/publishing";
+            if (shownPullRequests.Length != 1 || StackHeaderHeight(0) <= 30)
+                throw new InvalidOperationException("Filtering lost the stack goal.");
+            CaptureWindow("filtered-stack-goal");
+            pullRequestSearch.Clear();
             listAuthor = authorSearch.Text = "";
             pullRequestSort.SelectedIndex = 0;
             var sample = cachedPullRequests[0];
@@ -153,6 +165,7 @@ sealed partial class ReviewWindow
             personalScope.Visible = false;
             homeTitle.Text = "Your pull requests";
             homeDetail.Text = "";
+            stackGoals.Clear();
             pullRequestSummaries.Clear();
             pullRequestGrid.RowCount = 0;
         }
@@ -184,7 +197,7 @@ sealed partial class ReviewWindow
                     CaptureWindow("inbox-partial");
                     return;
                 }
-                if (!pullRequestSummaries.ContainsKey("42") || shownPullRequests.Length == 0) return;
+                if (!stackGoals.ContainsKey("7") || !pullRequestSummaries.ContainsKey("42") || shownPullRequests.Length == 0) return;
                 CaptureWindow("personal-prs");
                 OpenListedPullRequest(0);
                 stage++;

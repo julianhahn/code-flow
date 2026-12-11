@@ -17,6 +17,7 @@
     "requested": "2025-01-04",
     "summary": "Reviewers can check the display name and the chosen workspace before publishing a prepared draft. If the draft has unresolved changes, it stays private and the reviewer can return to it later without losing what they entered or having to start the review again.",
     "stack": 7,
+    "stackGoal": "Reviewers can check a draft before publishing it, so unfinished changes stay private.",
     "position": 1
   },
   {

@@ -441,3 +441,6 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .inbox-placeholder i { display:block; height:10px; width:42%; background:var(--cf-line); border-radius:4px; }
 .inbox-placeholder i+i { margin-top:12px; width:70%; opacity:.6; }
 .inbox-placeholder i:last-child { width:21%; }
+
+.inbox-stack .stack-goal { margin: 0 12px 14px; font-size: 16px; line-height: 1.4; color: var(--cf-ink); }
+.inbox-stack .stack-goal strong { display: block; color: var(--cf-accent); font-size: 13px; margin-bottom: 3px; }

@@ -570,8 +570,10 @@ function renderInbox(home, entries) {
         node("div", "", node("dt", "", "Created"), node("dd", "", pr.created)),
         node("div", "", node("dt", "", "Review requested"), node("dd", "", pr.requested || "—")))));
     if (!group[0].stack) return cards[0];
+    const goal = inboxEntries.find(pr => pr.stack === id && pr.stackGoal)?.stackGoal;
     return node("section", "inbox-stack",
       node("header", "", node("strong", "", "Stack #" + id), node("span", "", group.length + " pull requests")),
+      ...(goal ? [node("p", "stack-goal", node("strong", "", "Stack goal · AI"), goal)] : []),
       node("ol", "", ordered.map((pr, index) => node("li", "",
         node("span", "inbox-position", String(pr.position)), cards[index]))));
   });

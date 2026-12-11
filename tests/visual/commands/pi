@@ -35,6 +35,14 @@ for raw in sys.stdin:
             send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
             send("agent_settled")
             continue
+        if request["message"].endswith("Explain the goal of each PR stack."):
+            assert "--no-tools" in sys.argv
+            send("response", command="prompt", success=True)
+            send("message_update", assistantMessageEvent=dict(
+                type="text_delta", delta='[{"id":0,"summary":"Reviewers can publish a prepared draft."}]'))
+            send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+            send("agent_settled")
+            continue
         if request["message"].endswith("Summarize these PR descriptions."):
             send("response", command="prompt", success=True)
             send("message_update", assistantMessageEvent=dict(
