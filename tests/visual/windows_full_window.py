@@ -13,6 +13,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop_service import prepare, seed_diagram
+from windows_progressive import capture as capture_progressive
 
 
 def capture(package, output):
@@ -106,8 +107,20 @@ def capture(package, output):
             env=env, check=True, timeout=30,
         )
 
+        capture_progressive(workspace, output / "progressive")
+
 
 def compare(storybook, native, output):
+    inbox_story = storybook / "code-flow-review--window-fixture-author-pull-requests.png"
+    inbox_native = native / "progressive" / "native-author-inbox.png"
+    with Image.open(inbox_story) as reference, Image.open(inbox_native) as actual:
+        if reference.size != actual.size:
+            raise SystemExit(f"Author inbox viewport mismatch: {reference.size} vs {actual.size}")
+        area = (reference.width // 2 - 560, 75, reference.width // 2 + 560, 740)
+        pair = Image.new("RGB", (area[2] - area[0], (area[3] - area[1]) * 2))
+        pair.paste(reference.crop(area), (0, 0))
+        pair.paste(actual.crop(area), (0, area[3] - area[1]))
+        pair.save(output / "author-inbox-comparison.png")
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,

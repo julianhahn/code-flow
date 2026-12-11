@@ -1,0 +1,42 @@
+[
+  {
+    "id": 39,
+    "title": "Keep draft names consistent",
+    "author": "alex",
+    "branch": "fix/draft-names",
+    "created": "2025-01-01",
+    "requested": "2025-01-02",
+    "summary": "A draft keeps its display name after an edit."
+  },
+  {
+    "id": 41,
+    "title": "Prepare documents for review",
+    "author": "alex",
+    "branch": "feature/review-drafts",
+    "created": "2025-01-02",
+    "requested": "2025-01-04",
+    "summary": "Reviewers can see the prepared draft before publishing.",
+    "stack": 7,
+    "position": 1
+  },
+  {
+    "id": 42,
+    "title": "Confirm document publication",
+    "author": "alex",
+    "branch": "feature/publishing",
+    "created": "2025-01-03",
+    "requested": "2025-01-05",
+    "summary": "Confirming publication saves the document as published.",
+    "stack": 7,
+    "position": 2
+  },
+  {
+    "id": 43,
+    "title": "Preserve the preview after a failed save",
+    "author": "sam",
+    "branch": "fix/preview-on-save",
+    "created": "2025-01-04",
+    "requested": "",
+    "summary": "A failed save leaves the preview open so the editor can retry."
+  }
+]

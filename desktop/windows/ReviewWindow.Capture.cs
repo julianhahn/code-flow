@@ -79,6 +79,39 @@ sealed partial class ReviewWindow
         Directory.CreateDirectory(captureDirectory);
         ShowOverview(true);
         ShowPullRequestList();
+        var inboxFixture = Environment.GetEnvironmentVariable("CODE_FLOW_INBOX_FIXTURE");
+        if (!string.IsNullOrEmpty(inboxFixture)) {
+            var entries = json.Deserialize<Dictionary<string, object>[]>(File.ReadAllText(inboxFixture));
+            cachedPullRequests = entries.Select(pr => {
+                string number = Field(pr, "id");
+                pullRequestSummaries[number] = Field(pr, "summary");
+                var item = new Dictionary<string, object>(pr);
+                item["number"] = number;
+                item["created_at"] = Field(pr, "created");
+                item["requested_at"] = Field(pr, "requested");
+                if (Value(pr, "stack") != null) {
+                    item["stack"] = new Dictionary<string, object> {
+                        { "number", Value(pr, "stack") }, { "position", Value(pr, "position") },
+                        { "size", entries.Count(other => Equals(Value(other, "stack"), Value(pr, "stack"))) }
+                    };
+                }
+                return item;
+            }).ToArray();
+            listAuthor = authorSearch.Text = "alex";
+            cachedPullRequests = cachedPullRequests.Where(pr => Field(pr, "author") == "alex").ToArray();
+            pullRequestSort.SelectedIndex = 1;
+            FilterPullRequests();
+            if (shownPullRequests.Length != 3 || !StartsStack(1) ||
+                pullRequestGrid.Rows[1].Height <= pullRequestGrid.Rows[0].Height ||
+                pullRequestGrid.Width > 1040)
+                throw new InvalidOperationException("The saved inbox fixture did not render as a bounded, grouped list.");
+            CaptureWindow("author-inbox");
+            listAuthor = authorSearch.Text = "";
+            pullRequestSort.SelectedIndex = 0;
+            cachedPullRequests = null;
+            pullRequestSummaries.Clear();
+            pullRequestGrid.RowCount = 0;
+        }
         LoadPullRequests("");
         var clock = new Timer { Interval = 100 };
         var deadline = DateTime.UtcNow.AddSeconds(35);

@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 sealed partial class ReviewWindow
@@ -17,41 +19,73 @@ sealed partial class ReviewWindow
         MultiSelect = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
         Height = 445, Width = 950, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None
     };
-    Button openListedPullRequest;
+    static readonly Font InboxTitle = new Font(ReviewStyle.Body.FontFamily, 10, FontStyle.Bold);
     readonly Timer pullRequestTimer = new Timer { Interval = 300 };
     Dictionary<string, object>[] cachedPullRequests, shownPullRequests = new Dictionary<string, object>[0];
     readonly Dictionary<string, string> pullRequestSummaries = new Dictionary<string, string>();
     string listAuthor = "", pendingAuthor = "", pullRequestError = "";
     bool fetchingPullRequests;
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr parameter, string text);
+
+    static void SetInboxHint(TextBox input, string hint)
+    {
+        input.HandleCreated += (sender, e) => SendMessage(input.Handle, 0x1501, IntPtr.Zero, hint);
+    }
+
     void SetupPullRequestList()
     {
-        var tools = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 8) };
-        tools.Controls.Add(OverviewText("Search PRs", ReviewStyle.Bold, "overview-muted", 0));
-        tools.Controls.Add(pullRequestSearch);
-        tools.Controls.Add(pullRequestSort);
-        tools.Controls.Add(Button("Refresh PRs", () => LoadPullRequests(listAuthor)));
-        var authors = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 12) };
-        authors.Controls.Add(OverviewText("GitHub author", ReviewStyle.Bold, "overview-muted", 0));
-        authors.Controls.Add(authorSearch);
-        authors.Controls.Add(Button("Find by author", () => {
+        SetInboxHint(pullRequestSearch, "Title, author, branch, or description");
+        SetInboxHint(authorSearch, "GitHub username");
+        var controls = new ReviewEntry { Height = 123, Padding = new Padding(12), Tag = "overview-stats",
+            Margin = new Padding(0, 0, 0, 16) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3 };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 224));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 91));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        Fill(layout, OverviewText("Search pull requests", ReviewStyle.Bold, "overview-stats", 0), 0);
+        Fill(layout, OverviewText("Sort by", ReviewStyle.Bold, "overview-stats", 0), 1);
+        layout.Controls.Add(pullRequestSearch, 0, 1);
+        layout.Controls.Add(pullRequestSort, 1, 1);
+        layout.Controls.Add(Button("Refresh PRs", () => LoadPullRequests(listAuthor)), 2, 1);
+        var authors = Row(0, 108, 91);
+        Fill(authors, authorSearch, 0);
+        Fill(authors, Button("Find by author", () => {
             if (authorSearch.Text.Trim().Length != 0) LoadPullRequests(authorSearch.Text.Trim());
-        }));
-        authors.Controls.Add(Button("Your PRs", () => LoadPullRequests("")));
-        pullRequestList.Controls.Add(tools);
-        pullRequestList.Controls.Add(authors);
+        }), 1);
+        Fill(authors, Button("Your PRs", () => LoadPullRequests("")), 2);
+        layout.Controls.Add(authors, 0, 2);
+        layout.SetColumnSpan(authors, 3);
+        foreach (Control control in layout.Controls)
+            control.Dock = DockStyle.Fill;
+        controls.Controls.Add(layout);
+        var heading = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 14) };
+        var title = OverviewText(homeTitle.Text, homeTitle.Font, "panel", 0);
+        var count = OverviewText(homeDetail.Text, ReviewStyle.Body, "overview-muted", 0);
+        count.Margin = new Padding(10, 11, 0, 0);
+        homeTitle.TextChanged += (sender, e) => title.Text = homeTitle.Text;
+        homeDetail.TextChanged += (sender, e) => count.Text = homeDetail.Text;
+        heading.Controls.Add(title);
+        heading.Controls.Add(count);
+        pullRequestList.Controls.Add(heading);
+        pullRequestList.Controls.Add(controls);
         pullRequestList.Controls.Add(pullRequestGrid);
-        openListedPullRequest = Button("Open selected PR", () => {
-            if (pullRequestGrid.CurrentCell != null) OpenListedPullRequest(pullRequestGrid.CurrentCell.RowIndex);
-        });
-        openListedPullRequest.Enabled = false;
-        pullRequestList.Controls.Add(openListedPullRequest);
         overviewLayout.Controls.Add(pullRequestList);
-        overviewLayout.SizeChanged += (sender, e) => {
-            int width = Math.Max(460, overviewLayout.ClientSize.Width - 44);
-            pullRequestGrid.Width = width;
-            pullRequestGrid.Height = Math.Max(200, Math.Min(650, overviewLayout.ClientSize.Height - 250));
-            tools.MaximumSize = authors.MaximumSize = new System.Drawing.Size(width, 0);
+        Action sizeInbox = () => {
+            int available = overviewLayout.ClientSize.Width - overviewLayout.Padding.Horizontal;
+            int width = Math.Max(340, Math.Min(1040, available - 16));
+            pullRequestList.Margin = new Padding(Math.Max(0, (available - width) / 2), 0, 0, 0);
+            controls.Width = pullRequestGrid.Width = width;
+            pullRequestGrid.Height = Math.Max(190, overviewLayout.ClientSize.Height - 194);
+        };
+        overviewLayout.SizeChanged += (sender, e) => sizeInbox();
+        pullRequestList.VisibleChanged += (sender, e) => {
+            homeTitle.Visible = homeDetail.Visible = homePurpose.Visible = homeActions.Visible = !pullRequestList.Visible;
+            if (pullRequestList.Visible) sizeInbox();
         };
         pullRequestSort.Items.AddRange(new[] {
             "Created · newest first", "Created · oldest first",
@@ -61,7 +95,10 @@ sealed partial class ReviewWindow
         pullRequestGrid.ColumnHeadersVisible = false;
         pullRequestGrid.CellBorderStyle = DataGridViewCellBorderStyle.None;
         pullRequestGrid.BorderStyle = BorderStyle.None;
-        pullRequestGrid.RowTemplate.Height = 116;
+        pullRequestGrid.RowTemplate.Height = 112;
+        pullRequestGrid.RowHeightInfoNeeded += (sender, e) => {
+            e.Height = 112 + (StartsStack(e.RowIndex) ? 30 : 0);
+        };
         pullRequestGrid.Columns.Add(new DataGridViewTextBoxColumn {
             AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
             SortMode = DataGridViewColumnSortMode.NotSortable
@@ -70,7 +107,16 @@ sealed partial class ReviewWindow
         pullRequestGrid.CellValueNeeded += (sender, e) =>
             e.Value = Field(shownPullRequests[e.RowIndex], "title");
         pullRequestGrid.CellPainting += PaintPullRequest;
-        pullRequestGrid.CellDoubleClick += (sender, e) => OpenListedPullRequest(e.RowIndex);
+        pullRequestGrid.CellMouseClick += (sender, e) => {
+            if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
+            int titleTop = StartsStack(e.RowIndex) ? 43 : 13;
+            int titleLeft = StackNumber(e.RowIndex).Length == 0 ? 15 : 56;
+            if (e.X >= titleLeft && e.Y >= titleTop && e.Y < titleTop + 22)
+                OpenListedPullRequest(e.RowIndex);
+        };
+        pullRequestGrid.CellDoubleClick += (sender, e) => {
+            if (!busy) OpenListedPullRequest(e.RowIndex);
+        };
         pullRequestGrid.KeyDown += (sender, e) => {
             if (e.KeyCode == Keys.Enter && pullRequestGrid.CurrentCell != null) {
                 e.SuppressKeyPress = true;
@@ -116,6 +162,19 @@ sealed partial class ReviewWindow
         pullRequestGrid.DefaultCellStyle.SelectionForeColor = ReviewStyle.Ink;
     }
 
+    string StackNumber(int index)
+    {
+        if (index < 0 || index >= shownPullRequests.Length) return "";
+        var stack = Value(shownPullRequests[index], "stack") as Dictionary<string, object>;
+        return stack == null ? "" : Field(stack, "number");
+    }
+
+    bool StartsStack(int index)
+    {
+        string number = StackNumber(index);
+        return number.Length != 0 && number != StackNumber(index - 1);
+    }
+
     void PaintPullRequest(object sender, DataGridViewCellPaintingEventArgs e)
     {
         if (e.RowIndex < 0 || e.RowIndex >= shownPullRequests.Length) return;
@@ -128,30 +187,57 @@ sealed partial class ReviewWindow
         using (var selection = new SolidBrush(ReviewStyle.Selected))
         using (var border = new Pen(ReviewStyle.Line)) {
             e.Graphics.FillRectangle(background, bounds);
+            int header = StartsStack(e.RowIndex) ? 30 : 0;
             if (stack != null) {
-                var rail = new Rectangle(bounds.X + 3, bounds.Y, 54, bounds.Height);
-                e.Graphics.FillRectangle(selection, rail);
-                e.Graphics.DrawLine(border, rail.Left + 26, rail.Top, rail.Left + 26, rail.Bottom);
-                var marker = new Rectangle(rail.Left + 5, rail.Top + 35, 44, 44);
+                bool end = StackNumber(e.RowIndex) != StackNumber(e.RowIndex + 1);
+                var group = Rectangle.Inflate(bounds, -3, 0);
+                if (header != 0) { group.Y += 3; group.Height -= 3; }
+                if (end) group.Height -= 4;
+                e.Graphics.FillRectangle(selection, group);
+                e.Graphics.DrawLine(border, group.Left, group.Top, group.Left, group.Bottom);
+                e.Graphics.DrawLine(border, group.Right, group.Top, group.Right, group.Bottom);
+                if (header != 0) {
+                    e.Graphics.DrawLine(border, group.Left, group.Top, group.Right, group.Top);
+                    TextRenderer.DrawText(e.Graphics, "Stack #" + Field(stack, "number") + "  ·  " +
+                        Field(stack, "size") + " pull requests", ReviewStyle.Bold,
+                        new Rectangle(group.Left + 12, group.Top + 6, group.Width - 24, 20), ReviewStyle.Ink, flags);
+                }
+                if (end) e.Graphics.DrawLine(border, group.Left, group.Bottom, group.Right, group.Bottom);
+                int markerTop = bounds.Top + header + 16;
+                e.Graphics.DrawLine(border, bounds.Left + 24, header == 0 ? bounds.Top : markerTop,
+                    bounds.Left + 24, end ? markerTop + 12 : bounds.Bottom);
+                var marker = new Rectangle(bounds.Left + 13, markerTop, 22, 22);
                 e.Graphics.FillEllipse(background, marker);
                 e.Graphics.DrawEllipse(border, marker);
-                TextRenderer.DrawText(e.Graphics, Field(stack, "position") + "/" + Field(stack, "size"),
-                    ReviewStyle.Bold, marker, ReviewStyle.Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                TextRenderer.DrawText(e.Graphics, "#" + Field(stack, "number"), ReviewStyle.Body,
-                    new Rectangle(rail.Left, rail.Top + 78, rail.Width, 21), ReviewStyle.Muted, TextFormatFlags.HorizontalCenter);
+                TextRenderer.DrawText(e.Graphics, Field(stack, "position"), ReviewStyle.Bold, marker,
+                    ReviewStyle.Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            int inset = stack == null ? 3 : 62;
-            var card = new Rectangle(bounds.X + inset, bounds.Y + 4, bounds.Width - inset - 7, bounds.Height - 8);
+            int inset = stack == null ? 3 : 44;
+            int right = stack == null ? 6 : 16;
+            var card = new Rectangle(bounds.X + inset, bounds.Y + header + 4, bounds.Width - inset - right, bounds.Height - header - 8);
             if (card.Width <= 0) return;
-            e.Graphics.FillRectangle(selected ? selection : background, card);
-            e.Graphics.DrawRectangle(border, card);
+            const int diameter = 18;
+            using (var shape = new GraphicsPath()) {
+                shape.AddArc(card.Left, card.Top, diameter, diameter, 180, 90);
+                shape.AddArc(card.Right - diameter, card.Top, diameter, diameter, 270, 90);
+                shape.AddArc(card.Right - diameter, card.Bottom - diameter, diameter, diameter, 0, 90);
+                shape.AddArc(card.Left, card.Bottom - diameter, diameter, diameter, 90, 90);
+                shape.CloseFigure();
+                var smoothing = e.Graphics.SmoothingMode;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                e.Graphics.FillPath(background, shape);
+                if (selected && pullRequestGrid.Focused) {
+                    using (var focus = new Pen(ReviewStyle.Ink)) e.Graphics.DrawPath(focus, shape);
+                } else e.Graphics.DrawPath(border, shape);
+                e.Graphics.SmoothingMode = smoothing;
+            }
             int x = card.Left + 12;
             int y = card.Top + 9;
             int width = Math.Max(1, card.Width - 24);
             bool roomForDates = width >= 725;
             int copyWidth = roomForDates ? width - 255 : width;
             string number = Field(pr, "number");
-            TextRenderer.DrawText(e.Graphics, Field(pr, "title") + "  #" + number, ReviewStyle.Bold,
+            TextRenderer.DrawText(e.Graphics, Field(pr, "title") + "  #" + number, InboxTitle,
                 new Rectangle(x, y, copyWidth, 22), ReviewStyle.Ink, flags);
             string summary;
             if (pullRequestSummaries.TryGetValue(number, out summary)) {
@@ -276,7 +362,7 @@ sealed partial class ReviewWindow
             return stack == null ? 0 : Convert.ToInt32(Value(stack, "position"));
         })).ToArray();
         pullRequestGrid.RowCount = shownPullRequests.Length;
-        openListedPullRequest.Enabled = shownPullRequests.Length != 0;
+        if (shownPullRequests.Length > 0) pullRequestGrid.UpdateRowHeightInfo(0, true);
         pullRequestGrid.Invalidate();
         homeTitle.Text = listAuthor.Length == 0 ? "Your pull requests" : "Pull requests by " + listAuthor;
         homeDetail.Text = shownPullRequests.Length == 0 ? "No matching pull requests." : shownPullRequests.Length + " pull requests";

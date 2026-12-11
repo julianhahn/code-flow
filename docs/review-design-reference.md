@@ -53,6 +53,8 @@ For each screenshot pair, record the client, commit, story ID, fixture PR and re
 | Click a finding linked to another flow | The wrong flow, box, file, or source step becomes active. |
 | Zoom a sparse map and then a dense map | Sparse labels disappear or the selected box loses its details. |
 
+For the inbox, use the shared author fixture in Storybook and the Windows harness. The fixture has a standalone PR followed by a two-PR stack. Assert that the first stack row reserves space for its heading, the connected rows stay in order, and the result column stays bounded. Review the paired inbox capture at the matched viewport.
+
 Capture the displayed window around timestamped input and inspect intermediate frames, especially the first frame after a toggle. Run the same case on a known broken build before claiming a regression is covered. Use [the desktop service fixture](../tests/desktop_jobs.py) for the generation and findings sequence, [the Windows workflow capture](../tests/visual/windows_progressive.py) for the native surface, and [the window capture harness](../tests/visual/windows_full_window.py) for the sidebar. Storybook documents what should be seen. Presented frames verify what was drawn.
 
 ## Builder handoff

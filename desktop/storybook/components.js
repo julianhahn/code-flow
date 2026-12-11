@@ -1,3 +1,4 @@
+import inboxEntries from "./review-inbox.fixture.json";
 import tokens from "./tokens.json";
 import publishing from "./publish-review.fixture.json";
 import folderFixture from "./folder-review.fixture.json";
@@ -486,6 +487,7 @@ export function fixturePullRequestListState(state) {
     home.querySelector("h1").textContent = "Pull requests by alex";
     home.querySelector('input[aria-label="GitHub author"]').value = "alex";
     home.querySelector(".inbox-author").append(button("Your PRs"));
+    home.querySelector('select[aria-label="Sort pull requests"]').selectedIndex = 1;
     renderInbox(home, inboxEntries.filter(pr => pr.author === "alex"));
   }
   return view;
@@ -524,17 +526,6 @@ export function fixtureFlowGenerationState(state) {
   trigger.before(node("div", "flow-notice", notice));
   return view;
 }
-const inboxEntries = [
-    {id: 39, title: "Keep draft names consistent", author: "alex", branch: "fix/draft-names",
-      created: "2025-01-01", requested: "2025-01-02", summary: "A draft keeps its display name after an edit."},
-    {id: 41, title: "Prepare documents for review", author: "alex", branch: "feature/review-drafts",
-      created: "2025-01-02", requested: "2025-01-04", summary: "Reviewers can see the prepared draft before publishing.", stack: 7, position: 1},
-    {id: 42, title: "Confirm document publication", author: "alex", branch: "feature/publishing",
-      created: "2025-01-03", requested: "2025-01-05", summary: "Confirming publication saves the document as published.", stack: 7, position: 2},
-    {id: 43, title: "Preserve the preview after a failed save", author: "sam", branch: "fix/preview-on-save",
-      created: "2025-01-04", requested: "", summary: "A failed save leaves the preview open so the editor can retry."},
-  ];
-
 function renderInbox(home, entries) {
   home.querySelector(".inbox-count").textContent = entries.length + (entries.length === 1 ? " pull request" : " pull requests");
   const groups = Map.groupBy(entries, pr => pr.stack ?? pr.id);

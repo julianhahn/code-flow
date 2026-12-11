@@ -44,14 +44,15 @@ def capture(payload, output):
         workspace = Path(name)
         env = prepare(workspace, trace=True)
         env.update(CODE_FLOW_REPO="plancraft/plancraft", CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE="1",
-                   CODE_FLOW_REVIEW_ROOT=str(workspace / "plancraft-review"))
+                   CODE_FLOW_REVIEW_ROOT=str(workspace / "plancraft-review"),
+                   CODE_FLOW_INBOX_FIXTURE=str(Path(__file__).resolve().parents[2] / "desktop/storybook/review-inbox.fixture.json"))
         (workspace / "native-hold-second-flow").touch()
         for filename in ["code-flow.exe", "code-flow-winforms.exe", "code-flow-map.dll"]:
             shutil.copyfile(payload / filename, workspace / filename)
         install_fixture_commands(workspace, env)
         subprocess.run([str(workspace / "code-flow-winforms.exe"), "--capture-review",
                         str(output), "--capture-progressive-review"], env=env, check=True, timeout=46)
-        for state in ("personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
+        for state in ("author-inbox", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
             assert (output / f"native-{state}.png").is_file(), state
 
 
