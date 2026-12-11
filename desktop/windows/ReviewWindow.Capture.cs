@@ -120,6 +120,15 @@ sealed partial class ReviewWindow
             if (pullRequestGrid.Rows[1].Height <= oldHeight)
                 throw new InvalidOperationException("The stack goal must have its own space above the first PR.");
             CaptureWindow("author-inbox");
+            var originalSize = ClientSize;
+            ClientSize = new Size(700, 650);
+            mode.SelectedIndex = 1;
+            CaptureWindow("header-narrow-branch");
+            mode.SelectedIndex = 0;
+            lightMode.Checked = false;
+            CaptureWindow("header-narrow-dark");
+            lightMode.Checked = true;
+            ClientSize = originalSize;
             pullRequestSearch.Text = "feature/publishing";
             if (shownPullRequests.Length != 1 || StackHeaderHeight(0) <= 30)
                 throw new InvalidOperationException("Filtering lost the stack goal.");

@@ -13,6 +13,8 @@
 - Use the shared Storybook palette. Mark the current step and source line with a narrow gold edge on a low-contrast blue surface. Keep body text on neutral surfaces. Use blue calls and dashed red returns so direction is legible without color.
 - Remove the Map options button and dialog from the review workspace. Keep ordinary flow navigation, zoom, fit, and list controls available.
 
+- Use the active theme across the header. Code Flow returns home. Keep the source picker, bounded input and Open or Refresh together, with Sidebar, Light mode and Help aligned on the right. Center the header with the inbox and use the workspace width during review.
+
 ## Verification
 
 Compare Window Fixture Review and Window Fixture Linked Findings with the native workspace. Record opening a linked finding, checking its selected line and surrounding source, opening Flow details, and toggling the sidebar. Verify the normal window opens maximized and the map toolbar matches the reference.

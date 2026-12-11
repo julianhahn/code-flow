@@ -337,19 +337,25 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .scene :is(.card,.message,.panel,.inbox-card,.folder-file,.publish-evidence-card) { box-shadow:var(--cf-shadow); }
 .scene .card.selected { box-shadow:0 0 0 1px var(--cf-accent),0 5px 16px #27499b1c; }
 .card.selected header .check { border-color:white; }
-.status-bar > .bar:first-child {
-  background:#21252b;
-  padding:4px 10px;
-  margin:0;
-  border-radius:6px;
-  color:#fffefa;
+.status-bar .commands {
+  height:48px; width:100%; margin:auto; padding-bottom:8px;
+  border-bottom:1px solid var(--cf-line);
 }
-.status-bar > .bar:first-child :is(input,select,button) {
-  background:#30353e;
-  color:#fffefa;
-  border-color:#60656d;
+.status-bar .inbox-commands { max-width:1080px; }
+.status-bar .commands .home-link {
+  font-size:17px; font-weight:700; color:var(--cf-accent);
+  background:transparent; border:0; padding:0 12px 0 0;
 }
-.status-bar > .bar:first-child :is(input,select):focus-visible { outline-color:var(--cf-marker); }
+.status-bar .commands .review-source { flex:0 1 400px; min-width:0; }
+.status-bar .commands .review-source:has(.base-ref) { flex-basis:660px; }
+.status-bar .commands .theme { margin:0 8px; }
+.status-bar .commands :is(select,input:not([type=checkbox]),.theme) { font:inherit; }
+.status-bar .commands .primary { min-width:76px; }
+@media(max-width:880px) {
+  .commands .theme { position:absolute; top:60px; right:14px; }
+  .status-bar .commands .home-link { font-size:14px; padding:0; }
+  .status-bar .commands .base-ref { width:82px; min-width:82px; }
+}
 .status-bar .revision,.theme,.progress small { font-size:13px; }
 .flow-bar,.review-footer,.map-toolbar { flex-wrap:wrap; }
 .flow-notice,.banner,.review-findings { border-left:3px solid var(--cf-marker); }

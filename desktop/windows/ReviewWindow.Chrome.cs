@@ -8,6 +8,7 @@ using System.Windows.Forms;
 sealed partial class ReviewWindow
 {
     Button generateDiagrams;
+    Action layoutCommands;
     readonly Label flowNotice = new Label { Dock = DockStyle.Fill, Padding = new Padding(6, 2, 6, 1),
         AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
     string generationNotice = "";
@@ -66,7 +67,7 @@ sealed partial class ReviewWindow
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(chrome);
 
-        var command = Row(145, 0, 61, 71, 51, 45);
+        var command = Row(106, 145, 407, 83, 0, 82, 110, 63);
         mode.Items.AddRange(new[] { "Pull request", "Branch" });
         mode.SelectedIndex = 0;
         var source = Row(0, 126, 77);
@@ -74,50 +75,79 @@ sealed partial class ReviewWindow
         source.ColumnStyles[2].Width = 0;
         target.BorderStyle = BorderStyle.None;
         baseRef.BorderStyle = BorderStyle.None;
-        var targetEntry = Entry(target);
-        var hint = new Label { Tag = "source-hint", Font = ReviewStyle.Body,
-            TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, Cursor = Cursors.IBeam };
-        targetEntry.Controls.Add(hint);
-        hint.BringToFront();
-        EventHandler updateHint = (sender, e) => {
-            hint.Text = mode.SelectedIndex == 0 ? "Enter a PR number and press Enter" : "Enter a branch name";
-            hint.Visible = !target.Focused && target.TextLength == 0;
+        target.Hint = "PR number";
+        mode.SelectedIndexChanged += (sender, e) => {
+            target.Hint = mode.SelectedIndex == 0 ? "PR number" : "Branch";
+            target.Invalidate();
         };
-        hint.Click += (sender, e) => target.Focus();
-        target.TextChanged += updateHint;
-        target.GotFocus += updateHint;
-        target.LostFocus += updateHint;
-        mode.SelectedIndexChanged += updateHint;
-        updateHint(null, EventArgs.Empty);
-        Fill(source, targetEntry, 0);
+        Fill(source, Entry(target), 0);
         Fill(source, Entry(baseRef), 1);
         var browseBranches = Button("Browse", ShowBranchPicker);
         browseBranches.AccessibleName = "Browse branches";
         Fill(source, browseBranches, 2);
         mode.SelectedIndexChanged += (sender, e) => {
             bool branchMode = mode.SelectedIndex == 1;
-            source.ColumnStyles[1].Width = branchMode ? 126 : 0;
-            source.ColumnStyles[2].Width = branchMode ? 77 : 0;
+            if (layoutCommands != null) layoutCommands();
             source.GetControlFromPosition(1, 0).Visible = branchMode;
             source.GetControlFromPosition(2, 0).Visible = branchMode;
             source.PerformLayout();
         };
         source.GetControlFromPosition(1, 0).Hide();
         source.GetControlFromPosition(2, 0).Hide();
-        Fill(command, Entry(mode), 0);
-        command.Controls.Add(source, 1, 0);
-        Fill(command, Button("Home", () => ShowOverview(true)), 2);
-        Fill(command, Button("Refresh", OpenReview), 3);
-        var sidebarButton = Button("◫", ToggleChat);
+        var homeLink = Button("Code Flow", () => ShowOverview(true));
+        homeLink.AccessibleName = "Home";
+        homeLink.Tag = "home-link";
+        var brand = new Font(ReviewStyle.Body.FontFamily, 13, FontStyle.Bold);
+        Fill(command, homeLink, 0);
+        Fill(command, Entry(mode), 1);
+        mode.Font = target.Font = baseRef.Font = ReviewStyle.Body;
+        command.Controls.Add(source, 2, 0);
+        var open = (ReviewButton)Button("Open", OpenReview);
+        open.Primary = true;
+        open.Font = ReviewStyle.Bold;
+        Fill(command, open, 3);
+        var sidebarButton = Button("Sidebar", ToggleChat);
         sidebarButton.AccessibleName = "Toggle review sidebar";
-        Fill(command, sidebarButton, 4);
-        Fill(command, Button("?", ShowHelp), 5);
-        command.Tag = "command";
-        command.Padding = new Padding(8, 4, 0, 4);
+        Fill(command, sidebarButton, 5);
+        Fill(command, lightMode, 6);
+        Fill(command, Button("Help", ShowHelp), 7);
         chrome.Controls.Add(command, 0, 0);
+        var meta = Row(0, 223, 0);
+        meta.ColumnStyles[2].SizeType = SizeType.Absolute;
+        var themeSlot = lightMode.Parent;
+        chrome.Paint += (sender, e) => {
+            using (var rule = new Pen(ReviewStyle.Line))
+                e.Graphics.DrawLine(rule, command.Left, command.Bottom + 1, command.Right - 7, command.Bottom + 1);
+        };
+        layoutCommands = () => {
+            bool inbox = home.Visible && !contextRow.Visible;
+            int width = chrome.ClientSize.Width - chrome.Padding.Horizontal;
+            int inset = inbox ? Math.Max(0, (width - 1087) / 2) : 0;
+            width -= inset * 2;
+            bool small = width < 890;
+            bool branch = mode.SelectedIndex == 1;
+            var sizes = small ? new[] { 78, 135, 0, 74, 0, 70, 0, 52 }
+                              : new[] { 106, 145, 0, 83, 0, 82, 110, 63 };
+            sizes[2] = Math.Max(140, Math.Min(branch ? 667 : 407, width - sizes.Sum()));
+            command.SuspendLayout();
+            command.Margin = new Padding(inset, 0, inset, 3);
+            for (int i = 0; i < sizes.Length; i++)
+                if (i != 4) command.ColumnStyles[i].Width = sizes[i];
+            source.ColumnStyles[1].Width = branch ? (small ? 98 : 126) : 0;
+            source.ColumnStyles[2].Width = branch ? (small ? 69 : 77) : 0;
+            homeLink.Font = small ? ReviewStyle.Bold : brand;
+            open.Text = inbox ? "Open" : "Refresh";
+            if (small != (lightMode.Parent == meta)) {
+                meta.ColumnStyles[2].Width = small ? 100 : 0;
+                if (small) meta.Controls.Add(lightMode, 2, 0);
+                else themeSlot.Controls.Add(lightMode);
+                lightMode.Height = small ? 23 : 38;
+            }
+            command.ResumeLayout(true);
+        };
+        chrome.SizeChanged += (sender, e) => layoutCommands();
         ReviewStyle.Apply(command);
 
-        var meta = Row(0, 223, 100);
         revision.Font = ReviewStyle.Mono;
         revision.Dock = DockStyle.Fill;
         revision.TextAlign = ContentAlignment.MiddleLeft;
@@ -128,10 +158,10 @@ sealed partial class ReviewWindow
         status.TextAlign = ContentAlignment.MiddleRight;
         status.Padding = Padding.Empty;
         meta.Controls.Add(status, 1, 0);
-        lightMode.Font = ReviewStyle.Mono;
+        lightMode.Font = ReviewStyle.Body;
         lightMode.Margin = Padding.Empty;
         lightMode.AutoSize = false;
-        lightMode.Dock = DockStyle.Fill;
+        lightMode.TextAlign = ContentAlignment.MiddleLeft;
         lightMode.CheckedChanged += (sender, e) => {
             ReviewStyle.Theme(lightMode.Checked);
             ReviewStyle.Apply(this);
@@ -141,7 +171,7 @@ sealed partial class ReviewWindow
             codeSurface.SetDark(!lightMode.Checked);
             if (!painting && captureDirectory == null) Send(Request("theme", "light", lightMode.Checked), ignored => { }, false);
         };
-        meta.Controls.Add(lightMode, 2, 0);
+
         chrome.Controls.Add(meta, 0, 1);
 
         var context = contextRow = Row(124, 116, 187, 0);
@@ -322,6 +352,7 @@ sealed partial class ReviewWindow
                 if (visualState == null) OpenReview(); else ShowBoard();
             });
             open.Primary = true;
+        open.Font = ReviewStyle.Bold;
             open.AutoSize = false;
             open.Size = new Size(108, 38);
             homeActions.Controls.Add(open);
@@ -355,6 +386,7 @@ sealed partial class ReviewWindow
     void UpdateFlowNotice()
     {
         if (chrome == null || chrome.RowStyles.Count < 5) return;
+        if (layoutCommands != null) layoutCommands();
         bool dashboard = home.Visible && !contextRow.Visible;
         var description = !home.Visible && visualState != null ? Field(visualState, "active_flow_description") : "";
         var text = generationNotice.Length == 0 ? description : generationNotice;

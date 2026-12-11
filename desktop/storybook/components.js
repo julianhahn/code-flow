@@ -58,13 +58,24 @@ export function mapCard(data, selected = false) {
 
 export const cardFrame = (...children) => node("div", "card-frame", children);
 export const compactMap = () => node("div", "card-frame compact-map", mapCard(nextCard));
-export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar", bar(
-  fixture ? picker("Review source", "Branch", "Pull request") : picker("Review source", "Pull request", "Branch"),
-  fixture ? [input("Branch", "origin/feature/publishing"), Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse")] : input("Pull request", "27698"),
-  button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
+function commands(branch, dark, value, inbox = false) {
+  const target = input(branch ? "Branch" : "Pull request", value);
+  if (inbox) target.placeholder = "PR number";
+  const source = node("div", "bar review-source", target);
+  if (branch) source.append(Object.assign(input("Base branch", "origin/main"), {className:"base-ref"}), button("Browse"));
+  return node("div", "bar commands" + (inbox ? " inbox-commands" : ""),
+    Object.assign(button("Code Flow", "home-link"), {ariaLabel: "Home"}),
+    picker("Review source", ...(branch ? ["Branch", "Pull request"] : ["Pull request", "Branch"])),
+    source, button(inbox ? "Open" : "Refresh", "primary"), grow(),
+    Object.assign(button("Sidebar"), {ariaLabel: "Toggle review sidebar"}),
+    node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode"),
+    button("Help"));
+}
+
+export const statusBar = (fixture = false, dark = false, folder = false) => node("section", "status-bar",
+  commands(fixture, dark, fixture ? "origin/feature/publishing" : "27698"),
   bar(node("small", "grow revision", fixture ? "7 files · 83892e14a6 → 8f6a172933 · " + (folder ? "Diff map" : "Flow diagrams")
-      : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams"),
-    node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
+      : "24 files · 11de6b089b → 2bb16eb762 · Flow diagrams")),
   bar(button("Back to overview"), fixture ? [] : button("View on GitHub")));
 export function progress(done = 3, total = 9) {
   return node("section", "progress", node("strong", "", (total - done) + (total - done === 1 ? " box left" : " boxes left")),
@@ -290,7 +301,7 @@ export function fixtureFolders(filtered = false, dark = false, search = false) {
 export function fixtureGenerating() {
   const view = fixtureReview(false);
   const bars = view.querySelectorAll(".status-bar > .bar");
-  bars[1].insertBefore(code("Generating diagrams…"), bars[1].lastElementChild);
+  bars[1].append(code("Generating diagrams…"));
   bars[2].append(node("span", "fixture-generation-gap"), button("Stop generation"));
   return view;
 }
@@ -329,11 +340,8 @@ export function fixtureScreen(view) {
 }
 
 export function fixturePullRequestOverview(dark = false) {
-  const chrome = node("section", "status-bar", bar(
-    picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
-    button("Home"), button("Refresh"), Object.assign(button("◫"), {ariaLabel: "Toggle review sidebar"}), button("?")),
-    bar(node("small", "grow revision", "Overview · Details and discussion on GitHub."),
-      node("label", "theme", Object.assign(node("input", ""), {type: "checkbox", checked: !dark}), "Light mode")),
+  const chrome = node("section", "status-bar", commands(false, dark, "42"),
+    bar(node("small", "grow revision", "Overview · Details and discussion on GitHub.")),
     bar(button("Open diff map", "primary"), button("View on GitHub"), button("Open flows")));
   const card = node("article", "pr-overview-card",
     node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
@@ -420,12 +428,10 @@ export function fixturePersonalPullRequests() {
   const view = fixtureScreen("dashboard");
   const home = view.querySelector(".publish-home");
   const source = view.querySelector(".status-bar .bar");
-  source.replaceChildren(picker("Review source", "Pull request", "Branch"), input("Pull request"),
-    button("Home"), button("Refresh"), button("◫"), button("?"));
+  source.replaceWith(commands(false, false, "", true));
   view.querySelector(".revision").textContent = "";
   view.querySelector(".status-bar .bar:last-child").remove();
   home.classList.add("personal-prs");
-  source.querySelector("input").placeholder = "Enter a PR number and press Enter";
   const search = input("Search pull requests", "");
   search.placeholder = "Title, author, branch, or description";
   const author = input("GitHub author", "");
@@ -448,8 +454,7 @@ export function fixtureLinkedFindings(wide = false) {
   if (wide) workspace.classList.add("wide-findings");
   const sidebar = view.querySelector(".sidebar");
   const source = view.querySelector(".status-bar .bar");
-  source.replaceChildren(picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
-    button("Home"), button("Refresh"), button("◫"), button("?"));
+  source.replaceWith(commands(false, wide, "42"));
   const flow = view.querySelector(".flow-bar");
   flow.querySelector("select").replaceWith(picker("Flow", "Confirm publication", "Prepare the draft"));
   flow.prepend(node("strong", "", "Flow 2 of 2"));

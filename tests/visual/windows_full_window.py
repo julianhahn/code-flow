@@ -115,7 +115,8 @@ def check_review_colors(storybook, native):
     tokens = json.loads((Path(__file__).resolve().parents[2] / "desktop/storybook/tokens.json").read_text())
     checks = [
         ("linked-findings", "progressive/native-linked-finding", (10, 325, 360, 490), "#21252b"),
-        ("author-pull-requests", "progressive/native-author-inbox", (10, 10, 1910, 52), "#30353e"),
+        ("author-pull-requests", "progressive/native-author-inbox", (420, 10, 1500, 52), tokens["action"]),
+        ("review", "native-review", (10, 10, 1160, 52), tokens["action"]),
         ("sidebar", "native-sidebar", (10, 200, 425, 370), tokens["action"]),
         ("dark", "native-dark", (10, 200, 425, 370), tokens["action"]),
         ("sidebar", "native-sidebar", (10, 200, 425, 370), tokens["marker"]),

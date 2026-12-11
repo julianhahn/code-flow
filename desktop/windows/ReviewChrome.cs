@@ -6,9 +6,6 @@ using System.Windows.Forms;
 static class ReviewStyle
 {
     internal static Color Canvas, Panel, Ink, Line, Accent, Selected, Muted, ActionColor, Marker;
-    internal static readonly Color Mast = ColorTranslator.FromHtml("#21252b");
-    internal static readonly Color Field = ColorTranslator.FromHtml("#30353e");
-    internal static readonly Color FieldLine = ColorTranslator.FromHtml("#60656d");
     internal static readonly Font Mono = new Font("Consolas", 9.5f);
     internal static readonly Font Body = new Font("Arial", 10.5f);
     internal static readonly Font Bold = new Font("Arial", 10.5f, FontStyle.Bold);
@@ -39,25 +36,9 @@ static class ReviewStyle
         Marker = color("marker");
     }
 
-    internal static bool IsCommand(Control control)
-    {
-        for (var c = control; c != null; c = c.Parent)
-            if (Equals(c.Tag, "command")) return true;
-        return false;
-    }
-
     internal static void Apply(Control control)
     {
         if (control is ReviewButton) control.Invalidate();
-        else if (IsCommand(control)) {
-            if (Equals(control.Tag, "source-hint")) {
-                control.ForeColor = Color.FromArgb(210, 216, 225);
-                control.BackColor = Field;
-                return;
-            }
-            control.ForeColor = Color.White;
-            control.BackColor = control is TextBox || control is ComboBox ? Field : Mast;
-        }
         else {
             string tag = control.Tag as string;
             bool overview = tag != null && tag.StartsWith("overview-", StringComparison.Ordinal);
@@ -107,10 +88,16 @@ sealed class ReviewButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        bool command = ReviewStyle.IsCommand(this);
-        Color fill = Primary ? ReviewStyle.ActionColor : command ? (hovered ? ReviewStyle.FieldLine : ReviewStyle.Field) : hovered && Enabled ? ReviewStyle.Selected : ReviewStyle.Panel;
-        Color ink = Primary || command ? Color.White : SelectedTab ? ReviewStyle.Accent : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted;
+        Color fill = Primary ? ReviewStyle.ActionColor : hovered && Enabled ? ReviewStyle.Selected : ReviewStyle.Panel;
+        Color ink = Primary ? Color.White : SelectedTab ? ReviewStyle.Accent : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted;
         e.Graphics.Clear(Parent != null ? Parent.BackColor : ReviewStyle.Canvas);
+        if (Equals(Tag, "home-link")) {
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle,
+                hovered ? ReviewStyle.Ink : ReviewStyle.Accent,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+            if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, ClientRectangle);
+            return;
+        }
         if (Tab) {
             TextRenderer.DrawText(e.Graphics, Text, SelectedTab ? ReviewStyle.Bold : Font, ClientRectangle,
                 ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
@@ -123,7 +110,7 @@ sealed class ReviewButton : Button
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var shape = ReviewStyle.Outline(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), e.Graphics.DpiX / 16))
         using (var paint = new SolidBrush(fill))
-        using (var line = new Pen(Focused ? ReviewStyle.Marker : command ? ReviewStyle.FieldLine : Primary ? ReviewStyle.ActionColor : ReviewStyle.Line))
+        using (var line = new Pen(Focused ? ReviewStyle.Marker : Primary ? ReviewStyle.ActionColor : ReviewStyle.Line))
         {
             e.Graphics.FillPath(paint, shape);
             e.Graphics.DrawPath(line, shape);
@@ -175,6 +162,24 @@ sealed class ReviewMeter : Control
             new Rectangle(Width - 47, 3, 39, 21), ReviewStyle.Muted, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
     }
 }
+sealed class SourceInput : TextBox
+{
+    internal string Hint;
+
+    protected override void WndProc(ref Message message)
+    {
+        base.WndProc(ref message);
+        const int PaintMessage = 0x000F, PrintClient = 0x0318;
+        if (message.Msg != PaintMessage && message.Msg != PrintClient) return;
+        if (TextLength != 0) return;
+        using (var graphics = message.Msg == PrintClient && message.WParam != IntPtr.Zero
+            ? Graphics.FromHdc(message.WParam) : CreateGraphics()) {
+            TextRenderer.DrawText(graphics, Hint, Font, ClientRectangle, ReviewStyle.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+    }
+}
+
 sealed class ReviewEntry : Panel
 {
     internal ReviewEntry()
@@ -188,8 +193,8 @@ sealed class ReviewEntry : Panel
         e.Graphics.Clear(Parent != null ? Parent.BackColor : ReviewStyle.Canvas);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var shape = ReviewStyle.Outline(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), e.Graphics.DpiX / 16))
-        using (var fill = new SolidBrush(ReviewStyle.IsCommand(this) ? ReviewStyle.Field : ReviewStyle.Panel))
-        using (var line = new Pen(ReviewStyle.IsCommand(this) ? ReviewStyle.FieldLine : ReviewStyle.Line))
+        using (var fill = new SolidBrush(ReviewStyle.Panel))
+        using (var line = new Pen(ReviewStyle.Line))
         {
             e.Graphics.FillPath(fill, shape);
             e.Graphics.DrawPath(line, shape);
@@ -218,13 +223,12 @@ sealed class ReviewPicker : ComboBox
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        bool command = ReviewStyle.IsCommand(this);
-        e.Graphics.Clear(command ? ReviewStyle.Field : ReviewStyle.Panel);
+        e.Graphics.Clear(ReviewStyle.Panel);
         var text = new Rectangle(0, 0, Math.Max(0, Width - 24), Height);
-        TextRenderer.DrawText(e.Graphics, Text, Font, text, command ? Color.White : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted,
+        TextRenderer.DrawText(e.Graphics, Text, Font, text, Enabled ? ReviewStyle.Ink : ReviewStyle.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         float x = Width - 10, y = Height / 2f - 1;
-        using (var ink = new Pen(command ? Color.White : ReviewStyle.Ink, 1.5f)) {
+        using (var ink = new Pen(ReviewStyle.Ink, 1.5f)) {
             e.Graphics.DrawLine(ink, x - 4, y - 1, x, y + 3);
             e.Graphics.DrawLine(ink, x, y + 3, x + 4, y - 1);
         }

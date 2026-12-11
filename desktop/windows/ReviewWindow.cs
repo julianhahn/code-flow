@@ -13,7 +13,7 @@ sealed partial class ReviewWindow : Form
 {
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
     readonly ComboBox mode = new ReviewPicker();
-    readonly TextBox target = new TextBox { Width = 190 };
+    readonly SourceInput target = new SourceInput { Width = 190 };
     readonly TextBox baseRef = new TextBox { Text = "origin/main", Width = 116 };
     readonly Label status = new Label { AutoSize = true, Padding = new Padding(6) };
     readonly Label heading = new Label { AutoSize = false, Dock = DockStyle.Fill };
