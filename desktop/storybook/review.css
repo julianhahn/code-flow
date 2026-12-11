@@ -297,20 +297,20 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .inbox-search input { width: 100%; }
 .inbox-author input { width: min(230px, 100%); }
 .inbox-controls :is(input, select, button) { min-height: 36px; box-sizing: border-box; }
-.inbox-results { display: grid; gap: 12px; }
+.inbox-results { display: grid; gap: 14px; }
 .inbox-card { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 14px 16px; border: 1px solid var(--cf-line); border-radius: 10px; background: var(--cf-panel); }
 .inbox-card h2 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 16px; }
 .inbox-card h2 button { background: transparent; padding: 0; border: 0; color: inherit; text-align: left; font: inherit; }
 .inbox-card h2 button:hover { text-decoration: underline; }
 .inbox-number { font-weight: 500; font-size: 12px; }
-.inbox-summary, .inbox-pending { margin: 5px 0 8px; line-height: 1.4; font-size: 14px; }
+.inbox-summary, .inbox-pending { margin: 6px 0 9px; line-height: 1.5; font-size: 14px; overflow-wrap: anywhere; }
 .inbox-pending { color: var(--cf-muted); }
 .inbox-meta code { margin: 0; }
 .inbox-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; overflow-wrap: anywhere; }
 .inbox-dates { display: flex; gap: 10px 24px; flex-wrap: wrap; margin: 0; font-size: 12px; }
 .inbox-dates div { min-width: 94px; }
 .inbox-dates dd { margin: 4px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
-.inbox-stack { background: var(--cf-selected); border: 1px solid var(--cf-line); border-radius: 12px; padding: 12px; }
+.inbox-stack { background: color-mix(in srgb, var(--cf-selected) 62%, var(--cf-panel)); border: 1px solid var(--cf-line); border-radius: 12px; padding: 12px; }
 .inbox-stack header { display: flex; align-items: baseline; gap: 9px; margin: 0 0 10px 3px; }
 .inbox-stack ol { margin: 0; padding: 0; display: grid; gap: 8px; list-style: none; }
 .inbox-stack li { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; }

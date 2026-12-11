@@ -105,6 +105,13 @@ sealed partial class ReviewWindow
                 pullRequestGrid.Rows[1].Height <= pullRequestGrid.Rows[0].Height ||
                 pullRequestGrid.Width > 1040)
                 throw new InvalidOperationException("The saved inbox fixture did not render as a bounded, grouped list.");
+            int usableSummaryWidth = pullRequestGrid.Columns[0].Width - 44 - 16 - 24 - 255;
+            int longSummaryHeight = TextRenderer.MeasureText(pullRequestSummaries["41"], InboxSummaryFont,
+                new Size(usableSummaryWidth, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height;
+            if (longSummaryHeight <= 35 || pullRequestGrid.Rows[1].Height < 30 + 76 + longSummaryHeight)
+                throw new InvalidOperationException("The long-summary fixture did not reserve space for all wrapped lines.");
+            if (overviewLayout.VerticalScroll.Visible)
+                throw new InvalidOperationException("The inbox must scroll in one pane.");
             CaptureWindow("author-inbox");
             listAuthor = authorSearch.Text = "";
             pullRequestSort.SelectedIndex = 0;
