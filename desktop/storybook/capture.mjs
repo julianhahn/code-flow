@@ -40,6 +40,22 @@ try {
       const expected = fixture.rows.filter(row => row.kind !== "heading" && row.kind !== "metadata").map(row => row.text);
       if (JSON.stringify(rendered) !== JSON.stringify(expected)) throw new Error("Syntax highlighting changed the diff text");
     }
+    if (story.id === "code-flow-review--window-fixture-sidebar" ||
+        story.id === "code-flow-review--window-fixture-dark") {
+      for (const width of [1024, 1440, viewport.width]) {
+        await page.setViewportSize({width, height:viewport.height});
+        const problem = await component.locator(".tabs").evaluate(tabs => {
+          const bounds = tabs.getBoundingClientRect();
+          const buttons = Array.from(tabs.querySelectorAll("button"));
+          return buttons.length !== 4 || buttons.some(tab => {
+            const rect = tab.getBoundingClientRect();
+            return rect.width === 0 || rect.left < bounds.left - 1 || rect.right > bounds.right + 1 ||
+              tab.scrollWidth > tab.clientWidth + 1 || tab.scrollHeight > tab.clientHeight + 1;
+          });
+        });
+        if (problem) throw new Error(story.id + " has clipped sidebar tabs at " + width + "px");
+      }
+    }
     const selector = (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
     const target = selector ? component.locator(selector) : component;
     const name = wide ? story.id.replace(/-4-k$/, "-4k") : story.id;

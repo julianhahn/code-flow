@@ -100,3 +100,15 @@ export const WindowFixtureAlexOldestFirst = story(() => ui.fixtureReviewInboxWit
 export const WindowFixtureFlowPreviewSetup = story(() => ui.fixtureFlowPreview("setup"));
 export const WindowFixtureFlowPreviewEvidence = story(() => ui.fixtureFlowPreview("ready"));
 export const WindowFixtureReviewPlanDark = story(() => ui.fixtureReviewPlan(true), true);
+
+function darkWindow(render) {
+  return story(() => {
+    const view = render();
+    const light = view.querySelector(".theme input");
+    if (light) light.checked = false;
+    return view;
+  }, true);
+}
+export const WindowFixtureReviewInboxWithStacksDark = darkWindow(() => ui.fixtureReviewInboxWithStacks());
+export const WindowFixtureShortcutsDark = darkWindow(() => ui.fixtureDialog("shortcuts"));
+export const WindowFixtureFlowPreviewSetupDark = darkWindow(() => ui.fixtureFlowPreview("setup"));
