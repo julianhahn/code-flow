@@ -115,3 +115,6 @@ function darkWindow(render) {
 export const WindowFixtureReviewInboxWithStacksDark = darkWindow(() => ui.fixtureReviewInboxWithStacks());
 export const WindowFixtureShortcutsDark = darkWindow(() => ui.fixtureDialog("shortcuts"));
 export const WindowFixtureFlowPreviewSetupDark = darkWindow(() => ui.fixtureFlowPreview("setup"));
+
+export const WindowFixtureDarkStack = darkWindow(ui.fixtureDarkStack);
+export const WindowFixtureOpenError = story(() => ui.fixtureDialog("open-error"));

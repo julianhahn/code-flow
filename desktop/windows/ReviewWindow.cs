@@ -411,7 +411,13 @@ sealed partial class ReviewWindow : Form
         }
         catch (Exception error) {
             busy = false;
-            if (!IsDisposed && showStatus) status.Text = error.Message;
+            if (!IsDisposed && showStatus) {
+                status.Text = error.Message;
+                if (captureDirectory == null && Field(request, "op") == "open") {
+                    status.Text = "Couldn’t open review";
+                    ShowReviewDialog(status.Text, error.Message, null);
+                }
+            }
             if (captureDirectory != null && Field(request, "op") == "resume") {
                 Console.Error.WriteLine(error);
                 Environment.ExitCode = 1;

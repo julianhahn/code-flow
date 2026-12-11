@@ -11,8 +11,8 @@ sealed partial class ReviewWindow
     readonly FlowLayoutPanel pullRequestList = new FlowLayoutPanel {
         AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Visible = false
     };
-    readonly TextBox pullRequestSearch = new TextBox { Width = 255, AccessibleName = "Search pull requests" };
-    readonly TextBox authorSearch = new TextBox { Width = 150, AccessibleName = "GitHub author" };
+    readonly SourceInput pullRequestSearch = new SourceInput { Width = 255, AccessibleName = "Search pull requests" };
+    readonly SourceInput authorSearch = new SourceInput { Width = 150, AccessibleName = "GitHub author" };
     readonly ComboBox pullRequestSort = new ReviewPicker { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList };
     sealed class InboxGrid : DataGridView
     {
@@ -36,18 +36,16 @@ sealed partial class ReviewWindow
     bool fetchingPullRequests, partialInbox;
     Button personalScope;
 
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr parameter, string text);
+    static readonly Font StackGoalFont = new Font(ReviewStyle.Body.FontFamily, 13.5f, FontStyle.Bold);
+    static readonly Font PositionFont = new Font(ReviewStyle.Body.FontFamily, 11, FontStyle.Bold);
 
-    static void SetInboxHint(TextBox input, string hint)
-    {
-        input.HandleCreated += (sender, e) => SendMessage(input.Handle, 0x1501, IntPtr.Zero, hint);
-    }
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    static extern int SetWindowTheme(IntPtr window, string name, string classes);
 
     void SetupPullRequestList()
     {
-        SetInboxHint(pullRequestSearch, "Title, author, branch, or description");
-        SetInboxHint(authorSearch, "GitHub username");
+        pullRequestSearch.Hint = "Title, author, branch, or description";
+        authorSearch.Hint = "GitHub username";
         var controls = new Panel { Height = 120, Padding = Padding.Empty, Tag = "overview-stats",
             Margin = new Padding(0, 0, 0, 16) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3 };
@@ -135,7 +133,7 @@ sealed partial class ReviewWindow
         pullRequestGrid.CellMouseClick += (sender, e) => {
             if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
             int titleTop = StackHeaderHeight(e.RowIndex) + 13;
-            int titleLeft = StackNumber(e.RowIndex).Length == 0 ? 15 : 56;
+            int titleLeft = StackNumber(e.RowIndex).Length == 0 ? 15 : lightMode.Checked ? 56 : 61;
             if (e.X >= titleLeft && e.Y >= titleTop && e.Y < titleTop + 22)
                 OpenListedPullRequest(e.RowIndex);
         };
@@ -190,6 +188,8 @@ sealed partial class ReviewWindow
 
     void StylePullRequestList()
     {
+        foreach (var scroll in pullRequestGrid.Controls.OfType<ScrollBar>())
+            SetWindowTheme(scroll.Handle, lightMode.Checked ? null : "DarkMode_Explorer", null);
         pullRequestGrid.BackgroundColor = ReviewStyle.Canvas;
         pullRequestGrid.GridColor = ReviewStyle.Line;
         pullRequestGrid.ColumnHeadersDefaultCellStyle.BackColor = ReviewStyle.Canvas;
@@ -224,6 +224,9 @@ sealed partial class ReviewWindow
         if (!StartsStack(row)) return 0;
         string goal;
         if (!stackGoals.TryGetValue(StackNumber(row), out goal)) return 30;
+        if (!lightMode.Checked)
+            return 65 + TextRenderer.MeasureText(goal, StackGoalFont,
+                new Size(Math.Max(1, pullRequestGrid.Columns[0].Width - 36), 0), InboxSummaryFlags).Height;
         int width = Math.Max(1, pullRequestGrid.Columns[0].Width - 54);
         return 64 + TextRenderer.MeasureText(goal, InboxSummaryFont, new Size(width, 0), InboxSummaryFlags).Height;
     }
@@ -287,6 +290,43 @@ sealed partial class ReviewWindow
         }
     }
 
+    void PaintDarkStack(Graphics graphics, Rectangle bounds, int header, int row,
+        Dictionary<string, object> stack, TextFormatFlags flags)
+    {
+        int left = bounds.Left + 3;
+        int top = bounds.Top;
+        if (header != 0) {
+            string id = Field(stack, "number");
+            int total = Convert.ToInt32(Value(stack, "size"));
+            using (var marker = new SolidBrush(ReviewStyle.Marker))
+                graphics.FillRectangle(marker, left, top + 5, 5, 16);
+            TextRenderer.DrawText(graphics, "Stack #" + id + "  ·  " + total + " pull requests",
+                ReviewStyle.Bold, new Rectangle(left + 15, top + 4, bounds.Width - 30, 20), ReviewStyle.Ink, flags);
+            string goal;
+            if (stackGoals.TryGetValue(id, out goal)) {
+                int count = stackCoverage[id];
+                string coverage = count < total ? "  ·  Based on " + count + " of " + total + " PRs" : "";
+                TextRenderer.DrawText(graphics, "Stack goal · AI" + coverage, ReviewStyle.Bold,
+                    new Rectangle(left + 15, top + 28, bounds.Width - 30, 20), ReviewStyle.Marker, flags);
+                TextRenderer.DrawText(graphics, goal, StackGoalFont,
+                    new Rectangle(left + 14, top + 50, bounds.Width - 36, header - 50), ReviewStyle.Ink, InboxSummaryFlags);
+            }
+        }
+        int cx = left + 16, cy = top + header + 28;
+        int start = header > 0 ? cy : top;
+        int finish = EndsStack(row) ? cy : bounds.Bottom;
+        using (var rail = new SolidBrush(ReviewStyle.StackRail))
+            graphics.FillRectangle(rail, cx - 1, start, 2, finish - start);
+        var circle = new Rectangle(cx - 16, cy - 16, 32, 32);
+        var state = graphics.Save();
+        graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        graphics.PixelOffsetMode = PixelOffsetMode.Half;
+        using (var fill = new SolidBrush(ReviewStyle.StackBlue)) graphics.FillEllipse(fill, circle);
+        graphics.Restore(state);
+        TextRenderer.DrawText(graphics, Field(stack, "position"), PositionFont, circle, Color.White,
+            TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
     void PaintPullRequest(object sender, DataGridViewCellPaintingEventArgs e)
     {
         if (e.RowIndex < 0 || e.RowIndex >= shownPullRequests.Length) return;
@@ -295,12 +335,15 @@ sealed partial class ReviewWindow
         var bounds = e.CellBounds;
         var flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
         bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
-        using (var background = new SolidBrush(ReviewStyle.Panel))
+        bool darkStack = stack != null && !lightMode.Checked;
+        using (var background = new SolidBrush(darkStack ? ReviewStyle.StackPaper : ReviewStyle.Panel))
         using (var selection = new SolidBrush(ReviewStyle.Selected))
         using (var border = new Pen(ReviewStyle.Line)) {
             using (var canvas = new SolidBrush(ReviewStyle.Canvas)) e.Graphics.FillRectangle(canvas, bounds);
             int header = StackHeaderHeight(e.RowIndex);
-            if (stack != null) {
+            if (darkStack) {
+                PaintDarkStack(e.Graphics, bounds, header, e.RowIndex, stack, flags);
+            } else if (stack != null) {
                 bool end = EndsStack(e.RowIndex);
                 var group = Rectangle.Inflate(bounds, -3, 0);
                 if (header != 0) { group.Y += 3; group.Height -= 3; }
@@ -336,18 +379,18 @@ sealed partial class ReviewWindow
                 TextRenderer.DrawText(e.Graphics, Field(stack, "position"), ReviewStyle.Bold, marker,
                     ReviewStyle.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            int inset = stack == null ? 3 : 44;
-            int right = stack == null ? 6 : 16;
+            int inset = stack == null ? 3 : darkStack ? 49 : 44;
+            int right = stack == null ? 6 : darkStack ? 11 : 16;
             int bottomSpace = EndsStack(e.RowIndex) ? 20 : 8;
             var card = new Rectangle(bounds.X + inset, bounds.Y + header + 4, bounds.Width - inset - right, bounds.Height - header - bottomSpace);
             if (card.Width <= 0) return;
-            using (var shape = ReviewStyle.Outline(card, 9)) {
+            using (var shape = ReviewStyle.Outline(card, darkStack ? 6 : 9)) {
                 var smoothing = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.FillPath(background, shape);
                 if (selected && pullRequestGrid.Focused) {
                     using (var focus = new Pen(ReviewStyle.Ink)) e.Graphics.DrawPath(focus, shape);
-                } else e.Graphics.DrawPath(border, shape);
+                } else if (!darkStack) e.Graphics.DrawPath(border, shape);
                 e.Graphics.SmoothingMode = smoothing;
             }
             int x = card.Left + 12;
@@ -365,11 +408,11 @@ sealed partial class ReviewWindow
                     new Rectangle(x, y + 27, copyWidth, summaryHeight), ReviewStyle.Muted, flags);
             } else if (summaryHeight > 0 && pullRequestSummaries.TryGetValue(number, out summary)) {
                 TextRenderer.DrawText(e.Graphics, summary, InboxSummaryFont, new Rectangle(x, y + 27, copyWidth, summaryHeight),
-                    ReviewStyle.Ink, InboxSummaryFlags);
+                    darkStack ? ReviewStyle.StackCopy : ReviewStyle.Ink, InboxSummaryFlags);
             }
             int metaY = y + 34 + summaryHeight;
             TextRenderer.DrawText(e.Graphics, "@" + Field(pr, "author") + (Field(pr, "branch").Length == 0 ? "" : "  ·  " + Field(pr, "branch")),
-                ReviewStyle.Body, new Rectangle(x, metaY, copyWidth, 19), ReviewStyle.Muted, flags);
+                ReviewStyle.Body, new Rectangle(x, metaY, copyWidth, 19), darkStack ? ReviewStyle.StackMuted : ReviewStyle.Muted, flags);
             var requested = ShortDate(Field(pr, "requested_at"));
             string created = ShortDate(Field(pr, "created_at"));
             if (requested.Length == 0) requested = partialInbox ? "Pending" : "—";

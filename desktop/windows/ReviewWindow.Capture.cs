@@ -137,6 +137,33 @@ sealed partial class ReviewWindow
             listAuthor = authorSearch.Text = "";
             pullRequestSort.SelectedIndex = 0;
             var sample = cachedPullRequests[0];
+            var stackFixture = Path.Combine(Path.GetDirectoryName(inboxFixture), "review-stack.fixture.json");
+            var members = json.Deserialize<Dictionary<string, object>[]>(File.ReadAllText(stackFixture));
+            cachedPullRequests = members.Select((entry, i) => {
+                var row = new Dictionary<string, object>(sample);
+                foreach (var field in entry) row[field.Key] = field.Value;
+                string number = Field(entry, "id");
+                row["number"] = number;
+                row["stack"] = new Dictionary<string, object> {
+                    { "number", 17 }, { "size", members.Length }, { "position", i + 1 }
+                };
+                pullRequestSummaries[number] = Field(entry, "summary");
+                return row;
+            }).ToArray();
+            stackGoals["17"] = Field(members[0], "stackGoal");
+            stackCoverage["17"] = members.Length;
+            FilterPullRequests();
+            CaptureWindow("stack-light");
+            lightMode.Checked = false;
+            CaptureWindow("dark-stack");
+            using (var error = BuildReviewDialog("Couldn’t open review",
+                "Review checkout not found. Set CODE_FLOW_REVIEW_ROOT to a separate clone of your repository.", null))
+                CaptureWindow("open-error", error);
+            pullRequestSearch.Text = "feature/history";
+            CaptureWindow("dark-stack-filtered");
+            pullRequestSearch.Clear();
+            CaptureWindow("dark-stack-restored");
+            lightMode.Checked = true;
             cachedPullRequests = Enumerable.Range(0, 427).Select(i => {
                 var row = new Dictionary<string, object>(sample);
                 row["stack"] = null;

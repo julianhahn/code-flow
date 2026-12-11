@@ -1,0 +1,6 @@
+[
+  {"id": 101, "title": "Prepare a draft for review", "branch": "feature/prepare-draft", "summary": "Editors can choose the workspace and check the document title before asking for review. Unfinished drafts stay private and can be reopened without losing edits.", "stackGoal": "A team can check a document together before it goes public and keep a record of what was approved."},
+  {"id": 102, "title": "Show reviewers the proposed changes", "branch": "feature/review-changes", "summary": "Reviewers see the difference between the current publication and the draft. They can ask for corrections without changing what readers see."},
+  {"id": 103, "title": "Publish only the approved revision", "branch": "feature/publish-approved", "summary": "A new edit sends the draft back to review. Publishing uses the exact revision the reviewer approved."},
+  {"id": 104, "title": "Record publication history", "branch": "feature/history", "summary": "Workspace owners can see who approved a revision and when it went live."}
+]

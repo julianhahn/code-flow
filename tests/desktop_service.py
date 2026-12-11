@@ -65,6 +65,11 @@ def exercise(binary, workspace):
             return messages[-1]["error"]
         return [message["ok"] for message in messages]
 
+    env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "missing-review")
+    error = exchange({"op": "open", "pr": 42}, expect_error=True)
+    assert "missing-review" in error and "CODE_FLOW_REVIEW_ROOT" in error, error
+    env["CODE_FLOW_REVIEW_ROOT"] = str(workspace / "plancraft-review")
+
     _, board = exchange(
         {"op": "ping"},
         {"op": "open", "branch": "origin/feature/publishing", "base": "origin/main"},

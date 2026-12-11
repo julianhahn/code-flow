@@ -1,3 +1,4 @@
+import stackEntries from "./review-stack.fixture.json";
 import inboxEntries from "./review-inbox.fixture.json";
 import tokens from "./tokens.json";
 import publishing from "./publish-review.fixture.json";
@@ -389,6 +390,12 @@ function fixtureSidebar(tab) {
 }
 
 export function fixtureDialog(kind) {
+  if (kind === "open-error") {
+    const dialog = node("section", "fixture-dialog", heading("Couldn’t open review"),
+      body("Review checkout not found. Set CODE_FLOW_REVIEW_ROOT to a separate clone of your repository."),
+      bar(grow(), button("Close")));
+    return node("div", "review-overlay-host", fixturePersonalPullRequests(), node("div", "screen-modal", dialog));
+  }
   if (kind === "code-options") {
     const controls = node("section", "fixture-dialog fixture-code-options",
       heading("Code options"),
@@ -575,7 +582,7 @@ function renderInbox(home, entries) {
         node("div", "", node("dt", "", "Created"), node("dd", "", pr.created)),
         node("div", "", node("dt", "", "Review requested"), node("dd", "", pr.requested || "—")))));
     if (!group[0].stack) return cards[0];
-    const goal = inboxEntries.find(pr => pr.stack === id && pr.stackGoal)?.stackGoal;
+    const goal = group.find(pr => pr.stackGoal)?.stackGoal ?? inboxEntries.find(pr => pr.stack === id && pr.stackGoal)?.stackGoal;
     return node("section", "inbox-stack",
       node("header", "", node("strong", "", "Stack #" + id), node("span", "", group.length + " pull requests")),
       ...(goal ? [node("p", "stack-goal", node("strong", "", "Stack goal · AI"), goal)] : []),
@@ -583,6 +590,14 @@ function renderInbox(home, entries) {
         node("span", "inbox-position", String(pr.position)), cards[index]))));
   });
   home.querySelector(".inbox-results").replaceChildren(...items);
+}
+
+export function fixtureDarkStack() {
+  const view = fixturePersonalPullRequests();
+  renderInbox(view.querySelector(".publish-home"), stackEntries.map((entry, index) => ({
+    ...inboxEntries[0], ...entry, stack: 17, position: index + 1,
+  })));
+  return view;
 }
 
 export function fixtureReviewInboxWithStacks(filter = false) {

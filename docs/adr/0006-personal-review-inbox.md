@@ -18,6 +18,10 @@
 - From the first visible frame, skip the empty map and show a compact heading, aligned filters and a visible loading area. Show the first available GitHub search results while remaining pages and stack details load. Label partial results, keep search local and retain the query when the full list arrives. Keep the existing results during refresh.
 - Keep the author lookup compact. Only show the return to personal results in author scope.
 
+- In dark mode keep the stack on the page background. Use a short gold rule for the goal section, warm white for titles, and solid blue numbered circles on a single centered rail. Align each number with its PR title.
+
+- When opening a review fails, keep the inbox and show the full error in a readable dialog. Check the separate clone before launching GitHub CLI in it.
+
 ## Regression check
 
 Scroll to the end of a long inbox, narrow the list from 427 to 70 results with `sdf`, type through zero matches, then clear the query. Verify the grid stays readable, the count tracks the visible results and the selected row still opens the displayed PR.

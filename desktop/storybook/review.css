@@ -450,3 +450,18 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 
 .inbox-stack .stack-goal { margin: 0 12px 14px; font-size: 16px; line-height: 1.4; color: var(--cf-ink); }
 .inbox-stack .stack-goal strong { display: block; color: var(--cf-accent); font-size: 13px; margin-bottom: 3px; }
+
+.dark .personal-prs input::placeholder { color:var(--cf-stackMuted); opacity:1; }
+.dark .inbox-stack { padding:0; border:0; background:transparent; }
+.dark .inbox-stack header { border-left:5px solid var(--cf-marker); padding-left:12px; margin:4px 0 10px; }
+.dark .inbox-stack header strong { color:var(--cf-ink); }
+.dark .inbox-stack .stack-goal { margin:0 12px 18px 17px; font-size:18px; font-weight:600; }
+.dark .inbox-stack .stack-goal strong { color:var(--cf-marker); font-size:13px; }
+.dark .inbox-stack ol { gap:10px; }
+.dark .inbox-stack li { grid-template-columns:32px minmax(0,1fr); gap:14px; }
+.dark .inbox-stack li:not(:last-child)::before { left:15px; top:26px; bottom:-36px; border-color:var(--cf-stackRail); }
+.dark .inbox-position { width:32px; height:32px; margin-top:10px; border:0; background:var(--cf-stackBlue); color:white; font-size:15px; font-variant-numeric:tabular-nums; }
+.dark .inbox-stack .inbox-card { background:var(--cf-stackPaper); border-radius:6px; border-color:transparent; box-shadow:none; }
+.dark .inbox-stack .inbox-card:hover { border-color:var(--cf-accent); }
+.dark .inbox-stack .inbox-summary { color:var(--cf-stackCopy); }
+.dark .inbox-stack :is(.inbox-meta,.inbox-dates dt,.inbox-number) { color:var(--cf-stackMuted); }

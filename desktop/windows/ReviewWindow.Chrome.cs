@@ -166,6 +166,8 @@ sealed partial class ReviewWindow
             ReviewStyle.Theme(lightMode.Checked);
             ReviewStyle.Apply(this);
             StylePullRequestList();
+            ResizeInboxRows();
+            pullRequestGrid.Invalidate();
             boxLabel.ForeColor = ReviewStyle.Accent;
             surface.SetDark(!lightMode.Checked);
             codeSurface.SetDark(!lightMode.Checked);

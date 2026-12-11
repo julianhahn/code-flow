@@ -5,6 +5,7 @@ using System.Windows.Forms;
 
 static class ReviewStyle
 {
+    internal static Color StackBlue, StackRail, StackPaper, StackCopy, StackMuted;
     internal static Color Canvas, Panel, Ink, Line, Accent, Selected, Muted, ActionColor, Marker;
     internal static readonly Font Mono = new Font("Consolas", 9.5f);
     internal static readonly Font Body = new Font("Arial", 10.5f);
@@ -25,6 +26,11 @@ static class ReviewStyle
         var dark = (System.Collections.Generic.Dictionary<string,object>)Tokens["dark"];
         Func<string,Color> color = key => ColorTranslator.FromHtml((string)
             (!light && dark.ContainsKey(key) ? dark[key] : Tokens[key]));
+        StackBlue = ColorTranslator.FromHtml((string)dark["stackBlue"]);
+        StackRail = ColorTranslator.FromHtml((string)dark["stackRail"]);
+        StackPaper = ColorTranslator.FromHtml((string)dark["stackPaper"]);
+        StackCopy = ColorTranslator.FromHtml((string)dark["stackCopy"]);
+        StackMuted = ColorTranslator.FromHtml((string)dark["stackMuted"]);
         Canvas = color("canvas");
         Panel = color("panel");
         Ink = color("ink");

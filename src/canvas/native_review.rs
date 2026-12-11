@@ -63,6 +63,13 @@ struct Board {
 impl Board {
     fn open(selection: Selection) -> Result<Self> {
         let root = backend::review_root();
+        if !root.is_dir() {
+            anyhow::bail!(
+                "Review checkout not found at {}. Set CODE_FLOW_REVIEW_ROOT to a separate clone of {}.",
+                root.display(),
+                backend::repo_name()
+            );
+        }
         let cancel = AtomicBool::new(false);
         let pr = if let Some(number) = selection.pr {
             backend::overview(&root, "", Some(&number.to_string())).map_err(anyhow::Error::msg)?
