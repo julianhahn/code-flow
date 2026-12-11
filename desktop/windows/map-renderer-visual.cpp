@@ -48,8 +48,21 @@ int verify(HWND window, const std::wstring &output) {
         L"Return the discount positions and updated totals.", 1, 0, -1);
     if (!capture(L"approved-map-card")) return 11;
     cf_map_zoom(window, 0, 0, 0.5f);
+    hit = cf_map_hit(window, 24, 45);
+    if (hit.card != 1 || hit.step != 0 || !capture(L"sparse-zoomed-out-map")) return 22;
+    for (int id = 2; id <= 16; ++id) {
+        cf_map_add_card(window, id, 1000.0f + id * 430.0f, card_y, L"Another box", L"invoice.ts",
+            L"Show the change.", 0, 0, -1);
+    }
+    hit = cf_map_hit(window, 24, 45);
+    if (hit.card != 1 || hit.step != -1) return 23;
     if (!capture(L"zoomed-out-map")) return 16;
-    cf_map_zoom(window, 0, 0, 2.0f);
+    cf_map_zoom(window, 0, 0, 1.1f);
+    if (!capture(L"dense-fading-map")) return 24;
+    cf_map_zoom(window, 0, 0, 1.0f / 0.55f);
+    cf_map_begin(window);
+    cf_map_add_card(window, 1, card_x, card_y, L"Return the updated invoice", L"italianInvoiceDiscount.ts",
+        L"Return the discount positions and updated totals.", 1, 0, -1);
     cf_map_place(window, 1, 220, 362);
     selected_card(window);
     cf_map_connect(window, 0, 1);

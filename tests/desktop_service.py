@@ -239,6 +239,30 @@ def exercise(binary, workspace):
     still_open, = exchange({"op": "resume"})
     assert still_open["view_id"] == imported["view_id"]
 
+    # A flow with no boxes still has a keyboard route through its files.
+    diagram_files = flow_bundle["flows"][0]["steps"][0]["files"]
+    other = [file for file in diagram_files if file.endswith(("/format.ts", "/model.spec.ts"))]
+    assert len(other) == 2
+    flow_bundle["flows"][0]["steps"][0]["files"] = [file for file in diagram_files if file not in other]
+    flow_bundle["flows"].append({
+        "title": "Other changed files",
+        "steps": [{"purpose": "Review remaining changes", "files": other}],
+    })
+    path.write_text(json.dumps(flow_bundle), encoding="utf-8")
+    _, _, first, second, back, previous = exchange(
+        {"op": "resume"},
+        {"op": "import-flow", "path": str(path)},
+        {"op": "navigate", "unit": "flow", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "box", "direction": -1},
+        {"op": "navigate", "unit": "flow", "direction": -1},
+    )
+    assert first["active_flow_title"] == "Other changed files" and first["evidence_focus"]
+    assert first["path"] == first["evidence"][0]["path"]
+    assert second["path"] == first["evidence"][1]["path"]
+    assert back["path"] == first["path"]
+    assert previous["active_flow_title"] == "Publish the document"
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="code-flow-service-") as directory:

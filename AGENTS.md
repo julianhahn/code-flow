@@ -1,5 +1,13 @@
 # Code Flow instructions
 
+## Required workflow for every change
+
+Apply this workflow at the start of every change, in every session.
+
+1. For a UI change, create or update the [Storybook reference](desktop/storybook) first. Check related pages, shared components, and interaction states for changes they also need.
+2. For a decision change, review the [architecture decision records](docs/adr/README.md) first. Update the relevant ADR or add one, then check the other ADRs for conflicting guidance and reconcile it.
+3. Start native client implementation only after completing the applicable Storybook and ADR updates. Open the updated client, exercise the affected interactions, capture a short video, and watch it back against the Storybook reference and ADRs. Fix gaps and repeat the loop until the result meets both.
+
 ## Shared Rust core
 
 - Put reusable review models, deterministic rules, controller decisions, and model-output validation in `crates/core`. Keep that crate free of GUI toolkits and platform APIs.
@@ -30,3 +38,7 @@ After installing a Code Flow update, close any running instance gracefully and l
 Before changing an existing screen, capture or inspect a screenshot of the current UI. After changing it, capture and inspect fresh screenshots of the normal and affected interaction states. Check layout, labels, and control shape against the user’s request, and refine the UI before handing it back.
 
 For the Windows client, compare full-window Storybook and native screenshots with the same fixture, viewport, theme, and sidebar state before marking a screen complete. Component comparisons alone do not verify the layout of a screen.
+
+For each UI change, record the affected interaction before and after the change when a baseline is available. Watch the recording, fix any visible issues, and repeat the check before handing over the build. Match the reported theme, layout, and interaction. For paint and resize bugs, record the displayed window and check the affected control during the transition as well as after it settles. A screenshot composed offscreen cannot verify the displayed frame.
+
+Read the relevant [architecture decision records](docs/adr/README.md) before changing review navigation, FlowGen, or Chat. For native UI work, use the [design reference and comparison protocol](docs/review-design-reference.md) to identify the matching Storybook state and the transition to test.

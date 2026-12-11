@@ -73,10 +73,10 @@ export const flowBar = (fixture = false) => node("div", "bar flow-bar", fixture 
   picker("Flow", fixture ? "Publish the document" : "Open the PDF preview from a draft invoice"), fixture ? [] : button("Next flow →"),
   button(fixture ? "7 files" : "11 files"),
   grow(), fixture ? progress(1, 2) : progress(), button("Back to folders"), button("Flow details"));
-export const mapToolbar = (fixture = false, references = false) => node("header", "bar map-toolbar",
-  node("strong", "grow", references ? "Flow map · References" : "Flow map"),
+export const mapToolbar = (fixture = false) => node("header", "bar map-toolbar",
+  node("strong", "grow", "Flow map"),
   button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"),
-  fixture ? [button("List"), button("Options")] : []);
+  fixture ? button("List") : []);
 export const connectedMap = () => node("section", "board", node("div", "connector", node("i", "")),
   node("div", "placed first", mapCard(card, true)), node("div", "placed second", mapCard(nextCard)));
 export const mapScene = () => node("section", "map", mapToolbar(), connectedMap());
@@ -166,7 +166,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
           : row.startsWith("-") ? "deleted" : "", row))));
     })));
   const world = middleDrag ? "publish-world middle-drag" : "publish-world";
-  const canvas = node("section", "map", mapToolbar(true, detail === "references"), node("section", "board publish-map", node("div", world,
+  const canvas = node("section", "map", mapToolbar(true), node("section", "board publish-map", node("div", world,
     node("div", "publish-connection"), node("div", "placed publish-first", mapCard(first, true)),
     detail === "connections" ? node("span", "publish-route-caption", "Publish") : [],
     node("div", "placed publish-second", mapCard(second)), evidence)));
@@ -396,16 +396,6 @@ export function fixtureDialog(kind) {
       bar(grow(), button("Fetch"), button("Cancel"), button("Use branch", "primary")));
     return node("div", "review-overlay-host", fixtureReview(false), node("div", "screen-modal", controls));
   }
-  if (kind === "map-options") {
-    const controls = node("section", "fixture-dialog fixture-map-options",
-      heading("Map options"),
-      node("label", "", Object.assign(node("input", ""), {type: "checkbox"}), "Show all connections"),
-      node("label", "", Object.assign(node("input", ""), {type: "checkbox", checked: true}), "Reference mode"),
-      body("Reference links for apps/docs-frontend/src/Review.tsx\nFile dependencies are not analyzed for this review."),
-      bar(grow(), button("Import flow JSON"), button("Close")));
-    return node("div", "review-overlay-host", fixtureReview(false, false, 0, false, "references"),
-      node("div", "screen-modal", controls));
-  }
   const underlay = fixtureReview(true);
   if (kind === "refresh") return node("div", "review-overlay-host",
     underlay, node("div", "screen-notice fixture-notice", refreshNotice()));
@@ -424,4 +414,172 @@ export function fixtureDialog(kind) {
       heading(title), body(description), edit || definition ? preview : [],
       bar(grow(), definition ? button("Open in Zed") : [], button(edit ? "Keep reviewing" : "Close"),
         edit ? button("Push edit", "primary") : []))));
+}
+export function fixturePersonalPullRequests() {
+  const view = fixtureScreen("dashboard");
+  const home = view.querySelector(".publish-home");
+  const source = view.querySelector(".status-bar .bar");
+  source.replaceChildren(picker("Review source", "Pull request", "Branch"), input("Pull request"),
+    button("Home"), button("Refresh"), button("◫"), button("?"));
+  view.querySelector(".revision").textContent = "";
+  view.querySelector(".status-bar .bar:last-child").remove();
+  home.classList.add("personal-prs");
+  const search = input("Search pull requests", "");
+  search.placeholder = "Title, author, branch, or description";
+  const author = input("GitHub author", "");
+  author.placeholder = "GitHub username";
+  home.replaceChildren(
+    node("header", "inbox-heading", heading("Your pull requests"), node("span", "inbox-count", "")),
+    node("section", "inbox-controls",
+      node("div", "inbox-search", node("label", "", "Search pull requests", search),
+        node("label", "", "Sort by", picker("Sort pull requests", "Created · newest first", "Created · oldest first",
+          "Review requested · newest first", "Review requested · oldest first")), button("Refresh PRs")),
+      node("div", "inbox-author", author, button("Find by author"))),
+    node("section", "inbox-results"));
+  renderInbox(home, [...inboxEntries].reverse());
+  return view;
+}
+
+export function fixtureLinkedFindings(wide = false) {
+  const view = fixtureReview(true, wide);
+  const workspace = view.querySelector(".review-workspace");
+  if (wide) workspace.classList.add("wide-findings");
+  const sidebar = view.querySelector(".sidebar");
+  const source = view.querySelector(".status-bar .bar");
+  source.replaceChildren(picker("Review source", "Pull request", "Branch"), input("Pull request", "42"),
+    button("Home"), button("Refresh"), button("◫"), button("?"));
+  const flow = view.querySelector(".flow-bar");
+  flow.querySelector("select").replaceWith(picker("Flow", "Confirm publication", "Prepare the draft"));
+  flow.prepend(node("strong", "", "Flow 2 of 2"));
+  view.querySelector(".publish-first").replaceChildren(mapCard({
+    title: "Confirm publication", path: "publish.ts", activeStep: 0, steps: ["Apply the change"],
+  }, true));
+  view.querySelector(".publish-second").remove();
+  view.querySelector(".publish-connection").remove();
+  view.querySelector(".step-header h1").textContent = "Apply the change";
+  view.querySelector(".step-header strong").textContent = "Confirm publication";
+  view.querySelector(".diff-toolbar code").textContent = "pkgs/docs-worker/src/publish.ts";
+  const note = node("div", "flow-notice", "The worker records publication.");
+  workspace.before(note);
+  sidebar.querySelectorAll(".message").forEach(message => message.remove());
+  const context = sidebar.querySelector(".chat-reference");
+  context.querySelector("code").textContent = "PR #42 · pkgs/docs-worker/src/publish.ts";
+  context.after(node("section", "review-findings",
+    node("strong", "", "Automatic PR review"), button("Keep the draft after failed publication. →"),
+    body("A failed publish can discard the draft."), label("Reviewed fixture.")));
+  return view;
+}
+export function fixturePullRequestListState(state) {
+  const view = fixturePersonalPullRequests();
+  const home = view.querySelector(".publish-home");
+  if (state === "summarizing") renderInbox(home, [...inboxEntries].reverse().map((pr, index) =>
+    index === 0 ? {...pr, summary: ""} : pr));
+  if (state === "no-match" || state === "sign-in") {
+    const signIn = state === "sign-in";
+    renderInbox(home, []);
+    home.querySelector(".inbox-results").append(node("section", "review-empty",
+      node("strong", "", signIn ? "Sign in to GitHub" : "No results for “missing branch”"),
+      body(signIn ? "Run gh auth login, then select Refresh PRs." : "Try another search or clear the filter.")));
+    home.querySelector('input[aria-label="Search pull requests"]').value = signIn ? "" : "missing branch";
+  }
+  if (state === "author") {
+    home.querySelector("h1").textContent = "Pull requests by alex";
+    home.querySelector('input[aria-label="GitHub author"]').value = "alex";
+    home.querySelector(".inbox-author").append(button("Your PRs"));
+    renderInbox(home, inboxEntries.filter(pr => pr.author === "alex"));
+  }
+  return view;
+}
+
+export function fixtureReviewPlan(dark = false) {
+  const view = fixturePullRequestOverview(dark);
+  const card = view.querySelector(".pr-overview-card");
+  const oldToolbar = view.querySelector(".status-bar .bar:last-child");
+  oldToolbar.replaceChildren(button("Open diff map"), button("View on GitHub"));
+  const purpose = card.querySelector(".pr-purpose-label");
+  purpose.textContent = "What changes";
+  const outcome = card.querySelector("p");
+  outcome.textContent =
+    "Reviewers can check a prepared draft and then publish it. For example, a reviewer can check the display name before confirming publication.";
+  card.querySelector("h1").after(purpose, outcome);
+  card.querySelector(".pr-attribution").before(
+    node("div", "pr-journey", ...["Draft prepared", "Reviewer checks it", "Worker records publication"]
+      .map(stage => node("span", "", stage))),
+    node("section", "pr-flow-plan",
+      node("strong", "", "Flows you’ll review"),
+      node("ol", "",
+        node("li", "", node("strong", "", "Prepare the draft"), body("Builds the draft preview so the reviewer can check the document.")),
+        node("li", "", node("strong", "", "Confirm publication"), body("Saves the document as published after the reviewer confirms."))),
+      button("Review by flow", "primary")));
+  card.querySelector(".pr-attribution").textContent = "Full details and discussion on GitHub";
+  return view;
+}
+
+export function fixtureFlowGenerationState(state) {
+  const view = state === "ready" ? fixtureReview(false) : fixtureReviewPlan();
+  const trigger = state === "ready" ? view.querySelector(".review-workspace") : view.querySelector(".pr-overview-body");
+  const notice = state === "ready"
+    ? "00:41 · 1 of 2 flows ready · Preparing Confirm publication · Pi default model · Effort medium"
+    : "01:00 · Flow generation stopped. Prepared flows and the diff map are available.";
+  trigger.before(node("div", "flow-notice", notice));
+  return view;
+}
+const inboxEntries = [
+    {id: 39, title: "Keep draft names consistent", author: "alex", branch: "fix/draft-names",
+      created: "2025-01-01", requested: "2025-01-02", summary: "A draft keeps its display name after an edit."},
+    {id: 41, title: "Prepare documents for review", author: "alex", branch: "feature/review-drafts",
+      created: "2025-01-02", requested: "2025-01-04", summary: "Reviewers can see the prepared draft before publishing.", stack: 7, position: 1},
+    {id: 42, title: "Confirm document publication", author: "alex", branch: "feature/publishing",
+      created: "2025-01-03", requested: "2025-01-05", summary: "Confirming publication saves the document as published.", stack: 7, position: 2},
+    {id: 43, title: "Preserve the preview after a failed save", author: "sam", branch: "fix/preview-on-save",
+      created: "2025-01-04", requested: "", summary: "A failed save leaves the preview open so the editor can retry."},
+  ];
+
+function renderInbox(home, entries) {
+  home.querySelector(".inbox-count").textContent = entries.length + (entries.length === 1 ? " pull request" : " pull requests");
+  const groups = Map.groupBy(entries, pr => pr.stack ?? pr.id);
+  const items = Array.from(groups, ([id, group]) => {
+    const ordered = [...group].sort((a, b) => a.position - b.position);
+    const cards = ordered.map(pr => node("article", "inbox-card",
+      node("div", "inbox-copy",
+        node("h2", "", button(pr.title), node("span", "inbox-number", "#" + pr.id)),
+        node("p", pr.summary ? "inbox-summary" : "inbox-pending", pr.summary || "Summary pending"),
+        node("div", "inbox-meta", node("strong", "", "@" + pr.author), code(pr.branch))),
+      node("dl", "inbox-dates",
+        node("div", "", node("dt", "", "Created"), node("dd", "", pr.created)),
+        node("div", "", node("dt", "", "Review requested"), node("dd", "", pr.requested || "—")))));
+    if (!group[0].stack) return cards[0];
+    return node("section", "inbox-stack",
+      node("header", "", node("strong", "", "Stack #" + id), node("span", "", group.length + " pull requests")),
+      node("ol", "", ordered.map((pr, index) => node("li", "",
+        node("span", "inbox-position", String(pr.position)), cards[index]))));
+  });
+  home.querySelector(".inbox-results").replaceChildren(...items);
+}
+
+export function fixtureReviewInboxWithStacks(filter = false) {
+  const view = fixturePersonalPullRequests();
+  const home = view.querySelector(".publish-home");
+  renderInbox(home, filter ? inboxEntries.filter(pr => pr.author === "alex") : [...inboxEntries].reverse());
+  if (filter) {
+    home.querySelector('input[aria-label="Search pull requests"]').value = "alex";
+    home.querySelector('select[aria-label="Sort pull requests"]').selectedIndex = 3;
+  }
+  return view;
+}
+export function fixtureFlowPreview(state = "setup") {
+  const title = state === "ready" ? "Preview evidence" : "Find preview setup";
+  const content = node("section", "fixture-dialog preview-evidence-dialog",
+    heading(title), body("Confirm publication"),
+    node("dl", "preview-settings", node("dt", "", "Workspace"), node("dd", "", "Publishing sandbox"),
+      node("dt", "", "Country"), node("dd", "", "Germany"),
+      node("dt", "", "Feature flags"), node("dd", "", "Document publishing"),
+      node("dt", "", "Test data"), node("dd", "", "Draft document with a display name")),
+    state === "ready"
+      ? node("figure", "preview-evidence-frame", node("strong", "", "Before you publish"),
+          body("Check the draft name and confirm publication."),
+          button("Publish document", "primary"), node("figcaption", "", "Fixture preview · Publishing sandbox"))
+      : body("Use the configured preview session or sign in to capture this flow."),
+    bar(grow(), button("Close"), state === "ready" ? [] : button("Capture preview", "primary")));
+  return reviewOverlay(content);
 }

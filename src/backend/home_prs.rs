@@ -1,0 +1,305 @@
+use super::{gh, repo_name, str_field, Result};
+use serde_json::Value;
+use std::{env, path::Path};
+
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct HomePullRequest {
+    pub number: u64,
+    pub title: String,
+    pub author: String,
+    pub description: String,
+    pub branch: String,
+    pub base: String,
+    pub created_at: String,
+    pub requested_at: Option<String>,
+    pub stack: Option<HomeStackEntry>,
+    #[serde(skip)]
+    pub(super) node_id: String,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct HomeStackEntry {
+    pub number: u64,
+    pub position: u64,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HomePullRequestError {
+    SignInRequired,
+    CliUnavailable,
+    Load(String),
+}
+
+impl From<String> for HomePullRequestError {
+    fn from(error: String) -> Self {
+        if error.starts_with("Could not start gh:") {
+            Self::CliUnavailable
+        } else if error.starts_with("To get started with GitHub CLI")
+            || error.contains("(HTTP 401)")
+        {
+            Self::SignInRequired
+        } else {
+            Self::Load(error)
+        }
+    }
+}
+
+pub fn home_pull_requests() -> std::result::Result<Vec<HomePullRequest>, HomePullRequestError> {
+    load_home_pull_requests(None).map_err(HomePullRequestError::from)
+}
+
+pub fn pull_requests_by_author(
+    author: &str,
+) -> std::result::Result<Vec<HomePullRequest>, HomePullRequestError> {
+    load_home_pull_requests(Some(author)).map_err(HomePullRequestError::from)
+}
+
+pub fn valid_author(author: &str) -> bool {
+    !author.is_empty()
+        && author
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+fn load_home_pull_requests(author: Option<&str>) -> Result<Vec<HomePullRequest>> {
+    // Explicit API endpoints let Home work before the review clone exists.
+    let cwd = env::current_dir().map_err(|e| e.to_string())?;
+    let repo = repo_name();
+    let mut items = Vec::new();
+    let queries = match author {
+        Some(author) if valid_author(author) => {
+            vec![format!("author:{author}")]
+        }
+        Some(_) => return Err("Enter a GitHub username.".into()),
+        None => ["author:@me", "assignee:@me", "user-review-requested:@me"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+    };
+    for qualifier in queries {
+        let query = format!("q=repo:{repo} is:pr {qualifier}");
+        let args = [
+            "-X",
+            "GET",
+            "search/issues",
+            "-f",
+            &query,
+            "-F",
+            "per_page=100",
+        ];
+        let page = gh(&cwd, &[&["api"][..], &args].concat(), None)?;
+        let total = page["total_count"]
+            .as_u64()
+            .ok_or("Missing pull request count")?;
+        // GitHub Search only exposes the first 1,000 matches per query.
+        if total > 1000 || page["incomplete_results"] == true {
+            return scan_home_pull_requests(&cwd, &repo, author);
+        }
+        if total <= 100 {
+            items.extend(search_items(&page)?.iter().cloned());
+        } else {
+            let pages = gh(
+                &cwd,
+                &[&["api", "--paginate", "--slurp"][..], &args].concat(),
+                None,
+            )?;
+            for page in pages
+                .as_array()
+                .ok_or("Expected pull request search pages")?
+            {
+                if page["total_count"]
+                    .as_u64()
+                    .is_some_and(|count| count > 1000)
+                    || page["incomplete_results"] == true
+                {
+                    return scan_home_pull_requests(&cwd, &repo, author);
+                }
+                items.extend(search_items(page)?.iter().cloned());
+            }
+        }
+    }
+    items.sort_by(|left, right| {
+        right["updated_at"]
+            .as_str()
+            .cmp(&left["updated_at"].as_str())
+            .then_with(|| right["number"].as_u64().cmp(&left["number"].as_u64()))
+    });
+    let mut prs = unique_home_pull_requests(items.iter())?;
+    enrich_home_pull_requests(&cwd, &mut prs)?;
+    Ok(prs)
+}
+
+fn home_pull_request_details(cwd: &Path, ids: &[&str], before: Option<&str>) -> Result<Value> {
+    const QUERY: &str = "query=query($ids: [ID!]!, $before: String) {
+        viewer { id }
+        nodes(ids: $ids) {
+            ... on PullRequest {
+                number headRefName baseRefName
+                stack { number size }
+                stackEntry { position }
+                timelineItems(last: 50, before: $before, itemTypes: [REVIEW_REQUESTED_EVENT]) {
+                    pageInfo { hasPreviousPage startCursor }
+                    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { id } } } }
+                }
+            }
+        }
+    }";
+    let fields: Vec<_> = ids.iter().map(|id| format!("ids[]={id}")).collect();
+    let mut args = vec!["api", "graphql", "-f", QUERY];
+    for field in &fields {
+        args.extend(["-F", field.as_str()]);
+    }
+    let before = before.map(|cursor| format!("before={cursor}"));
+    if let Some(before) = &before {
+        args.extend(["-f", before.as_str()]);
+    }
+    gh(cwd, &args, None)
+}
+
+fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<()> {
+    for batch in prs.chunks_mut(50) {
+        let ids: Vec<_> = batch
+            .iter()
+            .map(|pr| pr.node_id.as_str())
+            .filter(|id| !id.is_empty())
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let result = home_pull_request_details(cwd, &ids, None)?;
+        let viewer = result["data"]["viewer"]["id"]
+            .as_str()
+            .ok_or("Missing GitHub viewer")?;
+        let nodes = result["data"]["nodes"]
+            .as_array()
+            .ok_or("Missing pull request details")?;
+        for pr in batch {
+            let Some(node) = nodes
+                .iter()
+                .find(|node| node["number"].as_u64() == Some(pr.number))
+            else {
+                continue;
+            };
+            pr.branch = str_field(node, "headRefName").into();
+            pr.base = str_field(node, "baseRefName").into();
+            pr.stack = home_stack_entry(node);
+            let mut timeline = node["timelineItems"].clone();
+            loop {
+                pr.requested_at = latest_review_request(&timeline, viewer).map(str::to_owned);
+                if pr.requested_at.is_some() || timeline["pageInfo"]["hasPreviousPage"] != true {
+                    break;
+                }
+                let cursor = timeline["pageInfo"]["startCursor"]
+                    .as_str()
+                    .ok_or("Missing review request pagination cursor")?;
+                let older = home_pull_request_details(cwd, &[&pr.node_id], Some(cursor))?;
+                timeline = older["data"]["nodes"][0]["timelineItems"].clone();
+            }
+        }
+    }
+    Ok(())
+}
+
+fn latest_review_request<'a>(timeline: &'a Value, viewer: &str) -> Option<&'a str> {
+    timeline["nodes"]
+        .as_array()?
+        .iter()
+        .filter(|event| event["requestedReviewer"]["id"] == viewer)
+        .filter_map(|event| event["createdAt"].as_str())
+        .max()
+}
+
+fn home_stack_entry(node: &Value) -> Option<HomeStackEntry> {
+    let number = node["stack"]["number"].as_u64()?;
+    let size = node["stack"]["size"].as_u64()?;
+    let position = node["stackEntry"]["position"].as_u64()?;
+    (1..=size).contains(&position).then_some(HomeStackEntry {
+        number,
+        position,
+        size,
+    })
+}
+
+fn search_items(page: &Value) -> Result<&[Value]> {
+    page["items"]
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or("Expected pull request search results".into())
+}
+
+fn scan_home_pull_requests(
+    cwd: &Path,
+    repo: &str,
+    author: Option<&str>,
+) -> Result<Vec<HomePullRequest>> {
+    let endpoint = format!("repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=100");
+    let pages = gh(cwd, &["api", "--paginate", "--slurp", &endpoint], None)?;
+    let mut prs = if let Some(author) = author {
+        matching_pull_requests_by(&pages, |pr| {
+            str_field(&pr["user"], "login").eq_ignore_ascii_case(author)
+        })?
+    } else {
+        let user = gh(cwd, &["api", "user"], None)?;
+        let login = user["login"].as_str().ok_or("Missing GitHub login")?;
+        matching_pull_requests(&pages, login)?
+    };
+    enrich_home_pull_requests(cwd, &mut prs)?;
+    Ok(prs)
+}
+
+fn matching_pull_requests(pages: &Value, login: &str) -> Result<Vec<HomePullRequest>> {
+    let is_viewer = |user: &Value| {
+        user["login"]
+            .as_str()
+            .is_some_and(|name| name.eq_ignore_ascii_case(login))
+    };
+    matching_pull_requests_by(pages, |pr| {
+        is_viewer(&pr["user"])
+            || ["assignees", "requested_reviewers"].iter().any(|field| {
+                pr[*field]
+                    .as_array()
+                    .is_some_and(|users| users.iter().any(is_viewer))
+            })
+    })
+}
+
+fn matching_pull_requests_by(
+    pages: &Value,
+    matches: impl Fn(&Value) -> bool,
+) -> Result<Vec<HomePullRequest>> {
+    let pages = pages
+        .as_array()
+        .ok_or("Expected pull request pages")?
+        .iter()
+        .map(|page| page.as_array().ok_or("Expected a pull request list"))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    unique_home_pull_requests(pages.into_iter().flatten().filter(|pr| matches(pr)))
+}
+
+fn unique_home_pull_requests<'a>(
+    items: impl IntoIterator<Item = &'a Value>,
+) -> Result<Vec<HomePullRequest>> {
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for pr in items {
+        let number = pr["number"].as_u64().ok_or("Missing PR number")?;
+        if seen.insert(number) {
+            result.push(HomePullRequest {
+                number,
+                title: pr["title"].as_str().ok_or("Missing PR title")?.into(),
+                author: pr["user"]["login"]
+                    .as_str()
+                    .unwrap_or("Unknown author")
+                    .into(),
+                description: str_field(pr, "body").into(),
+                branch: str_field(&pr["head"], "ref").into(),
+                base: str_field(&pr["base"], "ref").into(),
+                created_at: str_field(pr, "created_at").into(),
+                node_id: str_field(pr, "node_id").into(),
+                ..HomePullRequest::default()
+            });
+        }
+    }
+    Ok(result)
+}

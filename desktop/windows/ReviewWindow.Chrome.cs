@@ -8,6 +8,10 @@ using System.Windows.Forms;
 sealed partial class ReviewWindow
 {
     Button generateDiagrams;
+    readonly Label flowNotice = new Label { Dock = DockStyle.Fill, Padding = new Padding(6, 2, 6, 1),
+        AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+    string generationNotice = "";
+
 
     static Button Compact(string title, int width, Action action)
     {
@@ -54,7 +58,7 @@ sealed partial class ReviewWindow
 
     void SetupHeader()
     {
-        chrome = new TableLayoutPanel { Dock = DockStyle.Top, Height = 178, RowCount = 4,
+        chrome = new TableLayoutPanel { Dock = DockStyle.Top, Height = 178, RowCount = 5,
             ColumnCount = 1, Padding = new Padding(10, 10, 4, 5), Margin = Padding.Empty };
         chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
@@ -113,6 +117,7 @@ sealed partial class ReviewWindow
         lightMode.CheckedChanged += (sender, e) => {
             ReviewStyle.Theme(lightMode.Checked);
             ReviewStyle.Apply(this);
+            StylePullRequestList();
             boxLabel.ForeColor = ReviewStyle.Accent;
             surface.SetDark(!lightMode.Checked);
             codeSurface.SetDark(!lightMode.Checked);
@@ -135,14 +140,10 @@ sealed partial class ReviewWindow
         generateDiagrams.Visible = false;
         var generateArea = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         generateArea.Controls.Add(generateDiagrams);
-        diagramAction = Compact("Open flows", 96, OpenFlowReview);
-        diagramAction.Height = 38;
-        diagramAction.Visible = false;
-        generateArea.Controls.Add(diagramAction);
         context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
-        var flows = flowControls = Row(84, 359, 96, 67, 0, 200, 104, 96);
+        var flows = flowControls = Row(84, 359, 96, 67, 0, 200, 104, 96, 110);
         flowNumber.Font = ReviewStyle.Bold;
         flowNumber.AutoSize = false;
         flowNumber.Dock = DockStyle.Top;
@@ -168,12 +169,14 @@ sealed partial class ReviewWindow
         Fill(flows, folderAction, 6);
         flowDetailsAction = Button("Flow details", ShowFlowDetails);
         Fill(flows, flowDetailsAction, 7);
-        flowRow = Row(0, 0);
-        flowRow.ColumnStyles[1] = new ColumnStyle(SizeType.Absolute, 0);
-        flowRow.Controls.Add(flows, 0, 0);
-        flowRow.Controls.Add(sidebarStrip, 1, 0);
-        chrome.Controls.Add(flowRow, 0, 3);
-        chrome.Resize += (sender, e) => AlignSidebar();
+        previewAction = Button("Preview…", ShowFlowPreview);
+        Fill(flows, previewAction, 8);
+        chrome.Controls.Add(flows, 0, 3);
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+        chrome.Controls.Add(flowNotice, 0, 4);
+        flowNotice.Font = ReviewStyle.Body;
+        flowNotice.Tag = "panel";
+        flowNotice.Visible = false;
         flows.Resize += (sender, e) => {
             var width = flows.ClientSize.Width;
             SizeFlowPicker();
@@ -186,6 +189,10 @@ sealed partial class ReviewWindow
 
     void UpdateChrome(Dictionary<string, object> data)
     {
+        bool supportsPreview = Field(data, "pr").Length != 0 && Value(data, "active_flow") != null &&
+            string.Equals(Field(data, "repo"), "plancraft/plancraft", StringComparison.OrdinalIgnoreCase);
+        previewAction.Visible = supportsPreview;
+        flowControls.ColumnStyles[8].Width = supportsPreview ? 110 : 0;
         string head = Field(data, "head");
         string merge = Field(data, "merge");
         if (merge.Length > 10) merge = merge.Substring(0, 10);
@@ -210,14 +217,14 @@ sealed partial class ReviewWindow
             }
         }
         if (showingFolderMap || flowPicker.Items.Count == 0) flowPicker.Items.Add("Changed files");
-        var activeFlow = Value(data, "active_flow");
-        var activeBox = items.FirstOrDefault(item => Field(item, "kind") == "box" && Equals(Value(item, "group"), activeFlow));
-        var current = activeBox != null ? Field(activeBox, "flow") : items.Count > index ? Field(items[index], "flow") : "";
+        var current = Field(data, "active_flow_title");
+        if (showingFolderMap) current = "Changed files";
+        else if (current.Length > 0 && !flowPicker.Items.Contains(current)) flowPicker.Items.Add(current);
         flowPicker.SelectedIndex = Math.Max(0, flowPicker.Items.IndexOf(current));
         flowPicker.Enabled = flowStarts.Count != 0;
-        generateDiagrams.Visible = fileCount > 0 && flowStarts.Count == 0;
+        generateDiagrams.Visible = generationTimer.Enabled || (fileCount > 0 && flowStarts.Count == 0);
         flowNumber.Text = flowStarts.Count == 0 ? "Diff map" :
-            "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowStarts.Count;
+            "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowPicker.Items.Count;
         bool multipleFlows = !showingFolderMap && flowStarts.Count > 1;
         flowNumber.Visible = nextFlow.Visible = multipleFlows;
         flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
@@ -263,6 +270,7 @@ sealed partial class ReviewWindow
     void ShowOverview(bool dashboard)
     {
         ShowHomeSurface(!dashboard);
+        pullRequestList.Visible = false;
         while (homeActions.Controls.Count > 0) homeActions.Controls[0].Dispose();
         var pr = visualState == null ? null : Value(visualState, "overview") as Dictionary<string, object>;
         if (!dashboard && pr != null) {
@@ -270,14 +278,14 @@ sealed partial class ReviewWindow
             return;
         }
         if (dashboard) {
-            homeTitle.Text = "Recent reviews";
+            homeTitle.Text = "Your pull requests";
             homeDetail.Text = "Open a pull request or branch to start a review.";
             homePurpose.Text = "";
             if (captureDirectory != null) {
                 if (visualState != null)
                     homeActions.Controls.Add(Button(Field(visualState, "branch"), ShowBoard));
             } else {
-                Send(Request("recent"), RenderRecent);
+                ShowPullRequestList();
             }
         } else {
             homeTitle.Text = "Review overview";
@@ -297,23 +305,40 @@ sealed partial class ReviewWindow
     void ShowHomeSurface(bool context)
     {
         HidePullRequestOverview();
-        flowRow.Hide();
         contextRow.Visible = context;
-        chrome.Height = context ? 119 : 77;
-        side.Hide();
+        chrome.RowStyles[2].Height = context ? 46 : 0;
+        reviewBody.Hide();
         home.Show();
         home.BringToFront();
+        flowControls.Hide();
+        UpdateFlowNotice();
     }
 
     void ShowBoard()
     {
         HidePullRequestOverview();
         home.Hide();
-        flowRow.Show();
         contextRow.Show();
-        chrome.Height = 178;
-        side.Show();
-        side.BringToFront();
+        chrome.RowStyles[2].Height = 46;
+        reviewBody.Show();
+        reviewBody.BringToFront();
+        flowControls.Show();
+        UpdateFlowNotice();
+    }
+
+    void UpdateFlowNotice()
+    {
+        if (chrome == null || chrome.RowStyles.Count < 5) return;
+        bool dashboard = home.Visible && !contextRow.Visible;
+        var description = !home.Visible && visualState != null ? Field(visualState, "active_flow_description") : "";
+        var text = generationNotice.Length == 0 ? description : generationNotice;
+        flowNotice.Text = text;
+        flowNotice.Visible = !dashboard && text.Length != 0;
+        var height = flowNotice.Visible ? 32 : 0;
+        if (chrome.RowStyles[4].Height != height) chrome.RowStyles[4].Height = height;
+        var baseHeight = home.Visible
+            ? (contextRow.Visible ? 119 : 77) : 178;
+        if (chrome.Height != baseHeight + height) chrome.Height = baseHeight + height;
     }
 
     void ShowChangedFiles()

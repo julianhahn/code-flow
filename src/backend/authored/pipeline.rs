@@ -422,7 +422,13 @@ impl Run<'_> {
             ),
         };
         context["head"] = json!(self.review.head);
-        let deadline = Instant::now() + pi::AUTHOR_LIMIT;
+        let now = Instant::now();
+        let budget = if context.get("flow_index").is_some() {
+            std::time::Duration::from_secs(60)
+        } else {
+            pi::AUTHOR_LIMIT
+        };
+        let deadline = now + budget;
         let mut corrections = 0;
         loop {
             if self.cancel.load(Ordering::Relaxed) {

@@ -13,6 +13,20 @@ elif args[:2] == ["pr", "list"]:
     branch = args[args.index("--head") + 1]
     print(json.dumps([dict(number=pr["number"], state=pr["state"], updatedAt="2025-01-01")]
                      if branch == pr["headRefName"] else []))
+elif "search/issues" in args:
+    qualifier = next(value for value in args if value.startswith("q="))
+    author = "alex" if "author:alex" in qualifier else "reviewer"
+    print(json.dumps({"total_count": 1, "items": [{
+        "number": pr["number"], "title": pr["title"], "body": "Explains how a draft is published.",
+        "user": {"login": author}, "node_id": "PR_42", "created_at": "2025-01-03T00:00:00Z",
+    }]}))
+elif args[:2] == ["api", "graphql"] and any("timelineItems" in arg for arg in args):
+    print(json.dumps({"data": {"viewer": {"id": "viewer"}, "nodes": [{
+        "number": pr["number"], "headRefName": pr["headRefName"], "baseRefName": pr["baseRefName"],
+        "stack": {"number": 7, "size": 2}, "stackEntry": {"position": 1},
+        "timelineItems": {"nodes": [{"createdAt": "2025-01-05T00:00:00Z",
+            "requestedReviewer": {"id": "viewer"}}], "pageInfo": {"hasPreviousPage": False}},
+    }]}}))
 elif args[:2] == ["api", "graphql"]:
     page_info = dict(hasNextPage=False, endCursor=None)
     connections = {field: dict(nodes=[], pageInfo=page_info) for field in ("comments", "reviews", "reviewThreads")}

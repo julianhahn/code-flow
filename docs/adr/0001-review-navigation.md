@@ -1,0 +1,31 @@
+# 0001. Preserve keyboard review order and approval behavior
+
+**Status** Accepted
+
+**Date** 2026-12-11
+
+## Context
+
+The folder map is spatial. A flow review is a sequence of behaviors and remaining file changes. During UI changes, spatial navigation displaced the sequential review path and several approval shortcuts disappeared.
+
+## Decision
+
+| Action | Flow review | Folder map |
+| --- | --- | --- |
+| Right / Left | Follow each entry box and its calls in step order, visiting a shared box once. Then visit remaining file cards by column and continue into the next flow. Left reverses that order. | Move to the adjacent populated column, preserving vertical position. |
+| Down / Up | Down or J advances through steps and continues to the next review item. Up or K reverses the order and lands on the previous box's last step. | Move within the current column. |
+| Ctrl + Left / Right | Switch flows directly. | |
+| Space / V | Approve and advance. Undo stays in place. See [ADR 0004](0004-space-v-approval-advance.md) for the change from the original rule. | Mark the file Viewed and advance to the next unviewed file below it in the same column. Undo stays in place. |
+| Enter / approval control | Approve and advance in Right Arrow order. Undo stays in place. | The Viewed checkbox follows the same rules as Space and V. |
+
+Panning keeps the current selection. Text fields and focused controls keep their normal Space and Enter behavior. Keyboard and toolbar actions share the same review order. Advance after saving the marker so a failed write leaves the reviewer on the item they tried to approve.
+
+On entry to a box or its first step, bring the box title into view. If the box is taller than the viewport, favor the title and beginning of the box. Later steps only scroll as far as needed to show the selected row. Camera movement respects reduced-motion settings.
+
+Open detailed flow diagrams at 85% zoom to leave room for nearby boxes. Keep the chosen scale while stepping through the review.
+
+## Verification
+
+The [flow shortcut fixture](../../tests/visual/review_shortcuts.py) checks call and step order, approve-and-advance, transitions through file cards and flows, and Enter in Chat. The [folder navigation fixture](../../tests/visual/navigation.py) checks selection, panning, and Viewed advancement with Space.
+
+The [flow camera fixture](../../tests/visual/flow_camera.py) checks that stepping into a tall box reveals its title with the source inspector open.

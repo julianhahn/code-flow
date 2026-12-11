@@ -10,10 +10,10 @@ sealed partial class ReviewWindow
 {
     protected override bool ShowWithoutActivation
     {
-        get { return captureDirectory != null; }
+        get { return captureDirectory != null && !capturePresentedResize; }
     }
 
-    void CaptureFixture(bool prOverviewOnly)
+    void CaptureFixture(bool prOverviewOnly, bool sidebarResize)
     {
         var request = Request("resume");
         request["flow_diff"] = true;
@@ -25,6 +25,11 @@ sealed partial class ReviewWindow
             }
             Render(data);
             Directory.CreateDirectory(captureDirectory);
+            if (sidebarResize) {
+                if (capturePresentedResize) SendReview(Request("folders"), CaptureSidebarResize);
+                else CaptureSidebarResize();
+                return;
+            }
             if (captureWideSidebar) {
                 ToggleChat();
                 Send(Request("history"), history => {
@@ -69,6 +74,139 @@ sealed partial class ReviewWindow
         });
     }
 
+    void CaptureProgressiveReview()
+    {
+        Directory.CreateDirectory(captureDirectory);
+        ShowOverview(true);
+        ShowPullRequestList();
+        LoadPullRequests("");
+        var clock = new Timer { Interval = 100 };
+        var deadline = DateTime.UtcNow.AddSeconds(35);
+        int frame = 0, stage = 0, dragStart = 0;
+        clock.Tick += (sender, e) => {
+            if (DateTime.UtcNow > deadline) {
+                File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"),
+                    "Progressive fixture stopped at stage " + stage + " · " + status.Text + " · " + homeDetail.Text
+                    + " · " + pullRequestError);
+                Environment.ExitCode = 1;
+                clock.Dispose();
+                Close();
+                return;
+            }
+            if (frame % 2 == 0) CaptureWindow("progressive-" + (frame / 2).ToString("D3"));
+            frame++;
+            if (busy) return;
+            switch (stage) {
+            case 0:
+                if (!pullRequestSummaries.ContainsKey("42") || shownPullRequests.Length == 0) return;
+                CaptureWindow("personal-prs");
+                OpenListedPullRequest(0);
+                stage++;
+                break;
+            case 1:
+                if (!generationTimer.Enabled || !items.Any(item => Field(item, "kind") == "box")) return;
+                if (generatedOverview == null || Field(generatedOverview, "what") != "Reviewers can publish a prepared draft.") return;
+                if (reviewReport != null) throw new InvalidOperationException("Review started before the second flow was ready.");
+                var action = pullRequestOverview.Controls[0].Controls[0].Controls.OfType<ReviewButton>()
+                    .Single(button => button.Text == "Review by flow");
+                CaptureWindow("pr-flow-plan");
+                action.PerformClick();
+                ToggleChat();
+                CaptureWindow("first-flow-while-generating");
+                stage++;
+                break;
+            case 2:
+                if (frame % 6 != 0) return;
+                File.Delete(Path.Combine(Environment.GetEnvironmentVariable("HOME"), "native-hold-second-flow"));
+                stage++;
+                break;
+            case 3:
+                var finding = reviewFindings == null ? null : reviewFindings.Controls.OfType<Button>().FirstOrDefault();
+                if (finding == null) return;
+                CaptureWindow("automatic-findings");
+                finding.PerformClick();
+                stage++;
+                break;
+            case 4:
+                if (!path.Text.EndsWith("publish.ts")) return;
+                CaptureWindow("linked-finding");
+                ShowOverview(false);
+                CaptureWindow("pr-flow-plan-complete");
+                OpenFlowReview();
+                dragStart = frame;
+                stage++;
+                break;
+            case 5:
+                int tick = frame - dragStart;
+                side.SplitterDistance = (int)(side.Width * (.775 - Math.Min(tick, 10) * .029));
+                if (tick == 11) {
+                    if (codeSurface.Width < 200 || surface.Width < 160)
+                        throw new InvalidOperationException("The widened sidebar hid part of the review.");
+                    CaptureWindow("widened-findings-sidebar");
+                    lightMode.Checked = false;
+                    CaptureWindow("widened-findings-sidebar-dark");
+                }
+                if (tick < 15) return;
+                clock.Dispose();
+                Close();
+                break;
+            }
+        };
+        clock.Start();
+    }
+
+    void CaptureSidebarResize()
+    {
+        var clock = new Timer { Interval = 65 };
+        int frame = 0;
+        clock.Tick += (sender, e) => {
+            if (capturePresentedResize && sidebarTabsBar.Visible) {
+                var tabs = sidebarTabsBar.RectangleToScreen(sidebarTabsBar.ClientRectangle);
+                var content = sidebarContent.RectangleToScreen(sidebarContent.ClientRectangle);
+                if (tabs.Left != content.Left || tabs.Right != content.Right || tabs.Bottom != content.Top ||
+                    sidebarTabs.Values.Any(tab => !tabs.Contains(tab.RectangleToScreen(tab.ClientRectangle))))
+                    throw new InvalidOperationException("The tab bar must touch the content and contain every tab.");
+            }
+            if (capturePresentedResize) {
+                var origin = PointToScreen(Point.Empty);
+                using (var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height)) {
+                    using (var graphics = Graphics.FromImage(bitmap))
+                        graphics.CopyFromScreen(origin, Point.Empty, ClientSize);
+                    bitmap.Save(Path.Combine(captureDirectory, "native-sidebar-resize-" + frame.ToString("D3") + ".png"));
+                }
+            }
+            if (frame == 4) {
+                if (capturePresentedResize) lightMode.Checked = false;
+                ToggleChat();
+            }
+            if (frame >= 9 && frame < 24)
+                side.SplitterDistance = (int)(side.Width * (.775 - (frame - 9) * .023));
+            if (frame >= 28 && frame < 43)
+                side.SplitterDistance = (int)(side.Width * (.43 + (frame - 28) * .023));
+            if (frame == 46) ToggleChat();
+            if (capturePresentedResize && frame == 49) ToggleChat();
+            if (capturePresentedResize && frame == 53 && conversation.Controls.Count < 2)
+                throw new InvalidOperationException("Reopening Chat must show the already loaded conversation.");
+            if (capturePresentedResize && frame == 57) ToggleChat();
+            if (capturePresentedResize && frame == 61) ShowOverview(false);
+            if (capturePresentedResize && frame == 65) ToggleChat();
+            if (capturePresentedResize && frame == 68 &&
+                (!home.Visible || !sidebarContent.Visible || !sidebarTabsBar.Visible || reviewBody.Visible))
+                throw new InvalidOperationException("The overview and review sidebar must be visible together.");
+            if (capturePresentedResize && frame == 73) ShowBoard();
+            if (capturePresentedResize && frame == 76 && (!surface.Visible || !codeSurface.Visible || !sidebarContent.Visible))
+                throw new InvalidOperationException("The GPU panes must return with the sidebar still open.");
+            if (capturePresentedResize && frame == 79) ToggleChat();
+            if (!capturePresentedResize) CaptureWindow("sidebar-resize-" + frame.ToString("D3"));
+            if (++frame == (capturePresentedResize ? 83 : 52)) {
+                clock.Stop();
+                clock.Dispose();
+                Close();
+            }
+        };
+        clock.Start();
+    }
+
     void CaptureScrollableDiff()
     {
         const string definition = "const publishDocument = (document) => publishWithDocuments(document, { mode: ";
@@ -83,12 +221,6 @@ sealed partial class ReviewWindow
 
     void CaptureMapWindows()
     {
-        referenceMode = true;
-        UpdateReferenceMode();
-        using (var options = BuildMapOptions()) CaptureWindow("map-options", options);
-        referenceMode = false;
-        mapTitle.Text = "Flow map";
-        UpdateReferenceMode();
         surface.ShowAllConnections(true);
         CaptureWindow("full-connections");
         surface.ShowAllConnections(false);

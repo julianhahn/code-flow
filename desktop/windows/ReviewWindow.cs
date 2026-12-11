@@ -30,8 +30,8 @@ sealed partial class ReviewWindow : Form
     readonly Label chatContext = new Label();
     readonly TableLayoutPanel chat = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 4 };
     readonly Dictionary<string, ReviewButton> sidebarTabs = new Dictionary<string, ReviewButton>();
-    readonly Panel sidebarStrip = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty, BackColor = ReviewStyle.Panel };
-    TableLayoutPanel flowRow, flowControls, chrome, contextRow;
+    TableLayoutPanel sidebarTabsBar;
+    TableLayoutPanel flowControls, chrome, contextRow;
     readonly Panel sidebarContent = new Panel { Dock = DockStyle.Fill };
     readonly List<string> chatText = new List<string>();
     readonly Panel sidebarView = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12) };
@@ -39,9 +39,11 @@ sealed partial class ReviewWindow : Form
     string codeKey;
     readonly string captureDirectory;
     readonly bool captureWideSidebar;
+    readonly bool capturePresentedResize;
     string displayedTab = "Chat";
     readonly TextBox question = new TextBox { Dock = DockStyle.Fill, Multiline = true };
     readonly SplitContainer side = new SplitContainer { Dock = DockStyle.Fill, Panel2Collapsed = true };
+    readonly SplitContainer reviewBody = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
     readonly ReviewButton approve = new ReviewButton { AutoSize = true };
     readonly Button update = new ReviewButton { AutoSize = true, Visible = false };
     readonly ReviewMeter meter = new ReviewMeter();
@@ -94,6 +96,7 @@ sealed partial class ReviewWindow : Form
         int captureIndex = Array.IndexOf(args, "--capture-review");
         captureDirectory = captureIndex >= 0 && captureIndex + 1 < args.Length ? args[captureIndex + 1] : null;
         captureWideSidebar = args.Contains("--capture-sidebar-wide");
+        capturePresentedResize = args.Contains("--capture-presented-resize");
         Text = Environment.GetEnvironmentVariable("CODE_FLOW_WINDOW_TITLE") ?? "Code Flow — Review";
         using (var icon = typeof(ReviewWindow).Assembly.GetManifestResourceStream("CodeFlow.ApplicationIcon.ico"))
             Icon = new Icon(icon);
@@ -102,6 +105,12 @@ sealed partial class ReviewWindow : Form
             ShowInTaskbar = false;
             MaximumSize = new Size(4200, 2600);
             ClientSize = captureWideSidebar ? new Size(3840, 2160) : new Size(1920, 1009);
+            if (capturePresentedResize) {
+                var screen = Screen.PrimaryScreen.WorkingArea;
+                Location = new Point(screen.Left + 12, screen.Top + 12);
+                ClientSize = new Size(Math.Min(1390, screen.Width - 48), Math.Min(810, screen.Height - 86));
+                TopMost = true;
+            }
         }
         MinimumSize = new Size(700, 460);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -113,8 +122,6 @@ sealed partial class ReviewWindow : Form
         SetupHeader();
         SetupRevisionNotice();
         codeSurface.DefinitionRequested += ShowDefinition;
-        workspace.Controls.Add(home);
-        home.SendToBack();
         home.Visible = false;
         home.BackColor = ReviewStyle.Panel;
         home.Tag = "panel";
@@ -133,12 +140,17 @@ sealed partial class ReviewWindow : Form
         homePurpose.Margin = new Padding(3, 6, 3, 13);
         overviewLayout.Controls.Add(homePurpose);
         overviewLayout.Controls.Add(homeActions);
+        SetupPullRequestList();
+        SetupGeneration();
+        SetupOverviewGeneration();
         home.Controls.Add(overviewLayout);
         home.Controls.Add(pullRequestOverview);
         target.KeyDown += (sender, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; OpenReview(); } };
 
-        var body = new SplitContainer { Dock = DockStyle.Fill, SplitterDistance = 150 };
+        var body = reviewBody;
+        side.SplitterMoved += (sender, e) => RepaintSidebarLayout();
         side.Panel1.Controls.Add(body);
+        side.Panel1.Controls.Add(home);
         var mapBar = new TableLayoutPanel { Tag = "panel", Dock = DockStyle.Top, Height = 37, ColumnCount = 2,
             BackColor = ReviewStyle.Panel, Padding = new Padding(8, 4, 8, 4) };
         mapBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -155,18 +167,22 @@ sealed partial class ReviewWindow : Form
         var zoom = Compact("100%", 42, surface.ResetZoom);
         zoom.AccessibleName = "Reset map zoom to 100 percent";
         surface.ZoomChanged += level => zoom.Text = level + "%";
+        var previousBox = Compact("← Back", 56, () => MoveSelection(-1));
+        var nextBox = Compact("Next →", 56, () => MoveSelection(1));
         mapActions.Controls.AddRange(new Control[] {
-            Compact("← Back", 56, () => MoveSelection(-1)), Compact("Next →", 56, () => MoveSelection(1)),
-            Compact("−", 28, () => surface.Zoom(0.8f)), zoom, Compact("+", 28, () => surface.Zoom(1.25f)),
-            Compact("Fit", 34, surface.Fit), mapMode });
+            previousBox, nextBox, Compact("−", 28, () => surface.Zoom(0.8f)),
+            zoom, Compact("+", 28, () => surface.Zoom(1.25f)), Compact("Fit", 34, surface.Fit), mapMode });
+        mapTitle.AutoEllipsis = true;
+        mapBar.SizeChanged += (sender, e) => {
+            var roomy = mapBar.ClientSize.Width >= 440;
+            previousBox.Visible = nextBox.Visible = roomy;
+            mapTitle.Visible = mapBar.ClientSize.Width >= 410;
+            mapMode.Visible = surface.Available && mapBar.ClientSize.Width >= 300;
+        };
         mapMode.Margin = new Padding(3, 0, 0, 0);
         hideSpecs = Compact("Hide specs", 83, ToggleSpecs);
         hideSpecs.Visible = false;
         mapActions.Controls.Add(hideSpecs);
-        mapOptions = Compact("Options", 64, ShowMapOptions);
-        mapOptions.AccessibleName = "Map options";
-        mapOptions.Enabled = false;
-        mapActions.Controls.Add(mapOptions);
         mapBar.Controls.Add(mapActions);
         body.Panel1.Controls.Add(mapBar);
         body.Panel1.Controls.Add(surface);
@@ -269,13 +285,17 @@ sealed partial class ReviewWindow : Form
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
         Shown += (sender, e) => {
-            body.SplitterDistance = Math.Max(220, (int)(body.Width * 0.48));
+            body.Panel1MinSize = 230;
+            body.Panel2MinSize = 200;
+            body.SplitterDistance = Math.Max(230, Math.Min(body.Width - 204, (int)(body.Width * 0.48)));
+            side.Panel1MinSize = 440;
+            side.Panel2MinSize = 225;
             if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
             // Creating the HWND initializes the GPU surface before the first response.
             var mapHandle = surface.Handle;
             surface.Visible = surface.Available;
             map.Visible = !surface.Available;
-            mapMode.Visible = surface.Available;
+            mapMode.Visible = surface.Available && mapBar.ClientSize.Width >= 300;
             var diffHandle = codeSurface.Handle;
             codeSurface.Visible = codeSurface.Available;
             diff.Visible = !codeSurface.Available;
@@ -293,17 +313,16 @@ sealed partial class ReviewWindow : Form
                 update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
             }, false, () => {
                 if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
-                else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"));
-                else SendReview(Request("resume"));
+                else if (captureDirectory != null && args.Contains("--capture-progressive-review")) CaptureProgressiveReview();
+                else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"), args.Contains("--capture-sidebar-resize") || capturePresentedResize);
+                else SendReview(Request("resume"), () => LoadStartupPullRequests());
             });
         };
         FormClosed += (sender, e) => {
             watchRevision.Dispose();
             searchTimer.Dispose();
-            referenceHelp.Dispose();
             if (backend == null) return;
             if (chatToken != null) StopChat();
-            RequestCancellation(diagramToken);
             try { backend.StandardInput.Close(); } catch (IOException) { }
             if (captureDirectory != null && !backend.WaitForExit(5000)) {
                 backend.Kill();
@@ -423,13 +442,21 @@ sealed partial class ReviewWindow : Form
 
     void SendReview(Dictionary<string, object> request, Action afterRender = null)
     {
+        if (Field(request, "op") == "open" && !busy) ClearProgressiveReview();
         request["flow_diff"] = true;
         if (folderKey != null && Field(request, "op") != "open" && Field(request, "op") != "resume")
             request["known_folder"] = folderKey;
         if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
         Send(request, data => {
-            if (data != null) Render(data);
-            else ShowOverview(true);
+            if (data != null) {
+                Render(data);
+                if (Field(request, "op") == "open" && Field(data, "pr").Length != 0 &&
+                    Value(data, "overview") != null) {
+                    ShowOverview(false);
+                    if (captureDirectory == null || Environment.GetEnvironmentVariable("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE") == "1")
+                        BeginFlowGeneration(false);
+                }
+            } else ShowOverview(true);
             if (afterRender != null) afterRender();
         });
     }
@@ -485,8 +512,6 @@ sealed partial class ReviewWindow : Form
         }
         index = Convert.ToInt32(Value(data, "selected"));
         RenderMap(data);
-        mapOptions.Enabled = true;
-        UpdateReferenceMode();
         status.Text = Field(data, "recent_warning");
         UpdateChrome(data);
         chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
@@ -572,6 +597,7 @@ sealed partial class ReviewWindow : Form
         if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
         painting = false;
         if (newComparison && searchBar.Visible) ScheduleDiffSearch();
+        if (captureDirectory == null && (newComparison || displayedChat == null)) QueueChatHistory();
     }
 
     void RenderDiff(string content, object focus, object[] spans)

@@ -1,30 +1,128 @@
 using System;
-using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Forms;
 
 sealed partial class ReviewWindow
 {
-    string diagramToken;
+    readonly Timer generationTimer = new Timer { Interval = 220 };
+    bool generationStarting, openProgressiveFlow;
+    Control reviewFindings;
+    Dictionary<string, object> reviewReport;
+
     const string GenerateDiagramsLabel = "Generate diagrams";
     const string StopDiagramsLabel = "Stop generation";
 
+    void SetupGeneration()
+    {
+        generationTimer.Tick += (sender, e) => {
+            if (busy) return;
+            var request = Request("flow-generation-status");
+            request["flow_diff"] = true;
+            Send(request, UpdateGeneration, false);
+        };
+        FormClosed += (sender, e) => generationTimer.Dispose();
+    }
+
+    void ClearProgressiveReview()
+    {
+        generationTimer.Stop();
+        generationNotice = "";
+        UpdateFlowNotice();
+        reviewReport = null;
+        if (reviewFindings != null) reviewFindings.Dispose();
+        reviewFindings = null;
+    }
+
     void GenerateOrStopDiagrams()
     {
-        if (diagramToken != null) {
-            if (RequestCancellation(diagramToken)) generateDiagrams.Enabled = false;
+        if (generationTimer.Enabled) {
+            Send(Request("stop-flow-generation"), ignored => status.Text = "Stopping…", false);
+        } else {
+            BeginFlowGeneration(true);
+        }
+    }
+
+    void BeginFlowGeneration(bool openWhenReady)
+    {
+        if (generationStarting || generationTimer.Enabled || visualState == null) return;
+        ClearProgressiveReview();
+        openProgressiveFlow = openWhenReady;
+        generationStarting = true;
+        Send(Request("start-flow-generation"), data => {
+            if (data == null || !Equals(Value(data, "running"), true)) return;
+            generateDiagrams.Text = StopDiagramsLabel;
+            generateDiagrams.Show();
+            generationNotice = "Preparing flows…";
+            UpdateFlowNotice();
+            generationTimer.Start();
+        }, true, () => generationStarting = false);
+    }
+
+    void UpdateGeneration(Dictionary<string, object> data)
+    {
+        if (data == null) return;
+        var snapshot = Value(data, "snapshot") as Dictionary<string, object>;
+        if (snapshot != null) {
+            bool keepOverview = pullRequestOverview.Visible && !openProgressiveFlow;
+            bool keepHome = home.Visible && !pullRequestOverview.Visible && !openProgressiveFlow;
+            Render(snapshot);
+            if (keepOverview) ShowOverview(false);
+            if (keepHome) ShowOverview(true);
+            openProgressiveFlow = false;
+        }
+        if (Equals(Value(data, "running"), true)) {
+            var elapsed = TimeSpan.FromSeconds(Convert.ToDouble(Value(data, "elapsed")));
+            generationNotice = elapsed.ToString(@"mm\:ss") + " · " + Field(data, "status") + " · " + Field(data, "model");
+            UpdateFlowNotice();
             return;
         }
-        if (visualState == null || busy) return;
-        diagramToken = Guid.NewGuid().ToString("N");
-        string marker = CancelMarker(diagramToken);
-        var request = Request("generate-diagrams", "cancel_token", diagramToken);
-        request["flow_diff"] = true;
-        generateDiagrams.Text = StopDiagramsLabel;
-        Send(request, Render, true, () => {
-            try { File.Delete(marker); } catch (IOException) { }
-            diagramToken = null;
-            generateDiagrams.Text = GenerateDiagramsLabel;
-            generateDiagrams.Enabled = true;
-        });
-        status.Text = "Generating diagrams…";
+        generationTimer.Stop();
+        generateDiagrams.Text = GenerateDiagramsLabel;
+        generateDiagrams.Visible = !pullRequestOverview.Visible && !items.Any(item => Field(item, "kind") == "box");
+        generationNotice = Field(data, "error");
+        UpdateFlowNotice();
+        reviewReport = Value(data, "report") as Dictionary<string, object>;
+        ShowAutomaticFindings();
     }
+
+    void ShowAutomaticFindings()
+    {
+        if (reviewFindings != null) reviewFindings.Dispose();
+        reviewFindings = null;
+        if (reviewReport == null) return;
+        var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+        var section = OverviewText("Automatic PR review", ReviewStyle.Bold, "panel", 8);
+        panel.Controls.Add(section);
+        var findings = ArrayField(reviewReport, "findings").OfType<Dictionary<string, object>>().ToArray();
+        for (int i = 0; i < findings.Length; i++) {
+            int number = i;
+            var finding = findings[i];
+            var title = Field(finding, "title");
+            if (Value(finding, "target") != null) {
+                panel.Controls.Add(Button(title + " →", () => SendReview(Request("open-review-finding", "finding", number))));
+            } else {
+                panel.Controls.Add(OverviewText(title, ReviewStyle.Bold, "panel", 4));
+            }
+            panel.Controls.Add(OverviewText(Field(finding, "detail"), ReviewStyle.Body, "panel", 12));
+        }
+        panel.Controls.Add(OverviewText(Field(reviewReport, "summary"), ReviewStyle.Body, "overview-muted", 12));
+        reviewFindings = panel;
+        conversation.Controls.Add(panel);
+        conversation.Controls.SetChildIndex(panel, 0);
+        SizeReviewFindings();
+        ReviewStyle.Apply(panel);
+    }
+    void SizeReviewFindings()
+    {
+        if (reviewFindings == null || reviewFindings.IsDisposed) return;
+        int width = Math.Max(40, conversation.ClientSize.Width - 25);
+        var bounds = new System.Drawing.Size(width, 0);
+        if (reviewFindings.MaximumSize != bounds) reviewFindings.MaximumSize = bounds;
+        foreach (Control row in reviewFindings.Controls) {
+            var limit = new System.Drawing.Size(Math.Max(35, width - 12), 0);
+            if (row.MaximumSize != limit) row.MaximumSize = limit;
+        }
+    }
+
 }

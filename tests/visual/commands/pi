@@ -17,6 +17,46 @@ for raw in sys.stdin:
         send("response", id=request["id"], command="get_state", success=True,
              data=dict(model=dict(provider="fixture", id="review"), thinkingLevel="low"))
     elif request["type"] == "prompt":
+        if request["message"].endswith("What setup does this preview flow need?"):
+            send("response", command="prompt", success=True)
+            send("message_update", assistantMessageEvent=dict(
+                type="text_delta", delta="Use a draft document in the publishing sandbox. Country and flags are unknown."))
+            send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+            send("agent_settled")
+            continue
+        if request["message"].endswith("Summarize this pull request for its reviewer."):
+            send("response", command="prompt", success=True)
+            result = {"overview": {"what": "Reviewers can publish a prepared draft.",
+                                   "where_changed": "In the draft review screen.",
+                                   "who": "Document reviewers.", "how": "Confirm publication.",
+                                   "paths": [{"from": "Check the draft", "to": "Publish the document"}],
+                                   "details": []}}
+            send("message_update", assistantMessageEvent=dict(type="text_delta", delta=json.dumps(result)))
+            send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+            send("agent_settled")
+            continue
+        if request["message"].endswith("Summarize these PR descriptions."):
+            send("response", command="prompt", success=True)
+            send("message_update", assistantMessageEvent=dict(
+                type="text_delta", delta='[{"id":0,"summary":"People can publish a draft document."}]'))
+            send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+            send("agent_settled")
+            continue
+        if request["message"].endswith("Review this pull request."):
+            assert "--no-tools" in sys.argv
+            snapshot = json.loads(request["message"].split("\n", 1)[1].split("\n\nQuestion:", 1)[0])
+            target = next(item["target"] for item in snapshot["flow_locations"]
+                          if item["file"].endswith("/publish.ts") and item["target"]["flow"] == 1
+                          and item["target"]["step"] == 0)
+            (Path.home() / "native-review-started").touch()
+            finding = {"title": "Keep the draft after failed publication.",
+                       "detail": "A failed publish can discard the draft.", "target": target}
+            send("response", command="prompt", success=True)
+            send("message_update", assistantMessageEvent=dict(type="text_delta",
+                 delta=json.dumps({"findings": [finding], "summary": "Reviewed fixture."})))
+            send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+            send("agent_settled")
+            continue
         if request["message"].endswith("Plan the review flows for this comparison.") or (
             "\n\nQuestion:\nReview the draft independently" in request["message"]
         ):
@@ -27,6 +67,10 @@ for raw in sys.stdin:
             plan = {"titles": ["Publish a document"],
                     "descriptions": ["Review a prepared document before confirming publication."],
                     "focus": [[focus]]}
+            if os.environ.get("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE"):
+                plan["titles"] = ["Prepare the draft", "Confirm publication"]
+                plan["descriptions"] = ["The reviewer checks the draft.", "The worker records publication."]
+                plan["focus"] = [[focus], [focus]]
             if "draft_plan" in snapshot:
                 plan["runtime_exceptions"] = []
                 for file_id in snapshot["changed_production_file_ids"]:
@@ -51,6 +95,23 @@ for raw in sys.stdin:
             send("agent_settled")
             continue
         if "Author the review flows" in request["message"]:
+            if os.environ.get("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE"):
+                snapshot = json.loads(request["message"].split("\n", 1)[1].split("\n\nQuestion:", 1)[0])
+                slot = snapshot["flow_index"]
+                if slot == 1:
+                    (Path.home() / "native-second-flow-started").touch()
+                    while (Path.home() / "native-hold-second-flow").exists():
+                        time.sleep(.05)
+                path = ("apps/docs-frontend/src/Review.tsx", "pkgs/docs-worker/src/publish.ts")[slot]
+                line = ("return prepareModel(document)", "published: true")[slot]
+                step = dict(id=snapshot["current_flow"], file=path, sequence=0, depth=0, layer="App",
+                            anchors=[dict(text=line, kind="return", show="Apply the change")])
+                send("response", command="prompt", success=True)
+                send("message_update", assistantMessageEvent=dict(type="text_delta",
+                    delta=json.dumps({"flows": [{"title": snapshot["current_flow"], "steps": [step], "edges": []}]})))
+                send("message_end", message=dict(role="assistant", model="fixture-author", provider="fixture"))
+                send("agent_settled")
+                continue
             marker = Path.home() / "flowgen-called"
             if marker.exists():
                 send("response", command="prompt", success=False, error="Repeated authoring")

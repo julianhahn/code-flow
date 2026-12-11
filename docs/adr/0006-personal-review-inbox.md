@@ -1,0 +1,17 @@
+# 0006. Keep the review inbox responsive and searchable
+
+**Status** Accepted
+
+**Date** 2026-12-11
+
+## Decision
+
+- Discover the GitHub identity from the existing authenticated CLI. If credentials are unavailable, show how to sign in and retry from Home.
+- Fetch the personalized list once at startup and refresh it on demand. Search and sorting use the loaded results. The list includes authored, assigned, and review-requested PRs.
+- Search title, branch, author, description, and PR number. Filter out irrelevant rows before sorting. An author prefix such as “alex” should constrain the results when it matches a known author in the list. “Oldest first” then sorts those results.
+- Offer a separate GitHub author search for PRs outside the personalized inbox, including requests made in Slack or verbally. Keep the current search scope visible.
+- Show creation date and the actual date the viewer was requested to review, when present. Keep each stack together in base-to-tip order and show the positions even if search hides some members.
+- Use PR title and summary as the main reading order. Place author and branch below them, show labeled dates alongside, and connect numbered stack entries visibly.
+- Render the list immediately. Add one or two plain-language sentences from each meaningful PR description in the background. Cache them by description content.
+
+[Home fixture and transitions](../review-design-reference.md#home-and-discovery)

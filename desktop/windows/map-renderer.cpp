@@ -121,6 +121,18 @@ struct Renderer {
     ComPtr<IDWriteFactory> fonts;
     ComPtr<IDWriteTextFormat> title_format, body_format, meta_format, code_format, diff_format, gutter_format, sign_format;
     std::vector<Card> cards;
+    static constexpr size_t dense_map = 16;
+    size_t box_count = 0;
+
+    float detail_opacity(const Card &card) const {
+        constexpr float fade_start = 0.60f, fade_end = 0.50f;
+        if (card.selected || box_count < dense_map) return 1.0f;
+        return std::clamp((zoom - fade_end) / (fade_start - fade_end), 0.0f, 1.0f);
+    }
+
+    bool show_evidence_header() const {
+        return evidence_title.text && (box_count < dense_map || zoom >= 0.47f);
+    }
     Layout evidence_title, evidence_summary, evidence_action;
     float evidence_x = 0, evidence_y = 0;
     int evidence_count = 0;
@@ -316,9 +328,12 @@ struct Renderer {
         return brush.Get();
     }
 
-    void text(const Layout &layout, float x, float y, unsigned rgb) {
-        if (layout.text) context->DrawTextLayout(Point2F(x, y), layout.text.Get(),
-            color(rgb), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    void text(const Layout &layout, float x, float y, unsigned rgb, float opacity = 1.0f) {
+        if (!layout.text || opacity <= 0.0f) return;
+        auto paint = color(rgb);
+        paint->SetOpacity(opacity);
+        context->DrawTextLayout(Point2F(x, y), layout.text.Get(), paint, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        paint->SetOpacity(1.0f);
     }
 
     void approval_mark(const Card &card, float x, float y) {
@@ -357,7 +372,8 @@ struct Renderer {
             text(card.title, r.left + 28, r.top + 5, p.ink);
         }
         approval_mark(card, r.right - 26, r.top + 9);
-        if (zoom < 0.55f && !card.selected) return;
+        const float opacity = detail_opacity(card);
+        if (opacity <= 0.0f) return;
         context->FillRectangle(RectF(r.left + 1, r.top + 34, r.right - 1, r.bottom - 8), color(p.canvas));
         float y = r.top + 38;
         for (size_t i = 0; i < card.steps.size(); i++) {
@@ -366,13 +382,13 @@ struct Renderer {
                 context->FillRectangle(RectF(r.left + 1, y, r.right - 1, y + card.steps[i].height),
                     color(sign == L'+' ? p.inserted : p.deleted));
             }
-            text(card.steps[i], r.left + 12, y, p.ink);
+            text(card.steps[i], r.left + 12, y, p.ink, opacity);
             y += card.steps[i].height;
         }
     }
 
     void draw_evidence_header() {
-        if (!evidence_title.text || zoom < 0.47f) return;
+        if (!show_evidence_header()) return;
         const auto &p = palette();
         text(evidence_title, evidence_x, evidence_y, p.ink);
         text(evidence_summary, evidence_x, evidence_y + 43, p.muted);
@@ -410,10 +426,10 @@ struct Renderer {
         outline.rect = RectF(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         context->DrawRoundedRectangle(outline, color(card.selected ? p.accent : p.line), thickness);
         text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
-        const bool show_steps = card.selected || zoom >= 0.55f;
-        if (show_steps) text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted);
+        const float opacity = detail_opacity(card);
+        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted, opacity);
         approval_mark(card, rect.right - 1 - design::cardInset - 16, rect.top + 11);
-        if (!show_steps) return;
+        if (opacity <= 0.0f) return;
         float top = rect.top + design::cardHeader;
         for (size_t step = 0; step < card.steps.size(); ++step) {
             const float height = card.steps[step].height;
@@ -422,7 +438,7 @@ struct Renderer {
                 context->FillRoundedRectangle(RoundedRect(bounds, 5, 5), color(p.selected));
                 context->FillRoundedRectangle(RoundedRect(RectF(bounds.left, bounds.top, bounds.left + 2.5f, bounds.bottom), 2, 2), color(p.accent));
             }
-            text(card.steps[step], rect.left + 13, top, p.ink);
+            text(card.steps[step], rect.left + 13, top, p.ink, opacity);
             top += height;
         }
     }
@@ -663,7 +679,13 @@ struct Renderer {
     }
 
     bool draw() {
-        if ((!context && FAILED(setup())) || resize() != S_OK) return false;
+        if (!context && FAILED(setup())) return false;
+        HRESULT resized = resize();
+        if (resized == S_FALSE) return false;
+        if (FAILED(resized)) {
+            reset_device();
+            if (FAILED(setup()) || resize() != S_OK) return false;
+        }
         const auto size = viewport();
         context->BeginDraw();
         context->SetTransform(Matrix3x2F::Identity());
@@ -811,6 +833,7 @@ BOOL cf_map_attach(HWND window) {
 void cf_map_begin(HWND window) {
     if (auto renderer = get(window)) {
         renderer->cards.clear();
+        renderer->box_count = 0;
         renderer->edges.clear();
         renderer->by_id.clear();
         renderer->evidence_title = {};
@@ -835,6 +858,7 @@ BOOL cf_map_add_card(HWND window, int id, float x, float y,
     }
     renderer->by_id.emplace(id, renderer->cards.size());
     renderer->cards.push_back(std::move(card));
+    ++renderer->box_count;
     return true;
 }
 
@@ -855,6 +879,7 @@ BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int
     }
     renderer->by_id.emplace(id, renderer->cards.size());
     renderer->cards.push_back(std::move(card));
+    ++renderer->box_count;
     return true;
 }
 
@@ -1022,7 +1047,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
     if (auto renderer = get(window)) {
         x = (renderer->dip(x) - renderer->offset_x) / renderer->zoom;
         y = (renderer->dip(y) - renderer->offset_y) / renderer->zoom;
-        if (renderer->evidence_title.text && renderer->evidence_count && renderer->zoom >= 0.47f &&
+        if (renderer->show_evidence_header() && renderer->evidence_count &&
             contains(RectF(renderer->evidence_x + 235, renderer->evidence_y, renderer->evidence_x + 386, renderer->evidence_y + 36), x, y))
             return {-2, -1, 0};
         for (auto card = renderer->cards.rbegin(); card != renderer->cards.rend(); ++card) {
@@ -1037,7 +1062,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             }
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
-            if (!card->selected && renderer->zoom < 0.55f) return {card->id, -1, 0};
+            if (renderer->detail_opacity(*card) <= 0.0f) return {card->id, -1, 0};
             float top = design::cardHeader;
             for (size_t step = 0; step < card->steps.size(); ++step) {
                 if (dy >= top && dy < top + card->steps[step].height) {

@@ -23,3 +23,9 @@ The macOS build uses local ad hoc signing. GitHub Actions can build the artifact
 Packaged installations check GitHub for a newer stable release at startup. When one is available, **Install Code Flow** verifies the archive checksum and uses GitHub CLI to verify the build attestation from the tagged Desktop workflow. The app stages the update before exiting, replaces the platform executables, and relaunches. The installer preserves launch settings and review data. Prereleases and local source builds stay outside this update channel.
 
 The first update requires an installed package from this workflow and a subsequently published stable version. Updates require `curl`, `tar`, and a GitHub CLI version with `gh attestation verify`. If staging fails, the current app stays open. If the swap fails after closing the app, see `update.log` next to the executable. [GitHub artifact attestations](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations)
+
+## Plancraft preview screenshots
+
+Install Playwright and its Chromium browser in the preview subdirectory of Code Flow’s state directory. The default directory is `~/.local/state/code-flow/preview`, and `XDG_STATE_HOME` overrides `~/.local/state`. From the preview directory, run `npm install playwright` and `npx playwright install chromium` (use `npm.cmd` and `npx.cmd` on Windows).
+
+Open a Plancraft PR flow and select **Preview…**. Use **Find preview setup** to check the required test account, country, flags, and test data. Enter the preview’s `/app/…` page path. **Sign in and capture** opens the dedicated preview browser so you can sign in with a test account. Subsequent captures reuse that browser session.

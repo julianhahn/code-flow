@@ -15,7 +15,8 @@ use std::{
     collections::HashMap,
     fs,
     io::{self, BufRead, Write},
-    sync::atomic::AtomicBool,
+    sync::{atomic::{AtomicBool, Ordering}, mpsc, Arc},
+    time::Instant,
 };
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -612,10 +613,20 @@ impl Board {
         let counts = |old| patch.map_or(0, |patch| patch.edited_lines(old).count());
         let overview = self.pr_metadata.as_ref().map(|pr| {
             let (state, decision) = backend::pull_request_status(pr);
+            let flows = self.flow.as_ref().map(|plan| {
+                plan.titles.iter().enumerate().filter_map(|(i, title)| {
+                    let description = plan.descriptions.get(i).and_then(Option::as_deref);
+                    let ready = plan.graphs.get(i).is_some_and(Option::is_some);
+                    (ready || description.is_some()).then(|| json!({
+                        "title": title, "description": description, "ready": ready,
+                    }))
+                }).collect::<Vec<_>>()
+            }).unwrap_or_default();
             json!({
                 "title": pr["title"], "state": state, "decision": decision,
                 "source": pr["headRefName"], "target": pr["baseRefName"],
                 "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
+                "flows": flows,
                 "checks": backend::checks_summary(&pr["statusCheckRollup"]),
                 "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
             })
@@ -631,6 +642,8 @@ impl Board {
                 .then(|| json!({"path": path, "line": line.filter(|_| !old)})),
             "reference_summary": (!path.is_empty()).then(|| code_flow_core::review::reference_summary(&path)),
             "active_flow": self.active_flow, "evidence_focus": self.evidence_focus, "view_id": self.view_id,
+            "active_flow_title": self.active_flow.and_then(|group| self.flow.as_ref()?.titles.get(group)),
+            "active_flow_description": self.active_flow.and_then(|group| self.flow.as_ref()?.descriptions.get(group)),
             "folder_map": self.folder_map(request),
             "evidence": self.evidence_cards(),
             "flow_stats": self.active_flow.and_then(|group| {
@@ -669,9 +682,6 @@ impl Board {
         if let (Some(_), Some(flow)) = (self.active_flow, &self.flow) {
             let file_start = self.items.len() - self.review.files.len();
             for (group, graph) in flow.graphs.iter().enumerate() {
-                if graph.is_none() {
-                    continue;
-                }
                 stops.extend(self.items.iter().enumerate().filter_map(
                     |(index, item)| match item {
                         Item::Node {
@@ -680,11 +690,12 @@ impl Board {
                         _ => None,
                     },
                 ));
-                if unit != "flow" {
+                if unit != "flow" || graph.is_none() {
                     let cards: Vec<_> = flow.changes.groups[group]
                         .files
                         .iter()
-                        .filter(|entry| !entry.evidence.is_empty())
+                        .filter(|entry| !entry.evidence.is_empty()
+                            && (!self.hide_specs || !super::is_spec(&self.review.files[entry.file].path)))
                         .collect();
                     stops.extend([0, 1].into_iter().flat_map(|column| {
                         cards
@@ -728,14 +739,12 @@ impl Board {
                 })
         };
         let Some(next) = next else { return };
-        let (group, mut index, evidence) = stops[next];
-        if unit == "flow" {
-            index = stops
-                .iter()
-                .find(|(candidate, ..)| *candidate == group)
-                .unwrap()
-                .1;
-        }
+        let group = stops[next].0;
+        let (_, index, evidence) = if unit == "flow" {
+            *stops.iter().find(|(candidate, ..)| *candidate == group).unwrap()
+        } else {
+            stops[next]
+        };
         let step = if backward && unit == "step" {
             self.step_count(index).saturating_sub(1)
         } else {
@@ -988,12 +997,68 @@ impl Board {
     }
 }
 
-fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
+mod jobs;
+
+fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -> Result<Value> {
     match request["op"].as_str() {
         Some("search") => Ok(board
             .as_mut()
             .context("Open a review first.")?
             .search(request)),
+        Some("home-prs") => Ok(jobs.start_home(request)),
+        Some("home-pr-status") => jobs.home_status(),
+        Some("pr-overview-status") => Ok(jobs.overview_status()),
+        Some("preview-route") | Some("preview-start") => {
+            let current = board.as_ref().context("Open a PR flow first.")?;
+            let number = current.selection.pr.context("Open a PR flow first.")?;
+            if !backend::repo_name().eq_ignore_ascii_case("plancraft/plancraft") {
+                bail!("Preview evidence is available for Plancraft PRs.");
+            }
+            let index = current.active_flow.context("Open a PR flow first.")?;
+            let plan = current.flow.as_ref().context("Open a PR flow first.")?;
+            let title = plan.titles.get(index).context("Open a PR flow first.")?;
+            let preview = backend::preview::FlowPreview::new(number, &current.review.head, index, title);
+            if request["op"] == "preview-route" {
+                return Ok(json!({"route": preview.route()}));
+            }
+            let action = request["action"].as_str().unwrap_or_default();
+            if action == "setup" {
+                let paths: Vec<_> = current.review.files.iter().take(40).map(|file| &file.path).collect();
+                let context = json!({
+                    "title": title, "description": plan.descriptions.get(index),
+                    "pr_description": current.pr_metadata.as_ref().and_then(|pr| pr["body"].as_str()).map(|body| body.chars().take(4000).collect::<String>()),
+                    "changed_paths": paths,
+                });
+                jobs.start_preview(move || backend::preview::find_setup(&context).map(|setup| json!({"setup": setup})))?;
+            } else {
+                let route = request["route"].as_str().context("Enter a preview page path.")?.to_owned();
+                preview.set_route(&route).map_err(anyhow::Error::msg)?;
+                let sign_in = action == "sign-in";
+                jobs.start_preview(move || preview.capture(&route, sign_in).map(|path| json!({"image": path})))?;
+            }
+            Ok(json!({"running": true}))
+        }
+        Some("preview-status") => Ok(jobs.preview_status()),
+
+        Some("home-pr-summaries") => Ok(jobs.home_summaries()),
+        Some("start-flow-generation") => jobs.start(board.as_ref().context("Open a review first.")?),
+        Some("flow-generation-status") => jobs.poll(board.as_mut().context("Open a review first.")?, request),
+        Some("stop-flow-generation") => {
+            jobs.stop();
+            Ok(Value::Null)
+        }
+        Some("open-review-finding") => {
+            let current = board.as_mut().context("Open a review first.")?;
+            let report = jobs.report.as_ref().context("The review findings are unavailable.")?;
+            let number = request["finding"].as_u64().context("Missing finding number.")? as usize;
+            let target = report.findings.get(number).and_then(|finding| finding.target)
+                .context("This finding has no flow location.")?;
+            let item = Item::Node {group: target.flow, node: target.node};
+            let index = current.items.iter().position(|&candidate| candidate == item)
+                .context("This flow location is no longer available.")?;
+            current.set_position(index, target.step.unwrap_or(0));
+            Ok(current.snapshot(request))
+        }
         Some("ping") => Ok(json!({"version": env!("CARGO_PKG_VERSION")})),
         Some("check-update") => Ok(json!(desktop_update::check()?)),
         Some("install-update") => {
@@ -1015,6 +1080,7 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             Ok(json!({"changed": changed, "head": remote.head, "base": remote.base}))
         }
         Some("open") | Some("resume") => {
+            jobs.clear_generation();
             let selection = if request["op"] == "resume" {
                 let path = backend::state_dir().join("last-review.json");
                 match fs::read(path) {
@@ -1032,6 +1098,12 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             if let Err(error) = next.remember() {
                 eprintln!("Could not save recent reviews: {error}");
                 state["recent_warning"] = json!("Could not save recent reviews.");
+            }
+            if let Some(pr) = next.pr_metadata.as_ref() {
+                let evidence = json!(next.review.files.iter().take(40).map(|file| {
+                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
+                }).collect::<Vec<_>>());
+                jobs.start_overview(pr.clone(), evidence);
             }
             *board = Some(next);
             Ok(state)
@@ -1084,10 +1156,17 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             )?;
             backend::save_review_view(&next.review, ViewKind::Diagrams, Some(&bytes));
             let snapshot = next.snapshot(request);
+            if let Some(pr) = next.pr_metadata.as_ref() {
+                let evidence = json!(next.review.files.iter().take(40).map(|file| {
+                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
+                }).collect::<Vec<_>>());
+                jobs.start_overview(pr.clone(), evidence);
+            }
             *board = Some(next);
             Ok(snapshot)
         }
         Some("import-flow") => {
+            jobs.clear_generation();
             let current = board.as_ref().context("Open a review first.")?;
             let path = request["path"]
                 .as_str()
@@ -1115,6 +1194,12 @@ fn dispatch(board: &mut Option<Board>, request: &Value) -> Result<Value> {
             backend::save_imported_review_view(&next.review, kind, &bytes)
                 .map_err(anyhow::Error::msg)?;
             let snapshot = next.snapshot(request);
+            if let Some(pr) = next.pr_metadata.as_ref() {
+                let evidence = json!(next.review.files.iter().take(40).map(|file| {
+                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
+                }).collect::<Vec<_>>());
+                jobs.start_overview(pr.clone(), evidence);
+            }
             *board = Some(next);
             Ok(snapshot)
         }
@@ -1284,12 +1369,13 @@ fn cancellable_operation<T>(request: &Value, work: impl FnOnce(&AtomicBool) -> R
 pub(crate) fn serve() -> Result<()> {
     let _installation = desktop_update::hold_installation()?;
     let mut board = None;
+    let mut jobs = jobs::Jobs::default();
     let mut stdout = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let line = line?;
         let result = serde_json::from_str(&line)
             .map_err(anyhow::Error::from)
-            .and_then(|request| dispatch(&mut board, &request));
+            .and_then(|request| dispatch(&mut board, &mut jobs, &request));
         let response = match result {
             Ok(value) => json!({"ok": value}),
             Err(error) => json!({"error": format!("{error:#}")}),

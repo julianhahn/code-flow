@@ -162,17 +162,14 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .full-review > .flow-bar { align-items: flex-start; }
 .full-review > .flow-bar > strong { align-self: flex-start; line-height: 38px; }
 
-.full-review:has(.with-side) > .flow-bar { width: 77.5%; }
-.full-review .review-workspace.with-side { position: relative; }
 .full-review .with-side .tabs {
-  position: absolute;
-  top: -55px;
-  right: 0;
-  width: 22.5%;
-  height: 43px;
+  display: grid;
+  grid-template-columns: minmax(0, 22fr) minmax(0, 19fr) minmax(0, 38fr) minmax(0, 21fr);
+  flex: 0 0 41px;
+  padding: 0 6px;
   background: var(--cf-panel);
-  padding-left: 5px;
 }
+.full-review .with-side .tabs button { width: 100%; margin: 0; }
 .full-review .with-side .sidebar-body { padding-top: 12px; }
 
 .publish-review .code-pane { overflow: hidden; }
@@ -251,8 +248,6 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-notice button { white-space: nowrap; }
 .fixture-dialog { display: grid; grid-template-rows: 40px 1fr 44px; width: 550px; height: 300px; padding: 17px; color: var(--cf-ink); background: var(--cf-panel); }
 .fixture-dialog p { margin: 3px 0; white-space: pre-line; }
-.fixture-map-options { width: 480px; height: 255px; grid-template-rows: 40px 32px 32px 65px 50px; }
-.fixture-map-options label { display: flex; align-items: center; gap: 5px; }
 .fixture-branch-picker { width: 480px; height: 340px; grid-template-rows: 40px 35px 29px minmax(0, 1fr) 44px; }
 .fixture-branch-results { border: 1px solid var(--cf-line); font: 12px Consolas, monospace; }
 .fixture-branch-results div { color: white; background: var(--cf-accent); padding: 2px 4px; }
@@ -271,3 +266,56 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-edit-diff pre { margin: 0; }
 
 .fixture-generation-gap { width: 290px; }
+.flow-notice { padding: 8px 18px; background: var(--cf-panel); }
+.review-findings { display: grid; justify-items: start; gap: 5px; padding: 10px 12px; }
+.review-findings p { margin: 0; }
+.full-review .review-workspace.with-side.wide-findings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 51%; }
+.pr-journey { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; }
+.pr-journey span { padding: 8px 12px; background: var(--cf-selected); border: 1px solid var(--cf-line); border-radius: 6px; }
+.pr-journey span + span::before { content: "→"; margin-right: 8px; color: var(--cf-accent); }
+.pr-flow-plan { max-width: 760px; padding: 16px 0; }
+.pr-flow-plan ol { padding-left: 24px; }
+.pr-flow-plan li p { margin: 4px 0 12px; }
+
+.review-empty { padding: 20px; border: 1px solid var(--cf-line); border-radius: 8px; background: var(--cf-panel); }
+.review-empty p { margin: 6px 0 0; }
+.preview-evidence-dialog { display: block; width: min(92vw, 550px); height: auto; }
+.preview-settings { display: grid; grid-template-columns: max-content 1fr; gap: 7px 16px; }
+.preview-settings dt { font-weight: 600; }
+.preview-settings dd { margin: 0; }
+.preview-evidence-frame { margin: 16px 0; padding: 18px; border: 1px solid var(--cf-line); border-radius: 8px; }
+.preview-evidence-frame figcaption { margin-top: 12px; color: var(--cf-muted); }
+
+.publish-home.personal-prs { box-sizing: border-box; width: 100%; max-width: 1160px; margin: 0 auto; padding: clamp(20px, 3vw, 40px); }
+.inbox-heading { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; }
+.personal-prs .inbox-heading h1 { margin: 0; font-size: 30px; letter-spacing: -.025em; }
+.inbox-count, .inbox-meta, .inbox-number, .inbox-dates dt, .inbox-stack header span { color: var(--cf-muted); }
+.inbox-controls { display: grid; gap: 10px; padding: 14px; margin-bottom: 20px; background: var(--cf-canvas); border: 1px solid var(--cf-line); border-radius: 12px; }
+.inbox-search, .inbox-author { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
+.inbox-search label { display: grid; gap: 6px; font-weight: 650; }
+.inbox-search label:first-child { flex: 1 1 240px; min-width: 0; }
+.inbox-search input { width: 100%; }
+.inbox-author input { width: min(230px, 100%); }
+.inbox-controls :is(input, select, button) { min-height: 36px; box-sizing: border-box; }
+.inbox-results { display: grid; gap: 12px; }
+.inbox-card { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 14px 16px; border: 1px solid var(--cf-line); border-radius: 10px; background: var(--cf-panel); }
+.inbox-card h2 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0; font-size: 16px; }
+.inbox-card h2 button { background: transparent; padding: 0; border: 0; color: inherit; text-align: left; font: inherit; }
+.inbox-card h2 button:hover { text-decoration: underline; }
+.inbox-number { font-weight: 500; font-size: 12px; }
+.inbox-summary, .inbox-pending { margin: 5px 0 8px; line-height: 1.4; font-size: 14px; }
+.inbox-pending { color: var(--cf-muted); }
+.inbox-meta code { margin: 0; }
+.inbox-meta { display: flex; flex-wrap: wrap; gap: 8px 12px; overflow-wrap: anywhere; }
+.inbox-dates { display: flex; gap: 10px 24px; flex-wrap: wrap; margin: 0; font-size: 12px; }
+.inbox-dates div { min-width: 94px; }
+.inbox-dates dd { margin: 4px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.inbox-stack { background: var(--cf-selected); border: 1px solid var(--cf-line); border-radius: 12px; padding: 12px; }
+.inbox-stack header { display: flex; align-items: baseline; gap: 9px; margin: 0 0 10px 3px; }
+.inbox-stack ol { margin: 0; padding: 0; display: grid; gap: 8px; list-style: none; }
+.inbox-stack li { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; }
+.inbox-stack li:not(:last-child)::before { content: ""; position: absolute; top: 24px; bottom: -34px; left: 12px; border-left: 2px solid var(--cf-accent); }
+.inbox-position { display: grid; place-items: center; position: relative; width: 24px; height: 24px; margin-top: 12px; border-radius: 50%; border: 1px solid var(--cf-accent); color: var(--cf-ink); background: var(--cf-panel); font-weight: 700; }
+@media (max-width: 760px) {
+  .inbox-card { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

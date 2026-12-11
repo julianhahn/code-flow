@@ -1,0 +1,382 @@
+use super::*;
+use backend::{
+    authored::{self, Progress},
+    home_prs, home_summaries, review_report,
+};
+
+#[derive(Default)]
+pub(super) struct Jobs {
+    generation: Option<Generation>,
+    overview: Option<OverviewJob>,
+    preview: Option<mpsc::Receiver<backend::Result<Value>>>,
+    pub(super) report: Option<review_report::Report>,
+    summaries: Option<HomeSummaries>,
+    fetching_home: Option<
+        mpsc::Receiver<
+            std::result::Result<Vec<home_prs::HomePullRequest>, home_prs::HomePullRequestError>,
+        >,
+    >,
+}
+
+struct OverviewJob {
+    cancel: Arc<AtomicBool>,
+    updates: mpsc::Receiver<backend::Result<Option<backend::pr_overview::Overview>>>,
+}
+
+impl Drop for OverviewJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+enum Event {
+    Activity(String),
+    Diagram(Vec<u8>),
+    Generated(Vec<u8>),
+    Reviewing,
+    Finished(Option<String>, Option<review_report::Report>),
+}
+
+struct Generation {
+    cancel: Arc<AtomicBool>,
+    updates: mpsc::Receiver<Event>,
+    started: Instant,
+    status: String,
+    model: String,
+}
+
+impl Drop for Generation {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+struct HomeSummaries {
+    cancel: Arc<AtomicBool>,
+    updates: mpsc::Receiver<Vec<(u64, Option<String>)>>,
+}
+
+impl Drop for HomeSummaries {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+impl Jobs {
+    pub(super) fn clear_generation(&mut self) {
+        self.generation.take();
+        self.overview.take();
+        self.report.take();
+    }
+
+    pub(super) fn start_overview(&mut self, pr: Value, evidence: Value) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let (sender, updates) = mpsc::channel();
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + std::time::Duration::from_secs(60);
+            let result = backend::pr_overview::overview_for_pr(&pr, &evidence, &worker_cancel, deadline);
+            let _ = sender.send(result);
+        });
+        self.overview = Some(OverviewJob { cancel, updates });
+    }
+
+    pub(super) fn overview_status(&mut self) -> Value {
+        let Some(job) = &self.overview else { return json!({"running": false}); };
+        let result = match job.updates.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return json!({"running": true}),
+            Err(mpsc::TryRecvError::Disconnected) => Err("The overview worker exited.".into()),
+        };
+        self.overview.take();
+        match result {
+            Ok(overview) => json!({"running": false, "overview": overview}),
+            Err(error) => json!({"running": false, "error": error}),
+        }
+    }
+
+    pub(super) fn start_preview(&mut self, work: impl FnOnce() -> backend::Result<Value> + Send + 'static) -> Result<()> {
+        if self.preview.is_some() {
+            bail!("A preview operation is already running.");
+        }
+        let (sender, receiver) = mpsc::channel();
+        std::thread::spawn(move || { let _ = sender.send(work()); });
+        self.preview = Some(receiver);
+        Ok(())
+    }
+
+    pub(super) fn preview_status(&mut self) -> Value {
+        let Some(job) = &self.preview else { return json!({"running": false}); };
+        let result = match job.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return json!({"running": true}),
+            Err(mpsc::TryRecvError::Disconnected) => Err("The preview worker exited.".into()),
+        };
+        self.preview.take();
+        match result {
+            Ok(data) => data,
+            Err(error) => json!({"error": error}),
+        }
+    }
+
+    pub(super) fn stop(&self) {
+        if let Some(job) = &self.generation {
+            job.cancel.store(true, Ordering::Release);
+        }
+    }
+
+    pub(super) fn start(&mut self, current: &Board) -> Result<Value> {
+        if self.generation.is_some() {
+            return Ok(json!({"running": true}));
+        }
+        if current.review.files.is_empty() {
+            return Ok(json!({"running": false}));
+        }
+        self.report.take();
+        let selection =
+            backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
+        let model = selection.generation_label();
+        let cached = backend::saved_bundle(&current.review, ViewKind::Diagrams).flatten();
+        let review = current.review.clone();
+        let pr = current.pr_metadata.clone();
+        let (send, updates) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = cancel.clone();
+        std::thread::spawn(move || {
+            let root = backend::review_root();
+            let progress = |event: Progress<'_>| {
+                let event = match event {
+                    Progress::Status(status) => Event::Activity(status.to_owned()),
+                    Progress::Plan(titles, ready) => {
+                        Event::Activity(format!("{ready}/{} flows ready", titles.len()))
+                    }
+                    Progress::Ready(bytes, ready, total) => {
+                        let _ = send.send(Event::Diagram(bytes.to_vec()));
+                        Event::Activity(format!("{ready}/{total} flows ready"))
+                    }
+                    Progress::Fallback(..) => return,
+                };
+                let _ = send.send(event);
+            };
+            let generated = cached.map_or_else(
+                || {
+                    authored::generate(
+                        &root,
+                        &review,
+                        &worker_cancel,
+                        &progress,
+                        &selection,
+                        authored::Mode::Diagrams,
+                    )
+                },
+                Ok,
+            );
+            let result = generated.and_then(|bytes| {
+                super::super::Canvas::validate_review(&bytes, &review)?;
+                backend::save_review_view(&review, ViewKind::Diagrams, Some(&bytes));
+                let bundle: Value =
+                    serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+                let _ = send.send(Event::Generated(bytes));
+                let Some(pr) = pr.filter(|_| !worker_cancel.load(Ordering::Acquire)) else {
+                    return Ok(None);
+                };
+                if review_report::targets(&bundle).is_empty() {
+                    return Ok(None);
+                }
+                let _ = send.send(Event::Reviewing);
+                review_report::generate(root, &pr, &bundle, &worker_cancel).map(Some)
+            });
+            let event = match result {
+                Ok(report) => Event::Finished(None, report),
+                Err(error) => Event::Finished(Some(error), None),
+            };
+            let _ = send.send(event);
+        });
+        self.generation = Some(Generation {
+            cancel,
+            updates,
+            started: Instant::now(),
+            status: "Preparing flows…".into(),
+            model,
+        });
+        Ok(json!({"running": true}))
+    }
+
+    pub(super) fn poll(&mut self, board: &mut Board, request: &Value) -> Result<Value> {
+        let Some(job) = self.generation.as_mut() else {
+            return Ok(json!({"running": false}));
+        };
+        let mut bundle = None;
+        let mut done = None;
+        loop {
+            match job.updates.try_recv() {
+                Ok(Event::Activity(status)) => job.status = status,
+                Ok(Event::Diagram(bytes) | Event::Generated(bytes)) => bundle = Some(bytes),
+                Ok(Event::Reviewing) => job.status = "Automatic PR review is running…".into(),
+                Ok(Event::Finished(error, report)) => {
+                    done = Some((error, report));
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    done = Some((Some("Flow generation stopped unexpectedly.".into()), None));
+                    break;
+                }
+            }
+        }
+        let mut snapshot = None;
+        if let Some(bytes) = bundle {
+            let id = {
+                use sha2::{Digest, Sha256};
+                format!("{:x}", Sha256::digest(&bytes))
+            };
+            if board.view_id != id {
+                let mut next = Board::from_review(
+                    board.selection.clone(),
+                    board.review.clone(),
+                    board.pr_metadata.clone(),
+                    Some(&bytes),
+                )?;
+                next.hide_specs = board.hide_specs;
+                snapshot = Some(next.snapshot(request));
+                *board = next;
+            }
+        }
+        let elapsed = job.started.elapsed().as_secs();
+        let status = job.status.clone();
+        if let Some((error, report)) = done {
+            self.generation.take();
+            self.report = report;
+            return Ok(
+                json!({"running": false, "snapshot": snapshot, "error": error, "report": self.report}),
+            );
+        }
+        Ok(
+            json!({"running": true, "snapshot": snapshot, "status": status, "elapsed": elapsed, "model": job.model}),
+        )
+    }
+
+    pub(super) fn start_home(&mut self, request: &Value) -> Value {
+        if self.fetching_home.is_some() {
+            return json!({"loading": true});
+        }
+        let author = request["author"]
+            .as_str()
+            .filter(|author| !author.is_empty())
+            .map(str::to_owned);
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result = match author {
+                Some(author) => home_prs::pull_requests_by_author(&author),
+                None => home_prs::home_pull_requests(),
+            };
+            let _ = send.send(result);
+        });
+        self.fetching_home = Some(receive);
+        json!({"loading": true})
+    }
+
+    pub(super) fn home_status(&mut self) -> Result<Value> {
+        let Some(fetch) = &self.fetching_home else {
+            return Ok(json!({"loading": false}));
+        };
+        let result = match fetch.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return Ok(json!({"loading": true})),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.fetching_home.take();
+                return Ok(json!({"error": "Pull request lookup stopped unexpectedly."}));
+            }
+        };
+        self.fetching_home.take();
+        self.summaries.take();
+        let prs = match result {
+            Ok(prs) => prs,
+            Err(error) => {
+                return Ok(json!({"error": match error {
+                    home_prs::HomePullRequestError::SignInRequired => "Sign in with gh auth login, then refresh.".to_owned(),
+                    home_prs::HomePullRequestError::CliUnavailable => "GitHub CLI is unavailable.".to_owned(),
+                    home_prs::HomePullRequestError::Load(error) => error,
+                }}))
+            }
+        };
+        let mut inputs = Vec::<(Vec<u64>, Arc<home_summaries::Input>)>::new();
+        let mut by_key = HashMap::<String, usize>::new();
+        for pr in &prs {
+            let Some(input) = home_summaries::Input::from_description(&pr.description) else {
+                continue;
+            };
+            let index = *by_key.entry(input.key.clone()).or_insert_with(|| {
+                inputs.push((Vec::new(), Arc::new(input)));
+                inputs.len() - 1
+            });
+            inputs[index].0.push(pr.number);
+        }
+        let state = backend::state_dir();
+        let refs = inputs
+            .iter()
+            .map(|(_, input)| input.clone())
+            .collect::<Vec<_>>();
+        let cached = home_summaries::cached(&state, &refs);
+        let mut ready = Vec::new();
+        let mut missing = Vec::new();
+        for (numbers, input) in inputs {
+            if let Some(summary) = cached.get(&input.key) {
+                ready.extend(numbers.into_iter().map(|number| (number, summary.clone())));
+            } else {
+                missing.push((numbers, input));
+            }
+        }
+        if !missing.is_empty() {
+            let (send, updates) = mpsc::channel();
+            let cancel = Arc::new(AtomicBool::new(false));
+            let worker_cancel = cancel.clone();
+            std::thread::spawn(move || {
+                for batch in missing.chunks(8) {
+                    if worker_cancel.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let inputs = batch
+                        .iter()
+                        .map(|(_, input)| input.clone())
+                        .collect::<Vec<_>>();
+                    let Ok(generated) = home_summaries::generate(&state, &inputs, &worker_cancel)
+                    else {
+                        break;
+                    };
+                    let values = batch
+                        .iter()
+                        .flat_map(|(numbers, input)| {
+                            let summary = generated.get(&input.key);
+                            numbers
+                                .iter()
+                                .filter_map(move |number| Some((*number, summary?.clone())))
+                        })
+                        .collect();
+                    if send.send(values).is_err() {
+                        break;
+                    }
+                }
+            });
+            self.summaries = Some(HomeSummaries { cancel, updates });
+        }
+        Ok(json!({"pull_requests": prs, "summaries": ready, "running": self.summaries.is_some()}))
+    }
+
+    pub(super) fn home_summaries(&mut self) -> Value {
+        let mut ready = Vec::new();
+        if let Some(job) = &self.summaries {
+            loop {
+                match job.updates.try_recv() {
+                    Ok(batch) => ready.extend(batch),
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.summaries.take();
+                        break;
+                    }
+                }
+            }
+        }
+        json!({"summaries": ready, "running": self.summaries.is_some()})
+    }
+}

@@ -50,11 +50,15 @@ def capture(package, output):
         ]
         (conversation / "conversation.jsonl").write_text(
             "".join(json.dumps(message) + "\n" for message in messages), encoding="utf-8")
-        for flags in ([], ["--capture-sidebar-wide"]):
+        resize = os.environ.get("CODE_FLOW_CAPTURE_RESIZE_ONLY")
+        modes = (["--capture-presented-resize" if resize == "presented" else "--capture-sidebar-resize"],) if resize else ([], ["--capture-sidebar-wide"])
+        for flags in modes:
             subprocess.run(
                 [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output), *flags],
                 env=env, check=True, timeout=30,
             )
+        if os.environ.get("CODE_FLOW_CAPTURE_RESIZE_ONLY"):
+            return
         # Windows needs an executable shim. Exercise the real gh entry point with
         # the same pinned fixture metadata used by the GTK screenshot suite.
         source = workspace / "FixtureGitHub.cs"
@@ -107,7 +111,7 @@ def compare(storybook, native, output):
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
                     "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,
-                    "map-options": 178, "full-connections": 178, "branch-picker": 178, "generating": 178,
+                    "full-connections": 178, "branch-picker": 178, "generating": 178,
                     "pull-request-overview": 119, "pull-request-overview-dark": 119}
     for case in ("files", "conversations", "notes", "refresh", "shortcuts", "edit", "evidence", "definition", "sidebar-4k",
                  "middle-drag"):
