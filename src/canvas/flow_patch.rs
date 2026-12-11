@@ -147,8 +147,6 @@ impl FlowPatch {
                 }
                 hunk.paint(base_syntax, head_syntax, &mut syntax);
             }
-            content.push('\n');
-            line += 1;
         }
         Self {
             content,

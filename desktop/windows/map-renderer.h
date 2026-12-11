@@ -19,6 +19,8 @@ __declspec(dllexport) BOOL cf_map_attach(HWND window);
 __declspec(dllexport) void cf_map_begin(HWND window);
 __declspec(dllexport) BOOL cf_map_add_card(HWND window, int id, float x, float y,
     LPCWSTR title, LPCWSTR path, LPCWSTR steps, int approved, int selected, int active);
+// Negative index adds a summary. Non-negative indices identify linked findings.
+__declspec(dllexport) void cf_map_annotate(HWND window, int id, int index, LPCWSTR text);
 __declspec(dllexport) BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int approved);
 __declspec(dllexport) BOOL cf_map_add_folder(HWND window, int id, LPCWSTR name, int heading);
 __declspec(dllexport) void cf_map_set_file_status(HWND window, int id, int status);

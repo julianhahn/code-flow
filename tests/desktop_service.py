@@ -172,6 +172,11 @@ def exercise(binary, workspace):
 
     (review,) = exchange({"op": "resume", "flow_diff": True})
     flow = review["flow_diff"]
+    # Section headings already separate files. Synthetic blank rows would
+    # shift the selected source and all later changed lines.
+    for previous, row in zip(flow["rows"], flow["rows"][1:]):
+        if row.get("kind") == "heading":
+            assert previous["text"] or previous.get("number")
     assert sum(row["kind"] == "heading" for row in flow["rows"]) > 1
     assert flow["rows"][flow["row"]]["file"].endswith("Review.tsx")
     _, cached = exchange(
@@ -222,6 +227,10 @@ def exercise(binary, workspace):
     _, imported = exchange({"op": "resume"}, {"op": "import-flow", "path": str(path), "flow_diff": True,
                              "known_flow": flow["key"]})
     assert imported["items"][0]["title"] == "Read the imported review"
+    assert imported["items"][0]["node"] == 0
+    assert imported["items"][0]["locations"][0] == {
+        "line": 1, "kind": "call", "changed": True, "side": "head"
+    }
     assert imported["routes"][0]["anchor"] == 0
     assert imported["view_id"] != graph["view_id"] and "rows" in imported["flow_diff"]
     reopened, = exchange({"op": "resume"})

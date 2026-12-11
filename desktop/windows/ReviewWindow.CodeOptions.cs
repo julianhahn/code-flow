@@ -31,7 +31,7 @@ sealed partial class ReviewWindow
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         dialog.Controls.Add(layout);
         layout.Controls.Add(new Label { Text = "Code options", Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 18, FontStyle.Bold) }, 0, 0);
+            Font = new Font(ReviewStyle.Body.FontFamily, 18, FontStyle.Bold) }, 0, 0);
 
         var fontRow = Row(0, 77);
         fontRow.Controls.Add(new Label { Text = "Code font size", Dock = DockStyle.Fill,

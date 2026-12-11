@@ -42,7 +42,7 @@ sealed partial class ReviewWindow
         layout.RowStyles.Add(new RowStyle(hasCode ? SizeType.Percent : SizeType.Absolute, hasCode ? 100 : 0));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         dialog.Controls.Add(layout);
-        layout.Controls.Add(new Label { Text = title, Font = new Font("Segoe UI", 18, FontStyle.Bold),
+        layout.Controls.Add(new Label { Text = title, Font = new Font(ReviewStyle.Body.FontFamily, 18, FontStyle.Bold),
             ForeColor = ReviewStyle.Ink, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
         layout.Controls.Add(new Label { Text = description, ForeColor = ReviewStyle.Muted, Dock = DockStyle.Fill,
             Font = hasCode ? ReviewStyle.Mono : ReviewStyle.Body }, 0, 1);

@@ -110,7 +110,32 @@ def capture(package, output):
         capture_progressive(workspace, output / "progressive")
 
 
+def check_review_colors(storybook, native):
+    # A full-window average can hide a completely missing selection or toolbar.
+    tokens = json.loads((Path(__file__).resolve().parents[2] / "desktop/storybook/tokens.json").read_text())
+    checks = [
+        ("linked-findings", "progressive/native-linked-finding", (10, 325, 360, 490), "#21252b"),
+        ("author-pull-requests", "progressive/native-author-inbox", (10, 10, 1910, 52), "#30353e"),
+        ("sidebar", "native-sidebar", (10, 200, 425, 370), tokens["action"]),
+        ("dark", "native-dark", (10, 200, 425, 370), tokens["action"]),
+        ("sidebar", "native-sidebar", (10, 200, 425, 370), tokens["marker"]),
+    ]
+    failures = []
+    for case, capture_name, region, color in checks:
+        rgb = tuple(bytes.fromhex(color[1:]))
+        def count(path):
+            with Image.open(path) as image:
+                return dict((pixel, n) for n, pixel in image.crop(region).convert("RGB").getcolors(100000)).get(rgb, 0)
+        expected = count(storybook / f"code-flow-review--window-fixture-{case}.png")
+        actual = count(native / f"{capture_name}.png")
+        if not expected or actual < expected * 0.60:
+            failures.append(f"{case} {region} {color}: Storybook {expected}px, native {actual}px")
+    if failures:
+        raise SystemExit("Missing review styling: " + ", ".join(failures))
+
+
 def compare(storybook, native, output):
+    check_review_colors(storybook, native)
     inbox_story = storybook / "code-flow-review--window-fixture-author-pull-requests.png"
     inbox_native = native / "progressive" / "native-author-inbox.png"
     with Image.open(inbox_story) as reference, Image.open(inbox_native) as actual:
@@ -163,7 +188,7 @@ def compare(storybook, native, output):
         image = Image.open(native / f"native-{case}.png").convert("RGB")
         # Find the selected card's blue outline inside the map, excluding its toolbar.
         points = [(x, y) for y in range(218, 350) for x in range(10, 440)
-                  if image.getpixel((x, y)) == (7, 90, 182)]
+                  if image.getpixel((x, y)) == (41, 78, 179)]
         if not points:
             raise SystemExit(f"{case}: selected card outline not found")
         return min(x for x, _ in points), min(y for _, y in points)
@@ -186,4 +211,12 @@ if __name__ == "__main__":
     args.output.mkdir(parents=True, exist_ok=True)
     if args.package:
         capture(args.package, args.output)
+        resize = os.environ.get("CODE_FLOW_CAPTURE_RESIZE_ONLY")
+        if resize:
+            count = 83 if resize == "presented" else 52
+            for frame in range(count):
+                with Image.open(args.output / f"native-sidebar-resize-{frame:03}.png") as image:
+                    image.verify()
+            print(f"Verified {count} sidebar frames")
+            sys.exit(0)
     compare(args.storybook, args.native or args.output, args.output)

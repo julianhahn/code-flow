@@ -27,7 +27,7 @@ sealed partial class ReviewWindow
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
         dialog.Controls.Add(layout);
         layout.Controls.Add(new Label { Text = "Browse branches", Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI", 18, FontStyle.Bold) }, 0, 0);
+            Font = new Font(ReviewStyle.Body.FontFamily, 18, FontStyle.Bold) }, 0, 0);
         var query = new TextBox { BorderStyle = BorderStyle.None, AccessibleName = "Find a branch" };
         var queryFrame = Entry(query);
         queryFrame.Dock = DockStyle.Fill;

@@ -114,7 +114,7 @@ sealed partial class ReviewWindow : Form
         }
         MinimumSize = new Size(700, 460);
         AutoScaleMode = AutoScaleMode.Dpi;
-        Font = SystemFonts.MessageBoxFont;
+        Font = ReviewStyle.Body;
         KeyPreview = true;
         BackColor = ReviewStyle.Canvas;
         Controls.Add(workspace);
@@ -123,12 +123,12 @@ sealed partial class ReviewWindow : Form
         SetupRevisionNotice();
         codeSurface.DefinitionRequested += ShowDefinition;
         home.Visible = false;
-        home.BackColor = ReviewStyle.Panel;
-        home.Tag = "panel";
+        home.BackColor = ReviewStyle.Canvas;
+        home.Tag = null;
         home.Padding = new Padding(18);
         overviewLayout = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Padding = new Padding(18, 12, 12, 12), AutoScroll = true };
-        homeTitle.Font = new Font("Segoe UI", 20, FontStyle.Bold);
+        homeTitle.Font = new Font(ReviewStyle.Body.FontFamily, 34, FontStyle.Bold);
         homeTitle.AutoSize = true;
         homeDetail.AutoSize = true;
         overviewLayout.Controls.Add(homeTitle);
@@ -193,7 +193,7 @@ sealed partial class ReviewWindow : Form
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 41));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 31));
-        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 37));
+        reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 39));
         reader.RowStyles.Add(searchHeight);
         reader.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         reader.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
@@ -213,7 +213,7 @@ sealed partial class ReviewWindow : Form
         stepActions.Controls.AddRange(new Control[] { stepPosition, Compact("↑", 32, () => MoveStep(-1)), Compact("↓", 32, () => MoveStep(1)) });
         stepBar.Controls.Add(stepActions);
         reader.Controls.Add(stepBar, 0, 0);
-        heading.Font = new Font("Segoe UI", 18, FontStyle.Bold);
+        heading.Font = new Font(ReviewStyle.Body.FontFamily, 18, FontStyle.Bold);
         heading.Margin = new Padding(13, 0, 10, 0);
         heading.AutoEllipsis = true;
         heading.TextAlign = ContentAlignment.MiddleLeft;
@@ -284,12 +284,17 @@ sealed partial class ReviewWindow : Form
         approve.Enabled = false;
         steps.Enabled = false;
         heading.Text = "Open a pull request or branch";
+        foreach (var panel in new Control[] {stepBar, pathBar, nav, heading, details, mapActions})
+            panel.Tag = "panel";
+        boxLabel.Tag = "overview-accent";
+        ReviewStyle.Apply(this);
+        StylePullRequestList();
         Shown += (sender, e) => {
             body.Panel1MinSize = 230;
             body.Panel2MinSize = 200;
             body.SplitterDistance = Math.Max(230, Math.Min(body.Width - 204, (int)(body.Width * 0.48)));
             side.Panel1MinSize = 440;
-            side.Panel2MinSize = 225;
+            side.Panel2MinSize = 248;
             if (captureDirectory == null && !args.Contains("--desktop-smoke")) watchRevision.Start();
             // Creating the HWND initializes the GPU surface before the first response.
             var mapHandle = surface.Handle;
@@ -299,7 +304,7 @@ sealed partial class ReviewWindow : Form
             var diffHandle = codeSurface.Handle;
             codeSurface.Visible = codeSurface.Available;
             diff.Visible = !codeSurface.Available;
-            side.SplitterDistance = Math.Max(350, (int)(side.Width * 0.775));
+            side.SplitterDistance = Math.Max(side.Panel1MinSize, Math.Min(side.Width - side.Panel2MinSize - side.SplitterWidth, (int)(side.Width * 0.775)));
             if (args.Contains("--desktop-smoke") && !VerifyWindowIcon()) {
                 Environment.ExitCode = 1;
                 Close();
@@ -339,8 +344,8 @@ sealed partial class ReviewWindow : Form
                     Approve(); break;
                 case Keys.Left: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; Navigate(-1, e.Control ? "flow" : "box"); break;
                 case Keys.Right: if (codeSurface.ContainsFocus || diff.ContainsFocus) return; Navigate(1, e.Control ? "flow" : "box"); break;
-                case Keys.Up: if (diff.ContainsFocus) return; MoveStep(-1); break;
-                case Keys.Down: if (diff.ContainsFocus) return; MoveStep(1); break;
+                case Keys.K: case Keys.Up: if (diff.ContainsFocus) return; MoveStep(-1); break;
+                case Keys.J: case Keys.Down: if (diff.ContainsFocus) return; MoveStep(1); break;
                 default: return;
             }
             e.SuppressKeyPress = true;
@@ -642,6 +647,18 @@ sealed partial class ReviewWindow : Form
     {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new ReviewWindow(args));
+        int capture = Array.IndexOf(args, "--capture-review");
+        if (capture < 0 || capture + 1 >= args.Length) {
+            Application.Run(new ReviewWindow(args));
+            return;
+        }
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        try {
+            Application.Run(new ReviewWindow(args));
+        } catch (Exception error) {
+            Directory.CreateDirectory(args[capture + 1]);
+            File.WriteAllText(Path.Combine(args[capture + 1], "failure.txt"), error.ToString());
+            Environment.ExitCode = 1;
+        }
     }
 }

@@ -20,15 +20,37 @@ sealed partial class ReviewWindow
         evidenceItems.Clear();
         if (!surface.Available || folder != null) return;
         var cards = new List<MapSurface.Card>();
+        var findings = reviewReport == null ? new object[0] : ArrayField(reviewReport, "findings");
+        key += "|" + reportRevision;
         for (int id = 0; id < items.Count; id++) {
             var item = items[id];
             if (Field(item, "kind") != "box" || !Equals(Value(item, "group"), activeFlow)) continue;
-            cards.Add(new MapSurface.Card {
+            var locations = ArrayField(item, "locations");
+            string summary = Field(item, "summary");
+            var labels = ArrayField(item, "steps").Select(Convert.ToString).ToArray();
+            bool repeated = labels.Length == 1 && string.Equals(summary.TrimEnd('.'), labels[0].TrimEnd('.'), StringComparison.OrdinalIgnoreCase);
+            if (summary.Length > 0) {
+                for (int step = 0; step < Math.Min(locations.Length, labels.Length); ++step) {
+                    var anchor = (Dictionary<string, object>)locations[step];
+                    bool old = Field(anchor, "side") == "base";
+                    string sign = Equals(Value(anchor, "changed"), true) ? (old ? "−" : "+") : old ? "Base L" : "L";
+                    labels[step] = sign + Field(anchor, "line") + "  " + Field(anchor, "kind") + "   " + labels[step];
+                }
+            }
+            var card = new MapSurface.Card {
                 Id = id, Title = Field(item, "title"), Path = Field(item, "path").Split('/').Last(),
                 Group = Convert.ToInt32(Value(item, "group")), Depth = Convert.ToInt32(Value(item, "depth")),
-                Column = Convert.ToInt32(Value(item, "column")), Steps = ArrayField(item, "steps").Select(Convert.ToString).ToArray(),
+                Column = Convert.ToInt32(Value(item, "column")), Steps = labels, Summary = repeated ? "" : summary,
                 Approved = Equals(Value(item, "approved"), true)
-            });
+            };
+            for (int i = 0; i < findings.Length; i++) {
+                var finding = (Dictionary<string,object>)findings[i];
+                var location = Value(finding, "target") as Dictionary<string,object>;
+                if (location != null && Equals(Value(location, "flow"), activeFlow) &&
+                    Value(item, "node") != null && Equals(Value(location, "node"), Value(item, "node")))
+                    card.Findings.Add(i, Field(finding, "title") + " →");
+            }
+            cards.Add(card);
         }
         var entries = ArrayField(data, "evidence").Cast<Dictionary<string, object>>();
         int slot = 0;
@@ -73,6 +95,13 @@ sealed partial class ReviewWindow
             return;
         }
         if (hit.Card < 0 || hit.Card >= items.Count) return;
+        if (hit.Approval == 3) {
+            if (reviewReport == null) return;
+            if (side.Panel2Collapsed) ToggleChat();
+            else ShowSidebar("Chat");
+            OpenFinding(hit.Step);
+            return;
+        }
         bool evidence = evidenceItems.Contains(hit.Card);
         if (evidence && (hit.Approval == 2 || ModifierKeys == Keys.Control || ModifierKeys == Keys.Shift)) {
             int position = evidenceItems.IndexOf(hit.Card);

@@ -8,6 +8,7 @@ sealed partial class ReviewWindow
     readonly Timer generationTimer = new Timer { Interval = 220 };
     bool generationStarting, openProgressiveFlow;
     Control reviewFindings;
+    int reportRevision;
     Dictionary<string, object> reviewReport;
 
     const string GenerateDiagramsLabel = "Generate diagrams";
@@ -30,6 +31,7 @@ sealed partial class ReviewWindow
         generationNotice = "";
         UpdateFlowNotice();
         reviewReport = null;
+        ++reportRevision;
         if (reviewFindings != null) reviewFindings.Dispose();
         reviewFindings = null;
     }
@@ -83,7 +85,18 @@ sealed partial class ReviewWindow
         generationNotice = Field(data, "error");
         UpdateFlowNotice();
         reviewReport = Value(data, "report") as Dictionary<string, object>;
+        ++reportRevision;
+        if (visualState != null) RenderMap(visualState);
         ShowAutomaticFindings();
+    }
+
+    void OpenFinding(int number)
+    {
+        SendReview(Request("open-review-finding", "finding", number), () => {
+            if (reviewFindings == null || reviewFindings.IsDisposed) return;
+            var target = reviewFindings.Controls.Cast<Control>().FirstOrDefault(c => Equals(c.Tag, number));
+            if (target != null) conversation.ScrollControlIntoView(target);
+        });
     }
 
     void ShowAutomaticFindings()
@@ -92,7 +105,12 @@ sealed partial class ReviewWindow
         reviewFindings = null;
         if (reviewReport == null) return;
         var panel = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false };
-        var section = OverviewText("Automatic PR review", ReviewStyle.Bold, "panel", 8);
+        panel.Padding = new Padding(12, 8, 0, 0);
+        panel.Paint += (sender, e) => {
+            using (var stripe = new System.Drawing.SolidBrush(ReviewStyle.Marker))
+                e.Graphics.FillRectangle(stripe, 0, 0, 3, panel.Height);
+        };
+        var section = OverviewText("Automatic PR review", ReviewStyle.Bold, "overview-title", 8);
         panel.Controls.Add(section);
         var findings = ArrayField(reviewReport, "findings").OfType<Dictionary<string, object>>().ToArray();
         for (int i = 0; i < findings.Length; i++) {
@@ -100,11 +118,13 @@ sealed partial class ReviewWindow
             var finding = findings[i];
             var title = Field(finding, "title");
             if (Value(finding, "target") != null) {
-                panel.Controls.Add(Button(title + " →", () => SendReview(Request("open-review-finding", "finding", number))));
+                var jump = Button(title + " →", () => OpenFinding(number));
+                jump.Tag = number;
+                panel.Controls.Add(jump);
             } else {
                 panel.Controls.Add(OverviewText(title, ReviewStyle.Bold, "panel", 4));
             }
-            panel.Controls.Add(OverviewText(Field(finding, "detail"), ReviewStyle.Body, "panel", 12));
+            panel.Controls.Add(OverviewText(Field(finding, "detail"), ReviewStyle.Body, "overview-body", 12));
         }
         panel.Controls.Add(OverviewText(Field(reviewReport, "summary"), ReviewStyle.Body, "overview-muted", 12));
         reviewFindings = panel;

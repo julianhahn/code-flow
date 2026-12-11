@@ -258,9 +258,27 @@ impl Board {
             Item::Node { group, node } => {
                 let flow = self.flow.as_ref().unwrap();
                 let card = &flow.graphs[group].as_ref().unwrap().nodes[node];
-                let key = &flow.box_reviews[group][node].key;
+                let review = &flow.box_reviews[group][node];
+                let key = &review.key;
+                let locations: Vec<_> = card
+                    .anchors
+                    .iter()
+                    .map(|anchor| {
+                        let old = anchor.side == "base";
+                        let change = review.file.and_then(|file| {
+                            let patch = &self.patches[file];
+                            review
+                                .rows
+                                .iter()
+                                .find(|&&row| patch.source_line(row, old) == Some(anchor.line))
+                        });
+                        json!({"line": anchor.line, "kind": anchor.kind, "side": anchor.side,
+                        "changed": change.is_some()})
+                    })
+                    .collect();
                 json!({"title": card.title, "path": card.file, "summary": card.summary,
-                    "flow": flow.titles[group], "group": group, "depth": card.depth, "column": card.sequence,
+                    "flow": flow.titles[group], "group": group, "node": node,
+                    "locations": locations, "depth": card.depth, "column": card.sequence,
                     "steps": card.anchors.iter().map(|anchor| anchor.show.as_str()).collect::<Vec<_>>(),
                     "approved": self.session.approved_boxes.borrow().contains(key), "kind": "box"})
             }
@@ -600,7 +618,12 @@ impl Board {
             .items
             .iter()
             .filter(|&&item| {
-                matches!(item, Item::Node { .. }) && self.metadata(item)["approved"] == true
+                if let Item::Node { group, node } = item {
+                    let key = &self.flow.as_ref().unwrap().box_reviews[group][node].key;
+                    self.session.approved_boxes.borrow().contains(key)
+                } else {
+                    false
+                }
             })
             .count();
         let boxes = self

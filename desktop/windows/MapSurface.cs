@@ -40,10 +40,14 @@ sealed class MapSurface : Control
     [DllImport(Library)] static extern Hit cf_map_hit(IntPtr window, float x, float y);
     [DllImport(Library)] static extern void cf_map_theme(IntPtr window, bool dark);
 
+    [DllImport(Library, CharSet = CharSet.Unicode)]
+    static extern void cf_map_annotate(IntPtr window, int id, int index, string text);
+
     public sealed class Card
     {
         public int Id, Group, Column, Depth;
-        public string Title, Path, FolderColumn, Status;
+        public string Title, Path, FolderColumn, Status, Summary;
+        public readonly Dictionary<int, string> Findings = new Dictionary<int, string>();
         public string[] Steps;
         public bool Approved, Evidence, Selectable;
         public int Changed;
@@ -53,6 +57,18 @@ sealed class MapSurface : Control
     {
         public int From, To, Kind, Anchor;
         public string Caption;
+    }
+
+    internal bool ClickFinding(int index)
+    {
+        for (int y = 0; y < Height; y += 4) {
+            var hit = cf_map_hit(Handle, 60, y);
+            if (hit.Approval == 3 && hit.Step == index) {
+                Picked(hit);
+                return true;
+            }
+        }
+        return false;
     }
 
     public void ShowAllConnections(bool full)
@@ -101,7 +117,7 @@ sealed class MapSurface : Control
         revision = null;
         if (Available) {
             cf_map_theme(Handle, SystemColors.Window.GetBrightness() < 0.45f);
-            cf_map_zoom(Handle, 0, 0, 0.9f);
+            cf_map_zoom(Handle, 0, 0, .85f);
             NotifyZoom();
         }
     }
@@ -169,7 +185,7 @@ sealed class MapSurface : Control
         if (revision != key) {
             if (showingFolders) {
                 showingFolders = false;
-                cf_map_reset_camera(Handle, .9f);
+                cf_map_reset_camera(Handle, .85f);
                 NotifyZoom();
             }
             revision = key;
@@ -179,6 +195,10 @@ sealed class MapSurface : Control
                     string.Join("\n", card.Steps), card.Approved ? 1 : 0);
                 else cf_map_add_card(Handle, card.Id, 0, 0, card.Title, card.Path,
                     string.Join("\n", card.Steps), card.Approved ? 1 : 0, 0, -1);
+                if (!String.IsNullOrWhiteSpace(card.Summary))
+                    cf_map_annotate(Handle, card.Id, -1, card.Summary);
+                foreach (var finding in card.Findings)
+                    cf_map_annotate(Handle, card.Id, finding.Key, finding.Value);
             }
             float left = 5;
             foreach (var group in cards.Where(card => !card.Evidence).GroupBy(card => card.Group)) {
@@ -194,7 +214,7 @@ sealed class MapSurface : Control
                     }
                     top += height + 88;
                 }
-                left += 430 * columns.Count;
+                left += 462 * columns.Count - 32;
             }
             evidenceStart = left;
             evidenceCards = cards.Where(card => card.Evidence).ToList();

@@ -103,7 +103,7 @@ sealed partial class ReviewWindow
             FilterPullRequests();
             if (shownPullRequests.Length != 3 || !StartsStack(1) ||
                 pullRequestGrid.Rows[1].Height <= pullRequestGrid.Rows[0].Height ||
-                pullRequestGrid.Width > 1040)
+                pullRequestGrid.Width > 1080)
                 throw new InvalidOperationException("The saved inbox fixture did not render as a bounded, grouped list.");
             int usableSummaryWidth = pullRequestGrid.Columns[0].Width - 44 - 16 - 24 - 255;
             int longSummaryHeight = TextRenderer.MeasureText(pullRequestSummaries["41"], InboxSummaryFont,
@@ -147,7 +147,7 @@ sealed partial class ReviewWindow
                 if (!generationTimer.Enabled || !items.Any(item => Field(item, "kind") == "box")) return;
                 if (generatedOverview == null || Field(generatedOverview, "what") != "Reviewers can publish a prepared draft.") return;
                 if (reviewReport != null) throw new InvalidOperationException("Review started before the second flow was ready.");
-                var action = pullRequestOverview.Controls[0].Controls[0].Controls.OfType<ReviewButton>()
+                var action = pullRequestOverview.Controls[0].Controls.OfType<ReviewButton>()
                     .Single(button => button.Text == "Review by flow");
                 CaptureWindow("pr-flow-plan");
                 action.PerformClick();
@@ -170,13 +170,19 @@ sealed partial class ReviewWindow
             case 4:
                 if (!path.Text.EndsWith("publish.ts")) return;
                 CaptureWindow("linked-finding");
+                if (!surface.ClickFinding(0))
+                    throw new InvalidOperationException("The generated map has no clickable finding row.");
+                stage++;
+                break;
+            case 5:
+                if (!path.Text.EndsWith("publish.ts")) throw new InvalidOperationException("The map finding lost the selected source.");
                 ShowOverview(false);
                 CaptureWindow("pr-flow-plan-complete");
                 OpenFlowReview();
                 dragStart = frame;
                 stage++;
                 break;
-            case 5:
+            case 6:
                 int tick = frame - dragStart;
                 side.SplitterDistance = (int)(side.Width * (.775 - Math.Min(tick, 10) * .029));
                 if (tick == 11) {

@@ -5,31 +5,54 @@ using System.Windows.Forms;
 
 static class ReviewStyle
 {
-    internal static Color Canvas = Color.FromArgb(242, 244, 246);
-    internal static Color Panel = Color.White;
-    internal static Color Ink = Color.FromArgb(25, 37, 52);
-    internal static Color Line = Color.FromArgb(182, 195, 210);
-    internal static Color Accent = Color.FromArgb(7, 90, 182);
-    internal static Color Selected = Color.FromArgb(230, 240, 252);
-    internal static Color Muted = Color.FromArgb(62, 82, 106);
-    internal static Font Mono = new Font("Consolas", 9);
-    internal static Font Body = new Font("Segoe UI", 9);
-    internal static Font Bold = new Font("Segoe UI", 9, FontStyle.Bold);
+    internal static Color Canvas, Panel, Ink, Line, Accent, Selected, Muted, ActionColor, Marker;
+    internal static readonly Color Mast = ColorTranslator.FromHtml("#21252b");
+    internal static readonly Color Field = ColorTranslator.FromHtml("#30353e");
+    internal static readonly Color FieldLine = ColorTranslator.FromHtml("#60656d");
+    internal static readonly Font Mono = new Font("Consolas", 9.5f);
+    internal static readonly Font Body = new Font("Arial", 10.5f);
+    internal static readonly Font Bold = new Font("Arial", 10.5f, FontStyle.Bold);
+    static readonly System.Collections.Generic.Dictionary<string,object> Tokens;
+
+    static ReviewStyle()
+    {
+        using (var stream = typeof(ReviewStyle).Assembly.GetManifestResourceStream("CodeFlow.Tokens.json"))
+        using (var reader = new System.IO.StreamReader(stream))
+            Tokens = new System.Web.Script.Serialization.JavaScriptSerializer()
+                .Deserialize<System.Collections.Generic.Dictionary<string,object>>(reader.ReadToEnd());
+        Theme(true);
+    }
 
     internal static void Theme(bool light)
     {
-        Canvas = ColorTranslator.FromHtml(light ? "#F2F4F6" : "#171D26");
-        Panel = ColorTranslator.FromHtml(light ? "#FFFFFF" : "#202A35");
-        Ink = ColorTranslator.FromHtml(light ? "#192534" : "#E4EDF7");
-        Line = ColorTranslator.FromHtml(light ? "#B6C3D2" : "#535F72");
-        Accent = ColorTranslator.FromHtml(light ? "#075AB6" : "#8BC0FF");
-        Selected = ColorTranslator.FromHtml(light ? "#E6F0FC" : "#263D58");
-        Muted = ColorTranslator.FromHtml(light ? "#3E526A" : "#B7C8DB");
+        var dark = (System.Collections.Generic.Dictionary<string,object>)Tokens["dark"];
+        Func<string,Color> color = key => ColorTranslator.FromHtml((string)
+            (!light && dark.ContainsKey(key) ? dark[key] : Tokens[key]));
+        Canvas = color("canvas");
+        Panel = color("panel");
+        Ink = color("ink");
+        Line = color("line");
+        Accent = color("accent");
+        Selected = color("selected");
+        Muted = color("muted");
+        ActionColor = color("action");
+        Marker = color("marker");
+    }
+
+    internal static bool IsCommand(Control control)
+    {
+        for (var c = control; c != null; c = c.Parent)
+            if (Equals(c.Tag, "command")) return true;
+        return false;
     }
 
     internal static void Apply(Control control)
     {
         if (control is ReviewButton) control.Invalidate();
+        else if (IsCommand(control)) {
+            control.ForeColor = Color.White;
+            control.BackColor = control is TextBox || control is ComboBox ? Field : Mast;
+        }
         else {
             string tag = control.Tag as string;
             bool overview = tag != null && tag.StartsWith("overview-", StringComparison.Ordinal);
@@ -40,8 +63,8 @@ static class ReviewStyle
                 tag == "overview-removed" || tag == "overview-stat-removed"
                     ? ColorTranslator.FromHtml(light ? "#A13636" : "#FFA2A2") : Ink;
             control.BackColor = tag == "selected" ? Selected :
-                tag != null && tag.StartsWith("overview-stat", StringComparison.Ordinal) ? Canvas : overview ? Panel :
-                Equals(control.Tag, "panel") || control is TextBox || control is RichTextBox || control is ComboBox ||
+                overview ? Canvas :
+                Equals(control.Tag, "panel") || (control is Label && control.Parent != null && Equals(control.Parent.Tag, "panel")) || control is TextBox || control is RichTextBox || control is ComboBox ||
                 control is TabControl || control is TabPage || control is TreeView ? Panel : Canvas;
         }
         foreach (Control child in control.Controls) Apply(child);
@@ -79,12 +102,14 @@ sealed class ReviewButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Color fill = Primary ? Color.FromArgb(7, 90, 182) : hovered && Enabled ? ReviewStyle.Selected : ReviewStyle.Panel;
-        Color ink = Primary ? Color.White : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted;
+        bool command = ReviewStyle.IsCommand(this);
+        Color fill = Primary ? ReviewStyle.ActionColor : command ? (hovered ? ReviewStyle.FieldLine : ReviewStyle.Field) : hovered && Enabled ? ReviewStyle.Selected : ReviewStyle.Panel;
+        Color ink = Primary || command ? Color.White : SelectedTab ? ReviewStyle.Accent : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted;
         e.Graphics.Clear(Parent != null ? Parent.BackColor : ReviewStyle.Canvas);
         if (Tab) {
             TextRenderer.DrawText(e.Graphics, Text, SelectedTab ? ReviewStyle.Bold : Font, ClientRectangle,
-                ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+                ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix |
+                TextFormatFlags.NoPadding);
             if (SelectedTab) {
                 using (var stripe = new SolidBrush(ReviewStyle.Accent)) e.Graphics.FillRectangle(stripe, 0, Height - 3, Width, 3);
             }
@@ -93,7 +118,7 @@ sealed class ReviewButton : Button
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var shape = ReviewStyle.Outline(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), e.Graphics.DpiX / 16))
         using (var paint = new SolidBrush(fill))
-        using (var line = new Pen(Primary || Focused ? ReviewStyle.Accent : ReviewStyle.Line))
+        using (var line = new Pen(Focused ? ReviewStyle.Marker : command ? ReviewStyle.FieldLine : Primary ? ReviewStyle.ActionColor : ReviewStyle.Line))
         {
             e.Graphics.FillPath(paint, shape);
             e.Graphics.DrawPath(line, shape);
@@ -158,8 +183,8 @@ sealed class ReviewEntry : Panel
         e.Graphics.Clear(Parent != null ? Parent.BackColor : ReviewStyle.Canvas);
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var shape = ReviewStyle.Outline(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), e.Graphics.DpiX / 16))
-        using (var fill = new SolidBrush(ReviewStyle.Panel))
-        using (var line = new Pen(ReviewStyle.Line))
+        using (var fill = new SolidBrush(ReviewStyle.IsCommand(this) ? ReviewStyle.Field : ReviewStyle.Panel))
+        using (var line = new Pen(ReviewStyle.IsCommand(this) ? ReviewStyle.FieldLine : ReviewStyle.Line))
         {
             e.Graphics.FillPath(fill, shape);
             e.Graphics.DrawPath(line, shape);
@@ -188,12 +213,13 @@ sealed class ReviewPicker : ComboBox
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        e.Graphics.Clear(ReviewStyle.Panel);
+        bool command = ReviewStyle.IsCommand(this);
+        e.Graphics.Clear(command ? ReviewStyle.Field : ReviewStyle.Panel);
         var text = new Rectangle(0, 0, Math.Max(0, Width - 24), Height);
-        TextRenderer.DrawText(e.Graphics, Text, Font, text, Enabled ? ReviewStyle.Ink : ReviewStyle.Muted,
+        TextRenderer.DrawText(e.Graphics, Text, Font, text, command ? Color.White : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         float x = Width - 10, y = Height / 2f - 1;
-        using (var ink = new Pen(ReviewStyle.Ink, 1.5f)) {
+        using (var ink = new Pen(command ? Color.White : ReviewStyle.Ink, 1.5f)) {
             e.Graphics.DrawLine(ink, x - 4, y - 1, x, y + 3);
             e.Graphics.DrawLine(ink, x, y + 3, x + 4, y - 1);
         }

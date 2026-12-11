@@ -58,10 +58,10 @@ sealed partial class ReviewWindow
 
     void SetupHeader()
     {
-        chrome = new TableLayoutPanel { Dock = DockStyle.Top, Height = 178, RowCount = 5,
+        chrome = new TableLayoutPanel { Dock = DockStyle.Top, Height = 187, RowCount = 5,
             ColumnCount = 1, Padding = new Padding(10, 10, 4, 5), Margin = Padding.Empty };
-        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
-        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
+        chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         chrome.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Controls.Add(chrome);
@@ -97,7 +97,10 @@ sealed partial class ReviewWindow
         sidebarButton.AccessibleName = "Toggle review sidebar";
         Fill(command, sidebarButton, 4);
         Fill(command, Button("?", ShowHelp), 5);
+        command.Tag = "command";
+        command.Padding = new Padding(8, 4, 0, 4);
         chrome.Controls.Add(command, 0, 0);
+        ReviewStyle.Apply(command);
 
         var meta = Row(0, 223, 100);
         revision.Font = ReviewStyle.Mono;
@@ -143,7 +146,7 @@ sealed partial class ReviewWindow
         context.Controls.Add(generateArea, 3, 0);
         chrome.Controls.Add(context, 0, 2);
 
-        var flows = flowControls = Row(84, 359, 96, 67, 0, 200, 104, 96, 110);
+        var flows = flowControls = Row(84, 359, 112, 75, 0, 200, 127, 110, 110);
         flowNumber.Font = ReviewStyle.Bold;
         flowNumber.AutoSize = false;
         flowNumber.Dock = DockStyle.Top;
@@ -176,13 +179,18 @@ sealed partial class ReviewWindow
         chrome.Controls.Add(flowNotice, 0, 4);
         flowNotice.Font = ReviewStyle.Body;
         flowNotice.Tag = "panel";
+        flowNotice.Padding = new Padding(12, 2, 6, 1);
+        flowNotice.Paint += (sender, e) => {
+            using (var mark = new SolidBrush(ReviewStyle.Marker))
+                e.Graphics.FillRectangle(mark, 0, 0, 3, flowNotice.Height);
+        };
         flowNotice.Visible = false;
         flows.Resize += (sender, e) => {
             var width = flows.ClientSize.Width;
-            SizeFlowPicker();
             flows.ColumnStyles[5].Width = width < 1070 ? 135 : 200;
-            flows.ColumnStyles[6].Width = width < 940 ? 0 : 104;
-            flows.ColumnStyles[7].Width = width < 850 ? 0 : 96;
+            flows.ColumnStyles[6].Width = width < 940 ? 0 : 127;
+            flows.ColumnStyles[7].Width = width < 850 ? 0 : 110;
+            SizeFlowPicker();
         };
         workspace.BringToFront();
     }
@@ -228,7 +236,7 @@ sealed partial class ReviewWindow
         bool multipleFlows = !showingFolderMap && flowStarts.Count > 1;
         flowNumber.Visible = nextFlow.Visible = multipleFlows;
         flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
-        flowControls.ColumnStyles[2].Width = multipleFlows ? 96 : 0;
+        flowControls.ColumnStyles[2].Width = multipleFlows ? 112 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
         folderAction.Text = showingFolderMap ? "Back to flow" : "Back to folders";
         folderAction.Enabled = !showingFolderMap || flowStarts.Count != 0;
@@ -238,7 +246,10 @@ sealed partial class ReviewWindow
     void SizeFlowPicker()
     {
         int claimed = TextRenderer.MeasureText(flowPicker.Text, ReviewStyle.Mono).Width + 52;
-        int available = Math.Max(164, flowControls.ClientSize.Width - 645);
+        int occupied = flowControls.ColumnStyles.Cast<ColumnStyle>()
+            .Where((style, index) => index != 1 && style.SizeType == SizeType.Absolute)
+            .Sum(style => (int)style.Width);
+        int available = Math.Max(110, flowControls.ClientSize.Width - occupied);
         flowControls.ColumnStyles[1].Width = Math.Min(Math.Min(359, available), Math.Max(195, claimed));
     }
 
@@ -337,7 +348,7 @@ sealed partial class ReviewWindow
         var height = flowNotice.Visible ? 32 : 0;
         if (chrome.RowStyles[4].Height != height) chrome.RowStyles[4].Height = height;
         var baseHeight = home.Visible
-            ? (contextRow.Visible ? 119 : 77) : 178;
+            ? (contextRow.Visible ? 128 : 82) : 187;
         if (chrome.Height != baseHeight + height) chrome.Height = baseHeight + height;
     }
 

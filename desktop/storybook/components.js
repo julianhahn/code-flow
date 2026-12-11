@@ -76,7 +76,7 @@ export const flowBar = (fixture = false) => node("div", "bar flow-bar", fixture 
   grow(), fixture ? progress(1, 2) : progress(), button("Back to folders"), button("Flow details"));
 export const mapToolbar = (fixture = false) => node("header", "bar map-toolbar",
   node("strong", "grow", "Flow map"),
-  button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"),
+  button("← Back"), button("Next →"), button("−"), button("85%"), button("+"), button("Fit"),
   fixture ? button("List") : []);
 export const connectedMap = () => node("section", "board", node("div", "connector", node("i", "")),
   node("div", "placed first", mapCard(card, true)), node("div", "placed second", mapCard(nextCard)));
@@ -455,6 +455,8 @@ export function fixtureLinkedFindings(wide = false) {
   view.querySelector(".publish-first").replaceChildren(mapCard({
     title: "Confirm publication", path: "publish.ts", activeStep: 0, steps: ["Apply the change"],
   }, true));
+  const finding = button("Keep the draft after failed publication. →", "map-finding");
+  view.querySelector(".publish-first .card").append(finding);
   view.querySelector(".publish-second").remove();
   view.querySelector(".publish-connection").remove();
   view.querySelector(".step-header h1").textContent = "Apply the change";

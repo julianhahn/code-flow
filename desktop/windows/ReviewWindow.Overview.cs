@@ -10,7 +10,9 @@ sealed partial class ReviewWindow
     readonly Panel pullRequestOverview = new Panel {
         Dock = DockStyle.Fill, Visible = false, Padding = new Padding(16), AutoScroll = true
     };
-    static readonly Font OverviewBody = new Font(ReviewStyle.Body.FontFamily, 11);
+    static readonly Font OverviewBody = new Font(ReviewStyle.Body.FontFamily, 14);
+    static readonly Font OverviewSection = new Font(ReviewStyle.Body.FontFamily, 18, FontStyle.Bold);
+    static readonly Font OverviewLabel = new Font(ReviewStyle.Body.FontFamily, 12, FontStyle.Bold);
     FlowLayoutPanel overviewLayout;
     Button overviewAction;
     string reviewRevision;
@@ -21,6 +23,11 @@ sealed partial class ReviewWindow
 
     void SetupOverviewGeneration()
     {
+        pullRequestOverview.ClientSizeChanged += (sender, e) => {
+            int sideInset = Math.Max(16, (pullRequestOverview.ClientSize.Width - 1090) / 2);
+            var inset = new Padding(sideInset, 38, sideInset, 24);
+            if (pullRequestOverview.Padding != inset) pullRequestOverview.Padding = inset;
+        };
         overviewTimer.Tick += (sender, e) => {
             if (busy) return;
             var key = overviewKey;
@@ -65,8 +72,8 @@ sealed partial class ReviewWindow
         if (!pullRequestOverview.Visible) return;
         pullRequestOverview.Hide();
         home.Padding = new Padding(18);
-        home.Tag = "panel";
-        home.BackColor = ReviewStyle.Panel;
+        home.Tag = null;
+        home.BackColor = ReviewStyle.Canvas;
         overviewLayout.Show();
         overviewAction.Text = "Back to overview";
         ((ReviewButton)overviewAction).Primary = false;
@@ -100,43 +107,43 @@ sealed partial class ReviewWindow
     void PullRequestCard(Dictionary<string, object> pr)
     {
         while (pullRequestOverview.Controls.Count != 0) pullRequestOverview.Controls[0].Dispose();
-        var card = new ReviewEntry { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(28), Tag = "panel" };
         var content = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Tag = "panel" };
-        card.Controls.Add(content);
-        pullRequestOverview.Controls.Add(card);
+            WrapContents = false };
+        content.SuspendLayout();
+        pullRequestOverview.Controls.Add(content);
         string checks = Field(pr, "checks");
         string decision = Field(pr, "decision");
         content.Controls.Add(OverviewText("PULL REQUEST  #" + Field(visualState, "pr"), ReviewStyle.Bold, "overview-accent", 10));
-        content.Controls.Add(OverviewText(Field(pr, "title"), homeTitle.Font, "panel", 15));
+        content.Controls.Add(OverviewText(Field(pr, "title"), homeTitle.Font, "overview-title", 15));
         string purpose = generatedOverview == null ? Field(pr, "purpose") : Field(generatedOverview, "what");
         if (purpose.Length != 0) {
-            content.Controls.Add(OverviewText("What changes", ReviewStyle.Bold, "overview-muted", 5));
-            content.Controls.Add(OverviewText(purpose, OverviewBody, "panel", 14));
+            content.Controls.Add(OverviewText("What changes", OverviewLabel, "overview-title", 5));
+            content.Controls.Add(OverviewText(purpose, OverviewBody, "overview-body", 14));
         }
 
         if (generatedOverview != null) {
             foreach (var path in ArrayField(generatedOverview, "paths").OfType<Dictionary<string, object>>())
                 content.Controls.Add(OverviewBadge(Field(path, "from") + "  →  " + Field(path, "to"), "overview-stats", 8));
             foreach (string key in new[] { "where_changed", "who", "how" })
-                content.Controls.Add(OverviewText(Field(generatedOverview, key), OverviewBody, "panel", 5));
+                content.Controls.Add(OverviewText(Field(generatedOverview, key), OverviewBody, "overview-body", 5));
             foreach (var detail in ArrayField(generatedOverview, "details").OfType<string>())
                 content.Controls.Add(OverviewText("• " + detail, ReviewStyle.Body, "overview-muted", 5));
         } else if (!string.IsNullOrEmpty(overviewStatus)) {
             content.Controls.Add(OverviewText(overviewStatus, ReviewStyle.Body, "overview-muted", 8));
         }
 
-        content.Controls.Add(OverviewBadge(Field(pr, "state") + " · " + decision,
-            decision == "Changes requested" ? "overview-stat-removed" : "overview-stats", 12));
-        content.Controls.Add(OverviewText(Field(pr, "source") + " → " + Field(pr, "target"),
-            ReviewStyle.Mono, "overview-muted", 12));
-        content.Controls.Add(OverviewBadge(checks,
-            checks == "Checks: no failures" ? "overview-stat-added" : "overview-stats", 16));
+        var metadata = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+        metadata.Controls.Add(OverviewBadge(Field(pr, "state") + " · " + decision,
+            decision == "Changes requested" ? "overview-stat-removed" : "overview-stats", 0));
+        metadata.Controls.Add(OverviewText(Field(pr, "source") + " → " + Field(pr, "target"),
+            ReviewStyle.Mono, "overview-muted", 0));
+        metadata.Controls.Add(OverviewBadge(checks,
+            checks == "Checks: no failures" ? "overview-stat-added" : "overview-stats", 0));
+        content.Controls.Add(metadata);
         if (Value(pr, "files") != null) {
             var stats = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12), Margin = new Padding(0, 0, 0, 18), Tag = "overview-stats" };
+                Padding = new Padding(0, 14, 0, 14), Margin = new Padding(0, 0, 0, 18), Tag = "overview-stats" };
             foreach (var stat in new[] {
                 OverviewText(OverviewCount(pr, "files") + " changed files", ReviewStyle.Bold, "overview-stats", 0),
                 OverviewText("+" + OverviewCount(pr, "additions") + " added", ReviewStyle.Bold, "overview-stat-added", 0),
@@ -145,13 +152,19 @@ sealed partial class ReviewWindow
                 stat.Margin = new Padding(0, 0, 21, 0);
                 stats.Controls.Add(stat);
             }
+            stats.Paint += (sender, e) => {
+                using (var pen = new Pen(ReviewStyle.Line)) {
+                    e.Graphics.DrawLine(pen, 0, 0, stats.Width, 0);
+                    e.Graphics.DrawLine(pen, 0, stats.Height - 1, stats.Width, stats.Height - 1);
+                }
+            };
             content.Controls.Add(stats);
             content.SizeChanged += (sender, e) => stats.MinimumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
         }
         var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
         if (flows.Count > 0) {
-            var journey = new FlowLayoutPanel { AutoSize = true, Padding = Padding.Empty,
-                Margin = new Padding(0, 0, 0, 12), Tag = "panel" };
+            var journey = new FlowLayoutPanel { AutoSize = true, Padding = new Padding(14, 6, 0, 2),
+                Margin = new Padding(0, 0, 0, 16) };
             for (int i = 0; i < flows.Count; i++) {
                 if (i > 0)
                     journey.Controls.Add(OverviewText("→", ReviewStyle.Bold, "overview-accent", 0));
@@ -159,15 +172,27 @@ sealed partial class ReviewWindow
                 stage.Margin = new Padding(0, 0, 8, 4);
                 journey.Controls.Add(stage);
             }
+            journey.Paint += (sender, e) => {
+                using (var marker = new SolidBrush(ReviewStyle.Marker))
+                    e.Graphics.FillRectangle(marker, 0, 0, 3, journey.Height);
+            };
             content.Controls.Add(journey);
-            content.Controls.Add(OverviewText("Flows you’ll review", ReviewStyle.Bold, "overview-muted", 8));
+            content.Controls.Add(OverviewText("Flows you’ll review", OverviewSection, "overview-title", 8));
             for (int i = 0; i < flows.Count; i++) {
                 var flow = flows[i];
-                content.Controls.Add(OverviewText((i + 1) + ". " + Field(flow, "title"),
-                    ReviewStyle.Bold, "panel", 3));
-                string description = Field(flow, "description");
-                if (description.Length != 0)
-                    content.Controls.Add(OverviewText(description, OverviewBody, "panel", 8));
+                var row = new TableLayoutPanel { ColumnCount = 2, RowCount = 2, AutoSize = true,
+                    Padding = new Padding(8, 12, 0, 12), Margin = Padding.Empty };
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 52));
+                row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                var number = OverviewText((i + 1).ToString("00"), OverviewSection, "overview-accent", 0);
+                row.Controls.Add(number, 0, 0);
+                row.SetRowSpan(number, 2);
+                row.Controls.Add(OverviewText(Field(flow, "title"), OverviewLabel, "overview-title", 4), 1, 0);
+                row.Controls.Add(OverviewText(Field(flow, "description"), ReviewStyle.Body, "overview-muted", 0), 1, 1);
+                row.Paint += (sender, e) => {
+                    using (var pen = new Pen(ReviewStyle.Line)) e.Graphics.DrawLine(pen, 0, 0, row.Width, 0);
+                };
+                content.Controls.Add(row);
             }
             content.SizeChanged += (sender, e) =>
                 journey.MaximumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
@@ -176,7 +201,8 @@ sealed partial class ReviewWindow
             var review = (ReviewButton)Button("Review by flow", OpenFlowReview);
             review.Primary = true;
             review.AutoSize = false;
-            review.Size = new Size(134, 38);
+            review.Size = new Size(155, 40);
+            review.Font = OverviewLabel;
             review.Margin = new Padding(0, 4, 0, 10);
             content.Controls.Add(review);
         }
@@ -184,15 +210,23 @@ sealed partial class ReviewWindow
             ReviewStyle.Body, "overview-muted", 0));
         content.SizeChanged += (sender, e) => {
             var limit = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
-            foreach (Label label in content.Controls.OfType<Label>()) label.MaximumSize = limit;
+            metadata.MaximumSize = limit;
+            foreach (Label label in content.Controls.OfType<Label>())
+                label.MaximumSize = Equals(label.Tag, "overview-body") ? new Size(Math.Min(720, limit.Width), 0) : limit;
+            foreach (var row in content.Controls.OfType<TableLayoutPanel>()) {
+                row.MinimumSize = row.MaximumSize = limit;
+                foreach (Label label in row.Controls.OfType<Label>())
+                    label.MaximumSize = new Size(Math.Max(60, limit.Width - 64), 0);
+            }
         };
-        ReviewStyle.Apply(card);
+        ReviewStyle.Apply(content);
+        content.ResumeLayout(true);
     }
 
     static Control OverviewBadge(string text, string color, int margin)
     {
         var space = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false, Margin = new Padding(0, 0, 0, margin), Padding = new Padding(9, 3, 9, 3),
+            WrapContents = false, Margin = new Padding(0, 0, 0, margin), Padding = new Padding(0, 0, 12, 0),
             Tag = color };
         space.Controls.Add(OverviewText(text, ReviewStyle.Bold, color, 0));
         return space;

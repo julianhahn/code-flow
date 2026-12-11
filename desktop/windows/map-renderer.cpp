@@ -43,12 +43,16 @@ struct Card {
     std::vector<wchar_t> signs;
     int folder = 0, file_status = 0;
     float folder_width = 28;
+    Layout summary{};
+    std::vector<std::pair<int, Layout>> findings{};
     float width() const {
         return folder ? folder_width : design::cardWidth;
     }
     float height() const {
         if (folder) return 26.0f;
         float height = evidence ? 48.0f : design::cardHeader + 6.0f;
+        height += summary.height;
+        for (const auto &finding : findings) height += finding.second.height;
         for (const auto &step : steps) height += step.height;
         return height;
     }
@@ -339,8 +343,8 @@ struct Renderer {
     void approval_mark(const Card &card, float x, float y) {
         const auto &p = palette();
         auto check = RoundedRect(RectF(x + 0.5f, y + 0.5f, x + 15.5f, y + 15.5f), 4, 4);
-        context->FillRoundedRectangle(check, color(card.approved ? 0x075ab6 : p.canvas));
-        context->DrawRoundedRectangle(check, color(card.approved ? 0x075ab6 : 0x8295a9), 1);
+        context->FillRoundedRectangle(check, color(card.approved ? p.action : p.canvas));
+        context->DrawRoundedRectangle(check, color(card.selected ? 0xffffff : card.approved ? p.action : 0x8295a9), 1);
         if (!card.approved) return;
         auto white = color(0xffffff);
         context->DrawLine(Point2F(x + 4, y + 8), Point2F(x + 7, y + 11), white, 2);
@@ -414,32 +418,45 @@ struct Renderer {
         const auto rect = card.bounds();
         auto outline = RoundedRect(rect, design::cardRadius, design::cardRadius);
         context->FillRoundedRectangle(outline, color(p.panel));
-        if (card.approved && !card.selected) {
+        if (card.approved || card.selected) {
+            const auto header_fill = card.selected ? p.action : p.check;
             // Round the top corners, then fill the lower part of the header.
             const auto header = RectF(rect.left + 1, rect.top + 1, rect.right - 1,
                 rect.top + design::cardHeader);
-            context->FillRoundedRectangle(RoundedRect(header, design::cardRadius, design::cardRadius), color(p.check));
-            context->FillRectangle(RectF(header.left, header.top + design::cardRadius, header.right, header.bottom), color(p.check));
+            context->FillRoundedRectangle(RoundedRect(header, design::cardRadius, design::cardRadius), color(header_fill));
+            context->FillRectangle(RectF(header.left, header.top + design::cardRadius, header.right, header.bottom), color(header_fill));
         }
         const float thickness = card.selected ? 3.0f : 1.0f;
         const float half = thickness / 2;
         outline.rect = RectF(rect.left + half, rect.top + half, rect.right - half, rect.bottom - half);
         context->DrawRoundedRectangle(outline, color(card.selected ? p.accent : p.line), thickness);
-        text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? p.accent : p.ink);
+        text(card.title, rect.left + 1 + design::cardInset, rect.top + 8.5f, card.selected ? 0xffffff : p.ink);
         const float opacity = detail_opacity(card);
-        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, p.muted, opacity);
+        text(card.path, rect.left + 1 + design::cardInset, rect.top + 32.5f, card.selected ? 0xffffff : p.muted, opacity);
         approval_mark(card, rect.right - 1 - design::cardInset - 16, rect.top + 11);
         if (opacity <= 0.0f) return;
         float top = rect.top + design::cardHeader;
+        if (card.summary.text) {
+            context->FillRectangle(RectF(rect.left + 2, top, rect.right - 2, top + card.summary.height), color(p.canvas));
+            text(card.summary, rect.left + 13, top, p.ink, opacity);
+            top += card.summary.height;
+        }
         for (size_t step = 0; step < card.steps.size(); ++step) {
             const float height = card.steps[step].height;
             if (card.selected && card.active == static_cast<int>(step)) {
                 auto bounds = RectF(rect.left + 6, top, rect.right - 6, top + height);
                 context->FillRoundedRectangle(RoundedRect(bounds, 5, 5), color(p.selected));
-                context->FillRoundedRectangle(RoundedRect(RectF(bounds.left, bounds.top, bounds.left + 2.5f, bounds.bottom), 2, 2), color(p.accent));
+                context->FillRoundedRectangle(RoundedRect(RectF(bounds.left, bounds.top, bounds.left + 4, bounds.bottom), 2, 2), color(p.marker));
             }
             text(card.steps[step], rect.left + 13, top, p.ink, opacity);
             top += height;
+        }
+        for (const auto &finding : card.findings) {
+            const auto bottom = top + finding.second.height;
+            context->FillRectangle(RectF(rect.left + 2, top, rect.right - 2, bottom), color(0x21252b));
+            context->FillRectangle(RectF(rect.left + 2, top, rect.left + 6, bottom), color(p.marker));
+            text(finding.second, rect.left + 13, top, 0xfffefa, opacity);
+            top = bottom;
         }
     }
 
@@ -452,7 +469,7 @@ struct Renderer {
             context->DrawLine(corner, Point2F(to.x, corner.y), wire, 1.25f);
             return;
         }
-        if (full_connections || edge.kind != 0) {
+        if (full_connections || edge.kind != 0 || edge.anchor >= 0) {
             draw_route(edge, from, to);
             return;
         }
@@ -472,9 +489,9 @@ struct Renderer {
         const bool returning = edge.kind == 1 || edge.kind == 3;
         const bool side = edge.kind >= 2 && std::abs(from.y - to.y) < 70;
         const bool right = to.x > from.x;
-        const bool outlet = full_connections && edge.anchor >= 0 &&
+        const bool outlet = edge.anchor >= 0 &&
             edge.anchor < static_cast<int>(from.steps.size());
-        float anchor_y = source.top + design::cardHeader;
+        float anchor_y = source.top + design::cardHeader + from.summary.height;
         if (outlet) {
             for (int step = 0; step < edge.anchor; ++step) anchor_y += from.steps[step].height;
             anchor_y += from.steps[edge.anchor].height * .5f;
@@ -514,7 +531,7 @@ struct Renderer {
                 D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.0f, D2D1_DASH_STYLE_DASH),
                 nullptr, 0, &dashed);
         const auto &p = palette();
-        const auto ink = returning ? p.muted : from.selected ? p.accent : p.connection;
+        const auto ink = returning ? p.returnEdge : from.selected ? p.accent : p.connection;
         auto wire = color(ink);
         const float thickness = from.selected && edge.anchor == from.active ? 2.75f : 1.65f;
         for (size_t i = 1; i < length; ++i)
@@ -525,7 +542,7 @@ struct Renderer {
         for (float turn : {-0.48f, 0.48f})
             context->DrawLine(end, Point2F(end.x - 7 * std::cos(angle + turn),
                 end.y - 7 * std::sin(angle + turn)), wire, thickness);
-        if (full_connections && edge.caption.text) text(edge.caption, caption.x, caption.y, ink);
+        if ((full_connections || edge.anchor >= 0 || returning) && edge.caption.text) text(edge.caption, caption.x, caption.y, ink);
     }
 
     unsigned token_color(int kind) const {
@@ -650,6 +667,8 @@ struct Renderer {
             const auto background = line == diff_focus ? p.focusedLine
                 : row.kind == 1 ? p.inserted : row.kind == 2 ? p.deleted : p.panel;
             context->FillRectangle(RectF(0, top, size.width, top + code_height), color(background));
+            if (line == diff_focus)
+                context->FillRectangle(RectF(0, top, 4, top + code_height), color(p.marker));
             if (row.kind == 3 || row.kind == 4) {
                 text(row.text, 8 - scroll_x, top, row.kind == 3 ? p.ink : p.muted);
                 continue;
@@ -862,6 +881,16 @@ BOOL cf_map_add_card(HWND window, int id, float x, float y,
     return true;
 }
 
+void cf_map_annotate(HWND window, int id, int index, LPCWSTR text) {
+    auto renderer = get(window);
+    if (!renderer || !text || !*text || !renderer->by_id.count(id)) return;
+    auto &card = renderer->cards[renderer->by_id.at(id)];
+    auto label = renderer->layout(text, renderer->body_format.Get(), design::cardWidth - 26,
+        design::stepHeight, true);
+    if (index < 0) card.summary = std::move(label);
+    else card.findings.emplace_back(index, std::move(label));
+}
+
 BOOL cf_map_add_evidence(HWND window, int id, LPCWSTR path, LPCWSTR preview, int approved) {
     auto renderer = get(window);
     if (!renderer || !path || !preview || renderer->by_id.count(id)) return false;
@@ -1012,14 +1041,27 @@ void cf_map_fit(HWND window) {
 
 void cf_map_center(HWND window, int id) {
     if (auto renderer = get(window); renderer && renderer->by_id.count(id)) {
-        const auto card = renderer->cards[renderer->by_id.at(id)].bounds();
+        const auto &selected = renderer->cards[renderer->by_id.at(id)];
+        const auto card = selected.bounds();
         const auto screen = renderer->viewport();
         const auto left = card.left * renderer->zoom + renderer->offset_x;
-        const auto top = card.top * renderer->zoom + renderer->offset_y;
-        if (left < 2 || top < 12 || left > screen.width - 80 || top > screen.height - 50) {
-            renderer->offset_x = 12 - card.left * renderer->zoom;
-            renderer->offset_y = 22 - card.top * renderer->zoom;
+        const float width = selected.width() * renderer->zoom;
+        if (left < 2 || width >= screen.width - 16)
+            renderer->offset_x = 8 - card.left * renderer->zoom;
+        else if (left + width > screen.width - 8)
+            renderer->offset_x = screen.width - 8 - card.right * renderer->zoom;
+        float start = card.top;
+        float end = card.bottom;
+        if (!selected.evidence && selected.active > 0 && selected.active < static_cast<int>(selected.steps.size())
+                && selected.height() * renderer->zoom > screen.height - 24) {
+            start += design::cardHeader + selected.summary.height;
+            for (int i = 0; i < selected.active; ++i) start += selected.steps[i].height;
+            end = start + selected.steps[selected.active].height;
         }
+        if (start * renderer->zoom + renderer->offset_y < 12 || (end - start) * renderer->zoom > screen.height - 24)
+            renderer->offset_y = 12 - start * renderer->zoom;
+        else if (end * renderer->zoom + renderer->offset_y > screen.height - 12)
+            renderer->offset_y = screen.height - 12 - end * renderer->zoom;
         redraw(window);
     }
 }
@@ -1063,12 +1105,16 @@ MapHit cf_map_hit(HWND window, float x, float y) {
             float check_x = design::cardWidth - 1 - design::cardInset - 16;
             if (contains(RectF(check_x - 5, 8, check_x + 21, 35), dx, dy)) return {card->id, -1, 1};
             if (renderer->detail_opacity(*card) <= 0.0f) return {card->id, -1, 0};
-            float top = design::cardHeader;
+            float top = design::cardHeader + card->summary.height;
             for (size_t step = 0; step < card->steps.size(); ++step) {
                 if (dy >= top && dy < top + card->steps[step].height) {
                     return {card->id, static_cast<int>(step), 0};
                 }
                 top += card->steps[step].height;
+            }
+            for (const auto &finding : card->findings) {
+                if (dy >= top && dy < top + finding.second.height) return {card->id, finding.first, 3};
+                top += finding.second.height;
             }
             return {card->id, -1, 0};
         }

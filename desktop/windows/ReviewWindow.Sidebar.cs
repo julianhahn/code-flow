@@ -43,7 +43,7 @@ sealed partial class ReviewWindow
             using (var border = new Pen(ReviewStyle.Line))
                 e.Graphics.DrawLine(border, 0, tabs.Height - 1, tabs.Width, tabs.Height - 1);
         };
-        var widths = new[] { 22f, 19f, 38f, 21f };
+        var widths = new[] { 21f, 17f, 41f, 21f };
         foreach (var name in new[] { "Chat", "Files", "Conversations", "Notes" }) {
             var tab = (ReviewButton)Button(name, () => ShowSidebar(name));
             tab.Tab = true;
