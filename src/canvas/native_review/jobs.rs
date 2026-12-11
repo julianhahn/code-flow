@@ -11,6 +11,7 @@ pub(super) struct Jobs {
     preview: Option<mpsc::Receiver<backend::Result<Value>>>,
     pub(super) report: Option<review_report::Report>,
     summaries: Option<HomeSummaries>,
+    home_preview: Option<mpsc::Receiver<Vec<home_prs::HomePullRequest>>>,
     fetching_home: Option<
         mpsc::Receiver<
             std::result::Result<Vec<home_prs::HomePullRequest>, home_prs::HomePullRequestError>,
@@ -265,11 +266,12 @@ impl Jobs {
             .filter(|author| !author.is_empty())
             .map(str::to_owned);
         let (send, receive) = mpsc::channel();
+        let (preview, first) = mpsc::channel();
+        self.home_preview = Some(first);
         std::thread::spawn(move || {
-            let result = match author {
-                Some(author) => home_prs::pull_requests_by_author(&author),
-                None => home_prs::home_pull_requests(),
-            };
+            let result = home_prs::home_pull_requests(author.as_deref(), |rows| {
+                let _ = preview.send(rows);
+            });
             let _ = send.send(result);
         });
         self.fetching_home = Some(receive);
@@ -277,6 +279,10 @@ impl Jobs {
     }
 
     pub(super) fn home_status(&mut self) -> Result<Value> {
+        if let Some(rows) = self.home_preview.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.home_preview.take();
+            return Ok(json!({"loading": true, "preview": rows}));
+        }
         let Some(fetch) = &self.fetching_home else {
             return Ok(json!({"loading": false}));
         };

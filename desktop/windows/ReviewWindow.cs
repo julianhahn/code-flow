@@ -289,7 +289,19 @@ sealed partial class ReviewWindow : Form
         boxLabel.Tag = "overview-accent";
         ReviewStyle.Apply(this);
         StylePullRequestList();
+        bool progressiveCapture = args.Contains("--capture-progressive-review");
+        if ((captureDirectory == null && !args.Contains("--desktop-smoke")) || progressiveCapture) {
+            Load += (sender, e) => {
+                ShowHomeSurface(false);
+                homeTitle.Text = "Your pull requests";
+                ShowPullRequestList(false);
+            };
+        }
         Shown += (sender, e) => {
+            if (progressiveCapture) {
+                Directory.CreateDirectory(captureDirectory);
+                CaptureWindow("inbox-first-frame");
+            }
             body.Panel1MinSize = 230;
             body.Panel2MinSize = 200;
             body.SplitterDistance = Math.Max(230, Math.Min(body.Width - 204, (int)(body.Width * 0.48)));

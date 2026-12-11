@@ -14,4 +14,7 @@
 - Use PR title and summary as the main reading order. Place author and branch below them, show labeled dates alongside, and connect numbered stack entries visibly.
 - Render the list immediately. Add one or two plain-language sentences from each meaningful PR description in the background. Cache them by description content.
 
+- From the first visible frame, skip the empty map and show a compact heading, aligned filters and a visible loading area. Show the first available GitHub search results while remaining pages and stack details load. Label partial results, keep search local and retain the query when the full list arrives. Keep the existing results during refresh.
+- Keep the author lookup compact. Only show the return to personal results in author scope.
+
 [Home fixture and transitions](../review-design-reference.md#home-and-discovery)

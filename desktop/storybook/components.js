@@ -425,6 +425,7 @@ export function fixturePersonalPullRequests() {
   view.querySelector(".revision").textContent = "";
   view.querySelector(".status-bar .bar:last-child").remove();
   home.classList.add("personal-prs");
+  source.querySelector("input").placeholder = "Enter a PR number and press Enter";
   const search = input("Search pull requests", "");
   search.placeholder = "Title, author, branch, or description";
   const author = input("GitHub author", "");
@@ -475,6 +476,17 @@ export function fixtureLinkedFindings(wide = false) {
 export function fixturePullRequestListState(state) {
   const view = fixturePersonalPullRequests();
   const home = view.querySelector(".publish-home");
+  if (state === "loading") {
+    home.querySelector(".inbox-results").replaceChildren(
+      node("section", "inbox-loading", node("strong", "", "Getting your reviews from GitHub"),
+        body("Looking for review requests, assignments and your own pull requests."),
+        ...Array.from({length: 3}, () => node("div", "inbox-placeholder", node("i"), node("i"), node("i")))));
+    home.querySelector(".inbox-count").textContent = "";
+  }
+  if (state === "partial") {
+    renderInbox(home, inboxEntries.map(pr => ({...pr, stack: null, requested: "Pending", branch: "", summary: ""})));
+    home.querySelector(".inbox-count").textContent = inboxEntries.length + " found · Loading branches, stacks and review dates";
+  }
   if (state === "summarizing") renderInbox(home, [...inboxEntries].reverse().map((pr, index) =>
     index === 0 ? {...pr, summary: ""} : pr));
   if (state === "no-match" || state === "sign-in") {

@@ -26,7 +26,8 @@ sealed partial class ReviewWindow
     Dictionary<string, object>[] cachedPullRequests, shownPullRequests = new Dictionary<string, object>[0];
     readonly Dictionary<string, string> pullRequestSummaries = new Dictionary<string, string>();
     string listAuthor = "", pendingAuthor = "", pullRequestError = "";
-    bool fetchingPullRequests;
+    bool fetchingPullRequests, partialInbox;
+    Button personalScope;
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr parameter, string text);
@@ -40,8 +41,7 @@ sealed partial class ReviewWindow
     {
         SetInboxHint(pullRequestSearch, "Title, author, branch, or description");
         SetInboxHint(authorSearch, "GitHub username");
-        pullRequestSearch.AutoSize = authorSearch.AutoSize = false;
-        var controls = new Panel { Height = 116, Padding = Padding.Empty, Tag = "overview-stats",
+        var controls = new Panel { Height = 120, Padding = Padding.Empty, Tag = "overview-stats",
             Margin = new Padding(0, 0, 0, 16) };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -59,21 +59,26 @@ sealed partial class ReviewWindow
         layout.Controls.Add(searchField, 0, 1);
         layout.Controls.Add(Entry(pullRequestSort), 1, 1);
         layout.Controls.Add(Button("Refresh PRs", () => LoadPullRequests(listAuthor)), 2, 1);
-        var authors = Row(0, 126, 96);
+        var authors = Row(248, 126, 96, 0);
         Fill(authors, authorField, 0, 36);
         Fill(authors, Button("Find by author", () => {
             if (authorSearch.Text.Trim().Length != 0) LoadPullRequests(authorSearch.Text.Trim());
         }), 1, 36);
-        Fill(authors, Button("Your PRs", () => LoadPullRequests("")), 2, 36);
+        personalScope = Button("Your PRs", () => LoadPullRequests(""));
+        Fill(authors, personalScope, 2, 36);
+        personalScope.Visible = false;
         layout.Controls.Add(authors, 0, 2);
         layout.SetColumnSpan(authors, 3);
-        foreach (Control control in layout.Controls)
+        foreach (Control control in layout.Controls) {
             control.Dock = DockStyle.Fill;
+            control.Margin = layout.GetRow(control) == 1 ? new Padding(0, 0, 7, 10) : Padding.Empty;
+        }
+        pullRequestSort.Font = ReviewStyle.Body;
         controls.Controls.Add(layout);
         var heading = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 14) };
-        var title = OverviewText(homeTitle.Text, homeTitle.Font, "overview-title", 0);
+        var title = OverviewText(homeTitle.Text, new Font(ReviewStyle.Body.FontFamily, 24, FontStyle.Bold), "overview-title", 0);
         var count = OverviewText(homeDetail.Text, ReviewStyle.Body, "overview-muted", 0);
-        count.Margin = new Padding(14, 29, 0, 0);
+        count.Margin = new Padding(14, 15, 0, 0);
         homeTitle.TextChanged += (sender, e) => title.Text = homeTitle.Text;
         homeDetail.TextChanged += (sender, e) => count.Text = homeDetail.Text;
         heading.Controls.Add(title);
@@ -116,6 +121,8 @@ sealed partial class ReviewWindow
         StylePullRequestList();
         pullRequestGrid.CellValueNeeded += (sender, e) =>
             e.Value = Field(shownPullRequests[e.RowIndex], "title");
+        pullRequestGrid.Margin = Padding.Empty;
+        pullRequestGrid.Paint += PaintInboxLoading;
         pullRequestGrid.CellPainting += PaintPullRequest;
         pullRequestGrid.CellMouseClick += (sender, e) => {
             if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
@@ -139,14 +146,24 @@ sealed partial class ReviewWindow
             if (busy) return;
             if (fetchingPullRequests) {
                 Send(Request("home-pr-status"), data => {
-                    if (Equals(Value(data, "loading"), true)) return;
+                    if (Equals(Value(data, "loading"), true)) {
+                        if (cachedPullRequests == null && Value(data, "preview") != null) {
+                            cachedPullRequests = ArrayField(data, "preview").OfType<Dictionary<string, object>>().ToArray();
+                            partialInbox = true;
+                            listAuthor = pendingAuthor;
+                            if (pullRequestList.Visible) FilterPullRequests();
+                        }
+                        return;
+                    }
                     fetchingPullRequests = false;
+                    pullRequestGrid.Invalidate();
                     if (Field(data, "error").Length != 0) {
                         pullRequestTimer.Stop();
                         pullRequestError = Field(data, "error");
                         if (pullRequestList.Visible) homeDetail.Text = pullRequestError;
                         return;
                     }
+                    partialInbox = false;
                     listAuthor = pendingAuthor;
                     cachedPullRequests = ArrayField(data, "pull_requests").OfType<Dictionary<string, object>>().ToArray();
                     pullRequestSummaries.Clear();
@@ -204,6 +221,7 @@ sealed partial class ReviewWindow
 
     int SummaryHeight(Dictionary<string, object> pr, int width)
     {
+        if (partialInbox) return InboxSummaryFont.Height + 2;
         string summary;
         if (!pullRequestSummaries.TryGetValue(Field(pr, "number"), out summary) || string.IsNullOrEmpty(summary)) return 0;
         return TextRenderer.MeasureText(summary, InboxSummaryFont, new Size(width, 0), InboxSummaryFlags).Height;
@@ -212,6 +230,32 @@ sealed partial class ReviewWindow
     void ResizeInboxRows()
     {
         if (pullRequestGrid.RowCount != 0) pullRequestGrid.UpdateRowHeightInfo(0, true);
+    }
+
+    void PaintInboxLoading(object sender, PaintEventArgs e)
+    {
+        if (cachedPullRequests != null || pullRequestError.Length != 0) return;
+        int width = pullRequestGrid.ClientSize.Width - 7;
+        if (width <= 0) return;
+        using (var accent = new SolidBrush(ReviewStyle.Accent))
+        using (var paper = new SolidBrush(ReviewStyle.Panel))
+        using (var line = new SolidBrush(ReviewStyle.Line)) {
+            e.Graphics.FillRectangle(accent, 0, 0, width, 2);
+            TextRenderer.DrawText(e.Graphics, "Getting your reviews from GitHub", InboxTitle,
+                new Point(0, 16), ReviewStyle.Accent);
+            TextRenderer.DrawText(e.Graphics, "Looking for review requests, assignments and your own pull requests.",
+                ReviewStyle.Body, new Rectangle(0, 43, width, 42), ReviewStyle.Muted, TextFormatFlags.WordBreak);
+            for (int i = 0; i < 3; i++) {
+                int top = (width < 510 ? 96 : 78) + i * 100;
+                e.Graphics.FillRectangle(paper, 0, top, width, 90);
+                int y = top + 18;
+                foreach (int percent in new[] { 42, 70, 21 }) {
+                    using (var bar = ReviewStyle.Outline(new Rectangle(16, y, width * percent / 100, 10), 4))
+                        e.Graphics.FillPath(line, bar);
+                    y += 22;
+                }
+            }
+        }
     }
 
     void PaintPullRequest(object sender, DataGridViewCellPaintingEventArgs e)
@@ -275,16 +319,19 @@ sealed partial class ReviewWindow
                 new Rectangle(x, y, copyWidth, 22), ReviewStyle.Ink, flags);
             int summaryHeight = SummaryHeight(pr, copyWidth);
             string summary;
-            if (summaryHeight > 0 && pullRequestSummaries.TryGetValue(number, out summary)) {
+            if (partialInbox) {
+                TextRenderer.DrawText(e.Graphics, "Summary pending", InboxSummaryFont,
+                    new Rectangle(x, y + 27, copyWidth, summaryHeight), ReviewStyle.Muted, flags);
+            } else if (summaryHeight > 0 && pullRequestSummaries.TryGetValue(number, out summary)) {
                 TextRenderer.DrawText(e.Graphics, summary, InboxSummaryFont, new Rectangle(x, y + 27, copyWidth, summaryHeight),
                     ReviewStyle.Ink, InboxSummaryFlags);
             }
             int metaY = y + 34 + summaryHeight;
-            TextRenderer.DrawText(e.Graphics, "@" + Field(pr, "author") + "  ·  " + Field(pr, "branch"),
+            TextRenderer.DrawText(e.Graphics, "@" + Field(pr, "author") + (Field(pr, "branch").Length == 0 ? "" : "  ·  " + Field(pr, "branch")),
                 ReviewStyle.Body, new Rectangle(x, metaY, copyWidth, 19), ReviewStyle.Muted, flags);
             var requested = ShortDate(Field(pr, "requested_at"));
             string created = ShortDate(Field(pr, "created_at"));
-            if (requested.Length == 0) requested = "—";
+            if (requested.Length == 0) requested = partialInbox ? "Pending" : "—";
             if (roomForDates) {
                 DrawInboxDate(e.Graphics, "Created", created, x + copyWidth, y + 27, flags);
                 DrawInboxDate(e.Graphics, "Review requested", requested, x + copyWidth + 105, y + 27, flags);
@@ -319,13 +366,13 @@ sealed partial class ReviewWindow
             captureDirectory == null) LoadPullRequests("");
     }
 
-    void ShowPullRequestList()
+    void ShowPullRequestList(bool fetch = true)
     {
         pullRequestList.Show();
         if (cachedPullRequests != null) FilterPullRequests();
         else {
-            homeDetail.Text = pullRequestError.Length == 0 ? "Loading your pull requests…" : pullRequestError;
-            LoadStartupPullRequests();
+            homeDetail.Text = pullRequestError;
+            if (fetch) LoadStartupPullRequests();
         }
     }
 
@@ -334,7 +381,8 @@ sealed partial class ReviewWindow
         if (busy || fetchingPullRequests) return;
         pendingAuthor = author;
         pullRequestError = "";
-        if (pullRequestList.Visible) homeDetail.Text = "Fetching pull requests…";
+        if (pullRequestList.Visible) homeDetail.Text = cachedPullRequests == null ? "" : "Refreshing from GitHub…";
+        pullRequestGrid.Invalidate();
         Send(Request("home-prs", "author", author), data => {
             fetchingPullRequests = true;
             pullRequestTimer.Start();
@@ -401,6 +449,10 @@ sealed partial class ReviewWindow
         ResizeInboxRows();
         pullRequestGrid.Invalidate();
         homeTitle.Text = listAuthor.Length == 0 ? "Your pull requests" : "Pull requests by " + listAuthor;
-        homeDetail.Text = shownPullRequests.Length == 0 ? "No matching pull requests." : shownPullRequests.Length + " pull requests";
+        personalScope.Visible = listAuthor.Length != 0;
+        homeDetail.Text = pullRequestError.Length != 0 ? pullRequestError :
+            partialInbox ? shownPullRequests.Length + (fetchingPullRequests ? " found · Loading branches, stacks and review dates" : " found · Incomplete") :
+            fetchingPullRequests ? "Refreshing from GitHub…" :
+            shownPullRequests.Length == 1 ? "1 pull request" : shownPullRequests.Length == 0 ? "No matching pull requests." : shownPullRequests.Length + " pull requests";
     }
 }

@@ -50,6 +50,11 @@ static class ReviewStyle
     {
         if (control is ReviewButton) control.Invalidate();
         else if (IsCommand(control)) {
+            if (Equals(control.Tag, "source-hint")) {
+                control.ForeColor = Color.FromArgb(210, 216, 225);
+                control.BackColor = Field;
+                return;
+            }
             control.ForeColor = Color.White;
             control.BackColor = control is TextBox || control is ComboBox ? Field : Mast;
         }

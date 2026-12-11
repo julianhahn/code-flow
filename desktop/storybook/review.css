@@ -300,7 +300,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .inbox-search label { display: grid; gap: 6px; font-weight: 650; }
 .inbox-search label:first-child { flex: 1 1 240px; min-width: 0; }
 .inbox-search input { width: 100%; }
-.inbox-author input { width: min(230px, 100%); }
+.personal-prs .inbox-author input { flex:none; width: min(230px, 100%); }
 .inbox-controls :is(input, select, button) { min-height: 36px; box-sizing: border-box; }
 .inbox-results { display: grid; gap: 14px; }
 .inbox-card { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 14px 16px; border: 1px solid var(--cf-line); border-radius: 10px; background: var(--cf-panel); }
@@ -431,3 +431,13 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
   text-align:left;
   font-weight:700;
 }
+
+.personal-prs .inbox-heading h1 { font-size:32px; line-height:40px; }
+.inbox-heading { margin-bottom:16px; }
+.inbox-loading { border-top: 2px solid var(--cf-accent); padding-top:16px; }
+.inbox-loading strong { color:var(--cf-accent); font-size:17px; }
+.inbox-loading p { margin:6px 0 16px; }
+.inbox-placeholder { padding:18px 16px; margin-bottom:10px; background:var(--cf-panel); }
+.inbox-placeholder i { display:block; height:10px; width:42%; background:var(--cf-line); border-radius:4px; }
+.inbox-placeholder i+i { margin-top:12px; width:70%; opacity:.6; }
+.inbox-placeholder i:last-child { width:21%; }

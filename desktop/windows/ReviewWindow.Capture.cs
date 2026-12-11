@@ -116,9 +116,16 @@ sealed partial class ReviewWindow
             listAuthor = authorSearch.Text = "";
             pullRequestSort.SelectedIndex = 0;
             cachedPullRequests = null;
+            personalScope.Visible = false;
+            homeTitle.Text = "Your pull requests";
+            homeDetail.Text = "";
             pullRequestSummaries.Clear();
             pullRequestGrid.RowCount = 0;
         }
+        foreach (var input in new[] { pullRequestSearch, authorSearch })
+            if (input.Bottom >= input.Parent.Height)
+                throw new InvalidOperationException("Inbox text covers its lower border.");
+        CaptureWindow("inbox-loading");
         LoadPullRequests("");
         var clock = new Timer { Interval = 100 };
         var deadline = DateTime.UtcNow.AddSeconds(35);
@@ -138,6 +145,11 @@ sealed partial class ReviewWindow
             if (busy) return;
             switch (stage) {
             case 0:
+                if (partialInbox) {
+                    if (shownPullRequests.Length == 0) throw new InvalidOperationException("Empty preview.");
+                    CaptureWindow("inbox-partial");
+                    return;
+                }
                 if (!pullRequestSummaries.ContainsKey("42") || shownPullRequests.Length == 0) return;
                 CaptureWindow("personal-prs");
                 OpenListedPullRequest(0);

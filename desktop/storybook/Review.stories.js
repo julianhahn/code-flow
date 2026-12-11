@@ -88,6 +88,8 @@ export const WindowFixtureSidebar4k = { ...story(() => ui.fixtureReview(true)), 
 export const WindowFixturePersonalPullRequests = story(ui.fixturePersonalPullRequests);
 export const WindowFixtureLinkedFindings = story(() => ui.fixtureLinkedFindings());
 export const WindowFixtureWidenedFindingsDark = story(() => ui.fixtureLinkedFindings(true), true);
+export const WindowFixtureInboxLoading = story(() => ui.fixturePullRequestListState("loading"));
+export const WindowFixtureInboxPartial = story(() => ui.fixturePullRequestListState("partial"));
 export const WindowFixturePersonalPullRequestsSummarizing = story(() => ui.fixturePullRequestListState("summarizing"));
 export const WindowFixturePersonalPullRequestsNoMatches = story(() => ui.fixturePullRequestListState("no-match"));
 export const WindowFixturePersonalPullRequestsSignIn = story(() => ui.fixturePullRequestListState("sign-in"));

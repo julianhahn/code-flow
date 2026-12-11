@@ -74,7 +74,22 @@ sealed partial class ReviewWindow
         source.ColumnStyles[2].Width = 0;
         target.BorderStyle = BorderStyle.None;
         baseRef.BorderStyle = BorderStyle.None;
-        Fill(source, Entry(target), 0);
+        var targetEntry = Entry(target);
+        var hint = new Label { Tag = "source-hint", Font = ReviewStyle.Body,
+            TextAlign = ContentAlignment.MiddleLeft, Dock = DockStyle.Fill, Cursor = Cursors.IBeam };
+        targetEntry.Controls.Add(hint);
+        hint.BringToFront();
+        EventHandler updateHint = (sender, e) => {
+            hint.Text = mode.SelectedIndex == 0 ? "Enter a PR number and press Enter" : "Enter a branch name";
+            hint.Visible = !target.Focused && target.TextLength == 0;
+        };
+        hint.Click += (sender, e) => target.Focus();
+        target.TextChanged += updateHint;
+        target.GotFocus += updateHint;
+        target.LostFocus += updateHint;
+        mode.SelectedIndexChanged += updateHint;
+        updateHint(null, EventArgs.Empty);
+        Fill(source, targetEntry, 0);
         Fill(source, Entry(baseRef), 1);
         var browseBranches = Button("Browse", ShowBranchPicker);
         browseBranches.AccessibleName = "Browse branches";

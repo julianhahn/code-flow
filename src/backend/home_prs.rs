@@ -45,14 +45,11 @@ impl From<String> for HomePullRequestError {
     }
 }
 
-pub fn home_pull_requests() -> std::result::Result<Vec<HomePullRequest>, HomePullRequestError> {
-    load_home_pull_requests(None).map_err(HomePullRequestError::from)
-}
-
-pub fn pull_requests_by_author(
-    author: &str,
+pub fn home_pull_requests(
+    author: Option<&str>,
+    preview: impl FnOnce(Vec<HomePullRequest>),
 ) -> std::result::Result<Vec<HomePullRequest>, HomePullRequestError> {
-    load_home_pull_requests(Some(author)).map_err(HomePullRequestError::from)
+    load_home_pull_requests(author, preview).map_err(HomePullRequestError::from)
 }
 
 pub fn valid_author(author: &str) -> bool {
@@ -62,7 +59,11 @@ pub fn valid_author(author: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
 }
 
-fn load_home_pull_requests(author: Option<&str>) -> Result<Vec<HomePullRequest>> {
+fn load_home_pull_requests(
+    author: Option<&str>,
+    preview: impl FnOnce(Vec<HomePullRequest>),
+) -> Result<Vec<HomePullRequest>> {
+    let mut preview = Some(preview);
     // Explicit API endpoints let Home work before the review clone exists.
     let cwd = env::current_dir().map_err(|e| e.to_string())?;
     let repo = repo_name();
@@ -72,7 +73,7 @@ fn load_home_pull_requests(author: Option<&str>) -> Result<Vec<HomePullRequest>>
             vec![format!("author:{author}")]
         }
         Some(_) => return Err("Enter a GitHub username.".into()),
-        None => ["author:@me", "assignee:@me", "user-review-requested:@me"]
+        None => ["user-review-requested:@me", "author:@me", "assignee:@me"]
             .into_iter()
             .map(str::to_owned)
             .collect(),
@@ -92,6 +93,11 @@ fn load_home_pull_requests(author: Option<&str>) -> Result<Vec<HomePullRequest>>
         let total = page["total_count"]
             .as_u64()
             .ok_or("Missing pull request count")?;
+        if total > 0 && !search_items(&page)?.is_empty() {
+            if let Some(send) = preview.take() {
+                send(unique_home_pull_requests(search_items(&page)?.iter())?);
+            }
+        }
         // GitHub Search only exposes the first 1,000 matches per query.
         if total > 1000 || page["incomplete_results"] == true {
             return scan_home_pull_requests(&cwd, &repo, author);

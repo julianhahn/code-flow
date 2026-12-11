@@ -136,6 +136,11 @@ def check_review_colors(storybook, native):
 
 def compare(storybook, native, output):
     check_review_colors(storybook, native)
+    for state in ("first-frame", "loading", "partial"):
+        with Image.open(native / "progressive" / f"native-inbox-{state}.png") as image:
+            region = image.convert("RGB").crop((450, 320, 1400, 545))
+            if len(region.getcolors(100000) or []) < 12:
+                raise SystemExit(f"Empty inbox during {state}")
     inbox_story = storybook / "code-flow-review--window-fixture-author-pull-requests.png"
     inbox_native = native / "progressive" / "native-author-inbox.png"
     with Image.open(inbox_story) as reference, Image.open(inbox_native) as actual:
