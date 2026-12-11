@@ -89,6 +89,7 @@ export const WindowFixturePersonalPullRequests = story(ui.fixturePersonalPullReq
 export const WindowFixtureLinkedFindings = story(() => ui.fixtureLinkedFindings());
 export const WindowFixtureWidenedFindingsDark = story(() => ui.fixtureLinkedFindings(true), true);
 export const WindowFixtureInboxLoading = story(() => ui.fixturePullRequestListState("loading"));
+export const WindowFixtureInboxFiltered = story(() => ui.fixturePullRequestListState("filtered"));
 export const WindowFixtureInboxPartial = story(() => ui.fixturePullRequestListState("partial"));
 export const WindowFixturePersonalPullRequestsSummarizing = story(() => ui.fixturePullRequestListState("summarizing"));
 export const WindowFixturePersonalPullRequestsNoMatches = story(() => ui.fixturePullRequestListState("no-match"));

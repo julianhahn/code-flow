@@ -14,7 +14,12 @@ sealed partial class ReviewWindow
     readonly TextBox pullRequestSearch = new TextBox { Width = 255, AccessibleName = "Search pull requests" };
     readonly TextBox authorSearch = new TextBox { Width = 150, AccessibleName = "GitHub author" };
     readonly ComboBox pullRequestSort = new ReviewPicker { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList };
-    readonly DataGridView pullRequestGrid = new DataGridView {
+    sealed class InboxGrid : DataGridView
+    {
+        public InboxGrid() { DoubleBuffered = true; }
+    }
+
+    readonly InboxGrid pullRequestGrid = new InboxGrid {
         ReadOnly = true, VirtualMode = true, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         MultiSelect = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false,
         Height = 445, Width = 950, AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.None
@@ -120,7 +125,8 @@ sealed partial class ReviewWindow
         });
         StylePullRequestList();
         pullRequestGrid.CellValueNeeded += (sender, e) =>
-            e.Value = Field(shownPullRequests[e.RowIndex], "title");
+            e.Value = e.RowIndex >= 0 && e.RowIndex < shownPullRequests.Length
+                ? Field(shownPullRequests[e.RowIndex], "title") : "";
         pullRequestGrid.Margin = Padding.Empty;
         pullRequestGrid.Paint += PaintInboxLoading;
         pullRequestGrid.CellPainting += PaintPullRequest;
@@ -140,8 +146,8 @@ sealed partial class ReviewWindow
                 OpenListedPullRequest(pullRequestGrid.CurrentCell.RowIndex);
             }
         };
-        pullRequestSearch.TextChanged += (sender, e) => FilterPullRequests();
-        pullRequestSort.SelectedIndexChanged += (sender, e) => FilterPullRequests();
+        pullRequestSearch.TextChanged += (sender, e) => FilterPullRequests(true);
+        pullRequestSort.SelectedIndexChanged += (sender, e) => FilterPullRequests(true);
         pullRequestTimer.Tick += (sender, e) => {
             if (busy) return;
             if (fetchingPullRequests) {
@@ -167,6 +173,7 @@ sealed partial class ReviewWindow
                     listAuthor = pendingAuthor;
                     cachedPullRequests = ArrayField(data, "pull_requests").OfType<Dictionary<string, object>>().ToArray();
                     pullRequestSummaries.Clear();
+                    summaryMeasurements.Clear();
                     ApplyPullRequestSummaries(data);
                     if (pullRequestList.Visible) FilterPullRequests();
                 }, false);
@@ -219,12 +226,21 @@ sealed partial class ReviewWindow
             (wide ? 0 : 19) + (StartsStack(row) ? 30 : 0) + (EndsStack(row) ? 12 : 0);
     }
 
+    readonly Dictionary<string, Tuple<string, int, int>> summaryMeasurements =
+        new Dictionary<string, Tuple<string, int, int>>();
+
     int SummaryHeight(Dictionary<string, object> pr, int width)
     {
         if (partialInbox) return InboxSummaryFont.Height + 2;
         string summary;
-        if (!pullRequestSummaries.TryGetValue(Field(pr, "number"), out summary) || string.IsNullOrEmpty(summary)) return 0;
-        return TextRenderer.MeasureText(summary, InboxSummaryFont, new Size(width, 0), InboxSummaryFlags).Height;
+        string number = Field(pr, "number");
+        if (!pullRequestSummaries.TryGetValue(number, out summary) || string.IsNullOrEmpty(summary)) return 0;
+        Tuple<string, int, int> measure;
+        if (summaryMeasurements.TryGetValue(number, out measure) && measure.Item1 == summary && measure.Item2 == width)
+            return measure.Item3;
+        int height = TextRenderer.MeasureText(summary, InboxSummaryFont, new Size(width, 0), InboxSummaryFlags).Height;
+        summaryMeasurements[number] = Tuple.Create(summary, width, height);
+        return height;
     }
 
     void ResizeInboxRows()
@@ -417,7 +433,7 @@ sealed partial class ReviewWindow
         return false;
     }
 
-    void FilterPullRequests()
+    void FilterPullRequests(bool resetPosition = false)
     {
         if (cachedPullRequests == null) return;
         var query = pullRequestSearch.Text.Trim().ToLowerInvariant();
@@ -441,12 +457,27 @@ sealed partial class ReviewWindow
                 : group.Select(pr => Field(pr, sortKey)).OrderByDescending(value => value)).FirstOrDefault() ?? "";
         var ordered = groups.OrderBy(group => date(group).Length == 0)
             .ThenBy(group => date(group), Comparer<string>.Create((a, b) => string.CompareOrdinal(a, b) * (ascending ? 1 : -1)));
-        shownPullRequests = ordered.SelectMany(group => group.OrderBy(pr => {
+        var results = ordered.SelectMany(group => group.OrderBy(pr => {
             var stack = Value(pr, "stack") as Dictionary<string, object>;
             return stack == null ? 0 : Convert.ToInt32(Value(stack, "position"));
         })).ToArray();
-        pullRequestGrid.RowCount = shownPullRequests.Length;
-        ResizeInboxRows();
+        // Shrinking validates the outgoing current cell synchronously. Keep the old
+        // data available until it leaves. Growing needs the new data first.
+        pullRequestGrid.SuspendLayout();
+        try {
+            // A smaller nonzero RowCount removes each trailing row separately,
+            // repeatedly validating and scrolling a selection near the bottom.
+            if (results.Length < pullRequestGrid.RowCount) pullRequestGrid.RowCount = 0;
+            shownPullRequests = results;
+            if (results.Length > pullRequestGrid.RowCount) pullRequestGrid.RowCount = results.Length;
+            ResizeInboxRows();
+            if (resetPosition && results.Length > 0 && pullRequestGrid.Visible) {
+                pullRequestGrid.CurrentCell = pullRequestGrid[0, 0];
+                pullRequestGrid.FirstDisplayedScrollingRowIndex = 0;
+            }
+        } finally {
+            pullRequestGrid.ResumeLayout();
+        }
         pullRequestGrid.Invalidate();
         homeTitle.Text = listAuthor.Length == 0 ? "Your pull requests" : "Pull requests by " + listAuthor;
         personalScope.Visible = listAuthor.Length != 0;

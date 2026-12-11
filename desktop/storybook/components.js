@@ -483,6 +483,22 @@ export function fixturePullRequestListState(state) {
         ...Array.from({length: 3}, () => node("div", "inbox-placeholder", node("i"), node("i"), node("i")))));
     home.querySelector(".inbox-count").textContent = "";
   }
+  if (state === "filtered") {
+    const field = home.querySelector('input[aria-label="Search pull requests"]');
+    const entries = Array.from({length: 427}, (_, i) => ({
+      ...inboxEntries[0], id: 1000 + i, stack: null,
+      title: (i < 70 ? "SDF export " : "Draft export ") + (i + 1),
+    }));
+    const filter = () => {
+      renderInbox(home, entries.filter(pr => [pr.title, pr.author, pr.branch, pr.id].some(
+        value => String(value).toLowerCase().includes(field.value.toLowerCase()))));
+      home.scrollTop = 0;
+      home.querySelector(".inbox-results").scrollTop = 0;
+    };
+    field.addEventListener("input", filter);
+    field.value = "sdf";
+    filter();
+  }
   if (state === "partial") {
     renderInbox(home, inboxEntries.map(pr => ({...pr, stack: null, requested: "Pending", branch: "", summary: ""})));
     home.querySelector(".inbox-count").textContent = inboxEntries.length + " found · Loading branches, stacks and review dates";

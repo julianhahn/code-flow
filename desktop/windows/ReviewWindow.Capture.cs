@@ -115,6 +115,40 @@ sealed partial class ReviewWindow
             CaptureWindow("author-inbox");
             listAuthor = authorSearch.Text = "";
             pullRequestSort.SelectedIndex = 0;
+            var sample = cachedPullRequests[0];
+            cachedPullRequests = Enumerable.Range(0, 427).Select(i => {
+                var row = new Dictionary<string, object>(sample);
+                row["stack"] = null;
+                row["number"] = (1000 + i).ToString();
+                row["title"] = (i < 70 ? "SDF export " : "Draft export ") + (i + 1);
+                pullRequestSummaries[Field(row, "number")] = Field(sample, "summary");
+                return row;
+            }).ToArray();
+            FilterPullRequests();
+            pullRequestGrid.CurrentCell = pullRequestGrid[0, 426];
+            pullRequestSearch.Focus();
+            int searchFrame = 0;
+            foreach (var query in new[] { "", "s", "sd", "sdf", "sdfzz", "sdf", "" }) {
+                if (query == "sd" || query == "sdfzz")
+                    pullRequestGrid.CurrentCell = pullRequestGrid[0, pullRequestGrid.RowCount - 1];
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                pullRequestSearch.Text = query;
+                pullRequestGrid.Refresh();
+                if (elapsed.ElapsedMilliseconds > 2000)
+                    throw new InvalidOperationException("Inbox filter blocked the window for " + elapsed.ElapsedMilliseconds + "ms.");
+                CaptureWindow("search-" + (searchFrame++).ToString("D3"));
+                int expected = query.Length <= 1 ? 427 : query == "sdfzz" ? 0 : 70;
+                if (pullRequestGrid.RowCount != expected || shownPullRequests.Length != expected)
+                    throw new InvalidOperationException("Wrong result count for " + query + ": " + shownPullRequests.Length);
+                if (expected > 0) {
+                    if (query.Length > 0 && pullRequestGrid.FirstDisplayedScrollingRowIndex != 0)
+                        throw new InvalidOperationException("Search left the first match off screen.");
+                    var current = pullRequestGrid.CurrentCell;
+                    if (current != null && Convert.ToString(current.Value) != Field(shownPullRequests[current.RowIndex], "title"))
+                        throw new InvalidOperationException("Stale selection after filtering.");
+                }
+                if (query == "sdf") CaptureWindow("inbox-filtered");
+            }
             cachedPullRequests = null;
             personalScope.Visible = false;
             homeTitle.Text = "Your pull requests";
