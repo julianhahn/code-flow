@@ -66,7 +66,7 @@ def exercise(binary, workspace):
             assert first["running"] and not first.get("report")
             assert first["snapshot"]["active_flow_title"] == "Prepare the draft"
             first_flow = first["snapshot"]["overview"]["flows"][0]
-            assert first_flow == {"title": "Prepare the draft", "description": "The reviewer checks the draft.", "ready": True}
+            assert first_flow == {"title": "Prepare the draft", "description": "The reviewer checks the draft.", "ready": True, "goal": None}
             assert call("select", index=0, step=0)["path"].endswith("Review.tsx")
             assert not (workspace / "native-review-started").exists()
             gate.unlink()
