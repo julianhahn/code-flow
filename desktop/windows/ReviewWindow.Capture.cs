@@ -273,7 +273,7 @@ sealed partial class ReviewWindow
                 PullRequestCard(sample);
                 var headers = pullRequestOverview.Controls[0].Controls.OfType<Button>()
                     .Where(b => b.Name == "review-goal").ToList();
-                if (headers.Count != 10) throw new InvalidOperationException("Expected 10 goals for 22 paths.");
+                if (headers.Count != 6) throw new InvalidOperationException("Expected six diagrams covering 22 paths.");
                 CaptureWindow("review-goals");
                 headers[0].PerformClick();
                 var paths = pullRequestOverview.Controls[0].Controls.OfType<Label>()

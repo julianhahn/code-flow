@@ -8,8 +8,9 @@ mod support;
 pub use pipeline::{generate, generate_at};
 pub(crate) use pipeline::cache_path;
 pub(crate) use support::locale;
-pub const CACHE_FOLDER: &str = "authored-flows-v14";
-const PREVIOUS_CACHES: [&str; 7] = [
+pub const CACHE_FOLDER: &str = "authored-flows-v15";
+const PREVIOUS_CACHES: [&str; 8] = [
+    "authored-flows-v14",
     "authored-flows-v13",
     "authored-flows-v11",
     "authored-flows-v10",
@@ -18,6 +19,11 @@ const PREVIOUS_CACHES: [&str; 7] = [
     "authored-flows-v7",
     "authored-flows-v6",
 ];
+
+pub(crate) fn legacy_long_plan(bytes: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|v|
+        v["plan_version"] != 15 && v["review_plan"].as_array().is_some_and(|p| p.len() > 6))
+}
 
 fn resolve_authored(repo: &Clone<'_>, review: &Review, raw: &Value) -> Result<Vec<Value>> {
     let paths: Vec<_> = review.files.iter().map(|f| f.path.as_str()).collect();

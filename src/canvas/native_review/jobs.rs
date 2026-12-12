@@ -43,8 +43,13 @@ pub(super) fn recovery(board: &Board) -> Result<(bool, bool)> {
     let selection = backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
     let path = authored::cache_path(&board.review, &selection, authored::Mode::Diagrams)
         .map_err(anyhow::Error::msg)?;
-    let paused = path.with_extension("paused").exists();
-    let interrupted = path.with_extension("running").exists() ||
+    let previous = backend::state_dir().join("authored-flows-v14").join(path.file_name().unwrap());
+    let migrate = !path.exists() && !["running", "partial", "draft"].iter().any(|ext| path.with_extension(ext).exists());
+    let paused = path.with_extension("paused").exists() || (migrate && previous.with_extension("paused").exists());
+    let interrupted = (migrate && (previous.with_extension("running").exists() ||
+        previous.with_extension("partial").exists() ||
+        backend::saved_bundle(&board.review, ViewKind::Diagrams).flatten().is_some_and(|b| authored::legacy_long_plan(&b)))) ||
+        path.with_extension("running").exists() ||
         (!path.exists() && (path.with_extension("partial").exists() || path.with_extension("draft").exists()));
     Ok((!paused && interrupted, paused))
 }
@@ -161,7 +166,7 @@ impl Jobs {
         let paused = path.with_extension("paused");
         if paused.exists() { fs::remove_file(paused)?; }
         let started = current.opened;
-        let cached = backend::saved_bundle(&current.review, ViewKind::Diagrams).flatten();
+        let cached = backend::saved_bundle(&current.review, ViewKind::Diagrams).flatten().filter(|b| !authored::legacy_long_plan(b));
         let review = current.review.clone();
         let pr = current.pr_metadata.clone();
         let (send, updates) = mpsc::channel();

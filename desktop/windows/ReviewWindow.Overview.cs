@@ -164,8 +164,10 @@ sealed partial class ReviewWindow
             content.SizeChanged += (sender, e) => stats.MinimumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
         }
         var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
+        bool compact = flows.Count > 0 && flows.All(f => ArrayField(f, "paths").Length > 0);
         var goals = flows.GroupBy(f => Field(f, "goal")).ToList();
-        if (goals.Count > 1 && goals.Count < flows.Count && goals.All(g => g.Key.Length > 0)) {
+        if (compact) goals = flows.GroupBy(f => Field(f, "title")).ToList();
+        if (compact || (goals.Count > 1 && goals.Count < flows.Count && goals.All(g => g.Key.Length > 0))) {
             content.Controls.Add(OverviewText("Flows you’ll review", OverviewSection, "overview-title", 8));
             int ready = flows.Count(f => Equals(Value(f, "ready"), true));
             content.Controls.Add(OverviewText(ready + " of " + flows.Count + " flows ready",
@@ -173,6 +175,15 @@ sealed partial class ReviewWindow
             foreach (var group in goals) {
                 var goal = group.Key;
                 string caption = goal + "  ·  " + group.Count() + (group.Count() == 1 ? " flow" : " flows");
+                var entries = group.ToList();
+                if (compact) {
+                    var diagram = entries[0];
+                    entries = ArrayField(diagram, "paths").Select(name => new Dictionary<string, object> {
+                        {"title", name}, {"ready", true}
+                    }).ToList();
+                    caption = goal + "  ·  " + entries.Count + (entries.Count == 1 ? " path" : " paths") +
+                        (Equals(Value(diagram, "ready"), true) ? "" : "  ·  Pending");
+                }
                 var paths = new List<Label>();
                 bool open = expandedGoals.Contains(goal);
                 var header = new ReviewButton { Name = "review-goal", Tag = "home-link",
@@ -187,7 +198,7 @@ sealed partial class ReviewWindow
                     content.ResumeLayout(true);
                 };
                 content.Controls.Add(header);
-                foreach (var flow in group) {
+                foreach (var flow in entries) {
                     string detail = Field(flow, "description");
                     var pathLabel = OverviewText(Field(flow, "title") +
                         (Equals(Value(flow, "ready"), true) ? "" : "  ·  Pending") +

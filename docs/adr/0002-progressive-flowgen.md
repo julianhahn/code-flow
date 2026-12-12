@@ -11,7 +11,7 @@ Authoring a whole PR as one FlowGen job caused long blocking waits. Relying on t
 ## Decision
 
 - Keep the PR overview generation and cache independent of the detailed diagrams. The overview explains the user-visible result and previews the review flows.
-- Treat each flow as one fix scope. Start from the pinned comparison and collect changed hunks, traceable calls and conditions, available TypeScript definitions and references, and candidate RPC or event matches. A matching name is a lead. Draw a handoff only when the evidence supports it.
+- Treat each flow as one review goal under [0007](0007-overview-and-flow-explanations.md). Related triggers and variants share a worker and a diagram. Start from the pinned comparison and collect changed hunks, traceable calls and conditions, available TypeScript definitions and references, and candidate RPC or event matches. A matching name is a lead. Draw a handoff only when the evidence supports it.
 - Give each scope an isolated Pi session with a UTC start time and a deadline one minute later. The first worker also respects the remaining one-minute preparation budget of the review. Ask for short, plain-language explanations of the action, deciding condition, and outcome. Keep exact source evidence on the diagram.
 - **Review by flow** prepares the first diagram automatically. Generate later scopes one at a time in the background. Save each usable result for its pinned comparison as soon as it is ready.
 - If a deadline interrupts authoring, keep the deterministic trace and any completed explanations. Leave unresolved edges visible as gaps. A timeout is a reason to show what is available, while preserving the explanations that already finished.

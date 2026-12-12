@@ -156,10 +156,17 @@ def recovery(binary, workspace, slow=False):
                     assert finished.get("report") and not finished.get("error")
                     return
                 if stage == 0:
-                    call("open", pr=42)
-                    call("start-flow-generation")
+                    opened = call("open", pr=42)
+                    previous = Path(env["XDG_STATE_HOME"]) / "code-flow" / "authored-flows-v14"
+                    previous.mkdir(parents=True, exist_ok=True)
+                    legacy = previous / f"{opened['merge']}-{opened['head']}.partial"
+                    old_titles = [f"Entry {i}" for i in range(22)]
+                    legacy.write_text(json.dumps({"plan": {"titles": old_titles}}))
+                    assert call("resume").get("resuming")
                     fallback = wait(lambda row: row.get("fallback") and row.get("snapshot"))
                     assert not fallback.get("report") and fallback["snapshot"]["items"]
+                    assert len(fallback["snapshot"]["overview"]["flows"]) == 2
+                    assert json.loads(legacy.read_text())["plan"]["titles"] == old_titles
                     call("stop-flow-generation")
                     wait(lambda row: not row["running"])
                     fail.unlink()

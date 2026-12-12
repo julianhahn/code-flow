@@ -17,4 +17,6 @@
 
 ## Review goals
 
-Group related paths under collapsible user or system goals on the PR overview. Keep every independently triggered flow selectable in its original plan order. A shared file or data field alone does not establish a common goal. Use flat presentation for small or ungrouped plans and older caches. Show planned and ready counts separately. Changed-line counts do not determine the number of journeys. Validate coverage and contiguous membership before publishing the plan. The detailed flow remains the unit of generation, navigation and review under ADR 0002.
+Generate one diagram per review goal. Expand a goal to see the paths inside that diagram. The picker, progress count, worker queue and automatic review all use the same diagrams. Keep separate triggers, branches and outcomes visible inside each map, including disconnected entry points. Never infer a call from a shared goal. Aim for one to six goals. A larger plan needs an explicit explanation of why the outcomes cannot be reviewed together. Never drop paths to meet the target.
+
+The [review fixture](../../desktop/storybook/review-goals.fixture.json) covers 22 paths in six diagrams. Check the actual diagram count as well as the overview. Replan older oversized checkpoints under the new format and retain their files for recovery.

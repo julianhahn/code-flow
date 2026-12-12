@@ -105,6 +105,7 @@ impl Board {
         let bundle = match saved
             .or_else(|| backend::saved_bundle(&review, ViewKind::Diagrams).flatten())
             .or_else(|| backend::saved_bundle(&review, ViewKind::Flows).flatten())
+            .filter(|b| !backend::authored::legacy_long_plan(b))
         {
             Some(bundle) => Some(bundle),
             None if review.files.is_empty() => None,

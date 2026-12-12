@@ -66,7 +66,7 @@ for raw in sys.stdin:
             send("agent_settled")
             continue
         if request["message"].endswith("Plan the review flows for this comparison.") or (
-            "\n\nQuestion:\nReview the draft independently" in request["message"]
+            '"draft_plan":' in request["message"] and '"changed_production_file_ids":' in request["message"]
         ):
             snapshot = json.loads(request["message"].split("\n", 1)[1].split("\n\nQuestion:", 1)[0])
             # This suite exercises imported/full-author graphs (including RPC

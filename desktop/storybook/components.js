@@ -656,11 +656,11 @@ export function reviewGoals(expanded = false) {
   const view = node("section", "review-goals",
     node("strong", "", "Flows you’ll review"),
     body(goalFlows.filter(f => f.ready).length + " of " + goalFlows.length + " flows ready"));
-  for (const goal of new Set(goalFlows.map(f => f.goal))) {
-    const flows = goalFlows.filter(f => f.goal === goal);
-    const group = node("details", "", node("summary", "", goal + "  ·  " + flows.length +
-      (flows.length === 1 ? " flow" : " flows")), ...flows.map(f => body(f.title + (f.ready ? "" : "  ·  Pending"))));
-    group.open = expanded && goal === goalFlows[0].goal;
+  for (const flow of goalFlows) {
+    const group = node("details", "", node("summary", "", flow.title + "  ·  " + flow.paths.length +
+      (flow.paths.length === 1 ? " path" : " paths") + (flow.ready ? "" : "  ·  Pending")),
+      ...flow.paths.map(path => body(path)));
+    group.open = expanded && flow === goalFlows[0];
     view.append(group);
   }
   return view;

@@ -1,112 +1,60 @@
 [
   {
-    "goal": "Start and extend an invoice chain",
-    "title": "Start an invoice chain with deductions before VAT",
+    "title": "Start and extend an invoice chain",
+    "paths": [
+      "Start an invoice chain with deductions before VAT",
+      "Create a follow-up invoice from a parent invoice",
+      "Create the next cumulative partial invoice",
+      "Record deduction terms on a linked partial invoice"
+    ],
     "ready": true
   },
   {
-    "goal": "Start and extend an invoice chain",
-    "title": "Create a follow-up invoice from a parent invoice",
+    "title": "Edit and restore deduction terms",
+    "paths": [
+      "Replace the named deductions on an invoice",
+      "Change the construction levy through the existing setting",
+      "Change security retention on a cumulative partial invoice",
+      "Recalculate deductions when invoice totals change",
+      "Save deduction settings in revision history",
+      "Restore earlier deduction settings"
+    ],
     "ready": true
   },
   {
-    "goal": "Start and extend an invoice chain",
-    "title": "Create the next cumulative partial invoice",
-    "ready": true
-  },
-  {
-    "goal": "Start and extend an invoice chain",
-    "title": "Record deduction terms on a linked partial invoice",
-    "ready": true
-  },
-  {
-    "goal": "Update invoice deductions",
-    "title": "Replace the named deductions on an invoice",
-    "ready": true
-  },
-  {
-    "goal": "Update invoice deductions",
-    "title": "Change the construction levy through the existing setting",
-    "ready": true
-  },
-  {
-    "goal": "Update invoice deductions",
-    "title": "Change security retention on a cumulative partial invoice",
+    "title": "Correct or cancel an invoice",
+    "paths": [
+      "Create a reduction with the invoice’s deductions",
+      "Repeal a reduction with the same deduction terms",
+      "Fully cancel an invoice with deductions before VAT"
+    ],
     "ready": false
   },
   {
-    "goal": "Update invoice deductions",
-    "title": "Recalculate deductions when invoice totals change",
+    "title": "Calculate balances and follow up on payments",
+    "paths": [
+      "Calculate invoice payment totals",
+      "Calculate the invoice amount due",
+      "Update the cumulative invoicing table",
+      "Prepare a payment reminder",
+      "Calculate the gross amount used for cashback"
+    ],
     "ready": false
   },
   {
-    "goal": "Restore earlier deduction settings",
-    "title": "Save deduction settings in revision history",
+    "title": "Check e-invoice export options",
+    "paths": [
+      "Check XRechnung export availability",
+      "Check XRechnung availability in the editor assistant",
+      "Check ZUGFeRD export eligibility"
+    ],
     "ready": false
   },
   {
-    "goal": "Restore earlier deduction settings",
-    "title": "Restore earlier deduction settings",
-    "ready": false
-  },
-  {
-    "goal": "Apply or undo an invoice reduction",
-    "title": "Create a reduction with the invoice\u2019s deductions",
-    "ready": false
-  },
-  {
-    "goal": "Apply or undo an invoice reduction",
-    "title": "Repeal a reduction with the same deduction terms",
-    "ready": false
-  },
-  {
-    "goal": "Cancel an invoice",
-    "title": "Fully cancel an invoice with deductions before VAT",
-    "ready": false
-  },
-  {
-    "goal": "Work out what\u2019s owed",
-    "title": "Calculate invoice payment totals",
-    "ready": false
-  },
-  {
-    "goal": "Work out what\u2019s owed",
-    "title": "Calculate the invoice amount due",
-    "ready": false
-  },
-  {
-    "goal": "Work out what\u2019s owed",
-    "title": "Update the cumulative invoicing table",
-    "ready": false
-  },
-  {
-    "goal": "Prepare a payment reminder",
-    "title": "Prepare a payment reminder",
-    "ready": false
-  },
-  {
-    "goal": "Calculate the amount used for cashback",
-    "title": "Calculate the gross amount used for cashback",
-    "ready": false
-  },
-  {
-    "goal": "Check e-invoice export options",
-    "title": "Check XRechnung export availability",
-    "ready": false
-  },
-  {
-    "goal": "Check e-invoice export options",
-    "title": "Check XRechnung availability in the editor assistant",
-    "ready": false
-  },
-  {
-    "goal": "Check e-invoice export options",
-    "title": "Check ZUGFeRD export eligibility",
-    "ready": false
-  },
-  {
-    "goal": "Index invoices for search",
-    "title": "Index an invoice for document search",
+    "title": "Index invoices for search",
+    "paths": [
+      "Index an invoice for document search"
+    ],
     "ready": false
   }
 ]

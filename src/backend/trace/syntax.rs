@@ -205,5 +205,71 @@ pub(super) fn parse(path: &str, source: &str) -> Option<Module> {
             target,
         });
     }
+    // A changed module-level field list is source evidence in its own right.
+    // Keep it out of the callable bindings so a reference cannot invent a call.
+    for node in nodes.iter() {
+        let AstKind::ArrayExpression(array) = node.kind() else {
+            continue;
+        };
+        let Some(AstKind::VariableDeclarator(decl)) =
+            nodes.ancestor_kinds(node.id()).skip(1).find(|kind| {
+                !matches!(
+                    kind,
+                    AstKind::TSAsExpression(_) | AstKind::TSSatisfiesExpression(_)
+                )
+            })
+        else {
+            continue;
+        };
+        if nodes
+            .ancestors(node.id())
+            .any(|n| scopes.contains_key(&n.id()))
+        {
+            continue;
+        }
+        let Some(name) = decl.id.get_identifier_name() else {
+            continue;
+        };
+        if array.elements.is_empty()
+            || !array
+                .elements
+                .iter()
+                .all(|e| matches!(e, oxc_ast::ast::ArrayExpressionElement::StringLiteral(_)))
+        {
+            continue;
+        }
+        let rows = array
+            .elements
+            .iter()
+            .map(|e| Statement {
+                line: line(e.span().start),
+                end: line(e.span().end.saturating_sub(1)),
+                kind: "step",
+                target: None,
+            })
+            .collect();
+        module.functions.push(Function {
+            name: format!("{name} field list"),
+            rows,
+        });
+    }
     Some(module)
+}
+
+#[test]
+fn field_lists_have_pinned_rows_without_fabricated_calls() {
+    let source =
+        "export const FIELDS = [\n 'id',\n 'amount',\n] as const satisfies readonly string[];\nconst mixed = [1, run()];";
+    let module = parse("schema.ts", source).unwrap();
+    let list = module
+        .functions
+        .iter()
+        .find(|f| f.name == "FIELDS field list")
+        .unwrap();
+    assert_eq!(list.rows.iter().map(|r| r.line).collect::<Vec<_>>(), [2, 3]);
+    assert!(list.rows.iter().all(|r| r.target.is_none()));
+    assert!(!module
+        .functions
+        .iter()
+        .any(|f| f.name == "mixed field list"));
 }
