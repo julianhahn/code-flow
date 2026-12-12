@@ -135,3 +135,5 @@ export const WindowFixtureRecoveredOrderPrevious = story(() => ui.fixtureRecover
 export const WindowFixtureRestoredFindings = story(() => ui.fixtureLinkedFindings());
 export const WindowFixtureLongFinding = story(() => ui.fixtureLinkedFindings(false, true));
 export const WindowFixtureLongFindingDark = story(() => ui.fixtureLinkedFindings(false, true, true), true);
+export const WindowFixtureLongReviewPlan = story(() => ui.longReviewPlan());
+export const WindowFixtureLongReviewPlanDark = story(() => ui.longReviewPlan(true), true);

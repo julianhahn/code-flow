@@ -3,7 +3,7 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
+from window_capture import window_workspace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -40,7 +40,7 @@ def install_fixture_commands(workspace, env):
 
 
 def capture(payload, output):
-    with tempfile.TemporaryDirectory(prefix="code-flow-progressive-window-") as name:
+    with window_workspace("code-flow-progressive-window-", output) as name:
         workspace = Path(name)
         env = prepare(workspace, trace=True)
         env.update(CODE_FLOW_REPO="plancraft/plancraft", CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE="1",
@@ -52,7 +52,7 @@ def capture(payload, output):
         install_fixture_commands(workspace, env)
         subprocess.run([str(workspace / "code-flow-winforms.exe"), "--capture-review",
                         str(output), "--capture-progressive-review"], env=env, check=True, timeout=46)
-        for state in ("review-goals", "review-goals-open", "author-inbox", "dark-stack", "dark-stack-filtered", "dark-stack-restored", "filtered-stack-goal", "inbox-filtered", "inbox-first-frame", "inbox-loading", "inbox-partial", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
+        for state in ("long-overview", "long-overview-dark", "review-goals", "review-goals-open", "author-inbox", "dark-stack", "dark-stack-filtered", "dark-stack-restored", "filtered-stack-goal", "inbox-filtered", "inbox-first-frame", "inbox-loading", "inbox-partial", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
             assert (output / f"native-{state}.png").is_file(), state
 
 

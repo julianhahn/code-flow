@@ -1,6 +1,7 @@
 [
   {
     "title": "Start and extend an invoice chain",
+    "description": "The first invoice sets the terms that follow-up invoices must keep.",
     "paths": [
       "Start an invoice chain with deductions before VAT",
       "Create a follow-up invoice from a parent invoice",

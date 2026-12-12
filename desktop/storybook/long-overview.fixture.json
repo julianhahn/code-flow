@@ -1,0 +1,17 @@
+{
+  "what": "When the new rules are enabled, a German invoice can have a lower VAT amount and a smaller balance to pay.",
+  "paths": [
+    {"from":"Start a new invoice chain","to":"Eligible deductions reduce the amount taxed."},
+    {"from":"Add a partial invoice","to":"Keep the deduction terms of the first invoice."},
+    {"from":"Export an invoice","to":"Some formats are unavailable for chains using the new rules."}
+  ],
+  "who": "People who invoice in Germany and agree on deductions with their customers.",
+  "where_changed": "The calculation changes when starting an invoice chain or adding a partial invoice.",
+  "how": "Apply the eligible deductions before calculating VAT for each tax rate.",
+  "details": [
+    "Existing invoice chains keep their original treatment.",
+    "The setting stays off until rollout.",
+    "A deduction already included before tax must not reduce the balance again.",
+    "A cancellation uses the same calculation as the invoice it reverses."
+  ]
+}

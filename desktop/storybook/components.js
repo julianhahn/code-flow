@@ -1,3 +1,4 @@
+import longOverview from "./long-overview.fixture.json";
 import longFinding from "./finding.fixture.json";
 import goalFlows from "./review-goals.fixture.json";
 import lanes from "./return-lanes.fixture.json";
@@ -346,17 +347,18 @@ export function fixtureScreen(view) {
 export function fixturePullRequestOverview(dark = false) {
   const chrome = node("section", "status-bar", commands(false, dark, "42"),
     bar(node("small", "grow revision", "Overview · Details and discussion on GitHub.")),
-    bar(button("Open diff map", "primary"), button("View on GitHub"), button("Open flows")));
+    bar(button("Open diff map"), button("View on GitHub")));
   const card = node("article", "pr-overview-card",
     node("strong", "pr-eyebrow", "PULL REQUEST  #42"),
     heading("Review document publishing"),
+    node("strong", "pr-purpose-label", "What changes"),
+    body("Let reviewers follow a document from draft to publication."),
+    button("Review by flow", "primary"),
     node("strong", "pr-state", "Open · Approved"),
     node("code", "pr-branches", "feature/publishing → main"),
     node("strong", "pr-checks", "Checks: no failures"),
     node("div", "pr-statistics", node("strong", "", "7 changed files"),
       node("strong", "pr-added", "+12 added"), node("strong", "pr-removed", "−4 removed")),
-    node("strong", "pr-purpose-label", "PURPOSE"),
-    body("Let reviewers follow a document from draft to publication."),
     node("small", "pr-attribution", "From the PR description · Full details and discussion on GitHub"));
   return node("main", "full-review publish-view pr-overview", chrome, node("section", "pr-overview-body", card));
 }
@@ -549,8 +551,6 @@ export function fixturePullRequestListState(state) {
 export function fixtureReviewPlan(dark = false) {
   const view = fixturePullRequestOverview(dark);
   const card = view.querySelector(".pr-overview-card");
-  const oldToolbar = view.querySelector(".status-bar .bar:last-child");
-  oldToolbar.replaceChildren(button("Open diff map"), button("View on GitHub"));
   const purpose = card.querySelector(".pr-purpose-label");
   purpose.textContent = "What changes";
   const outcome = card.querySelector("p");
@@ -564,8 +564,7 @@ export function fixtureReviewPlan(dark = false) {
       node("strong", "", "Flows you’ll review"),
       node("ol", "",
         node("li", "", node("strong", "", "Prepare the draft"), body("Builds the draft preview so the reviewer can check the document.")),
-        node("li", "", node("strong", "", "Confirm publication"), body("Saves the document as published after the reviewer confirms."))),
-      button("Review by flow", "primary")));
+        node("li", "", node("strong", "", "Confirm publication"), body("Saves the document as published after the reviewer confirms.")))));
   card.querySelector(".pr-attribution").textContent = "Full details and discussion on GitHub";
   return view;
 }
@@ -666,11 +665,12 @@ export function reviewGoals(expanded = false) {
     node("strong", "", "Flows you’ll review"),
     body(goalFlows.filter(f => f.ready).length + " of " + goalFlows.length + " flows ready"));
   for (const flow of goalFlows) {
-    const group = node("details", "", node("summary", "", flow.title + "  ·  " + flow.paths.length +
-      (flow.paths.length === 1 ? " path" : " paths") + (flow.ready ? "" : "  ·  Pending")),
-      ...flow.paths.map(path => body(path)));
+    const group = node("details", "", node("summary", "", flow.paths.length +
+      (flow.paths.length === 1 ? " path" : " paths")),
+      ...(flow.description ? [body(flow.description)] : []), ...flow.paths.map(path => body(path)));
     group.open = expanded && flow === goalFlows[0];
-    view.append(group);
+    view.append(node("div", "goal-row", flow.ready ? button(flow.title, "goal-link") :
+      node("strong", "pending-goal", flow.title + "  \u00b7  Pending"), group));
   }
   return view;
 }
@@ -691,5 +691,26 @@ export function fixtureRecoveredOrder(first = false) {
     view.querySelector(".chat-reference code").textContent = "PR #42 \u00b7 apps/docs-frontend/src/Review.tsx";
     view.querySelector(".flow-notice").textContent = "The reviewer checks the draft.";
   }
+  return view;
+}
+
+export function longReviewPlan(dark = false) {
+  const view = fixturePullRequestOverview(dark);
+  const card = view.querySelector(".pr-overview-card");
+  view.querySelector(".status-bar .bar:last-child").append(button("Stop generation"));
+  view.querySelector(".pr-overview-body").before(node("div", "flow-notice",
+    "00:02 \u00b7 Tracing Correct or cancel an invoice \u00b7 Waiting for Pi \u00b7 Pi default model \u00b7 Effort Pi default"));
+  card.querySelector("h1").textContent = "Calculate named deductions before VAT on German invoices";
+  card.querySelector("p").textContent = longOverview.what;
+  card.querySelector(".primary").after(
+    ...longOverview.paths.map(path => node("div", "overview-example",
+      node("strong", "", path.from), node("span", "", path.to))), reviewGoals(),
+    ...[["Who", "who"], ["Where", "where_changed"], ["How", "how"]].map(([label, key]) =>
+      node("div", "overview-example", node("strong", "", label), node("span", "", longOverview[key]))),
+    node("ul", "overview-notes", ...longOverview.details.map(text => node("li", "", text))));
+  card.querySelector(".pr-branches").textContent = "deduction-rules \u2192 main";
+  ["47 changed files", "+1,231 added", "\u221277 removed"].forEach((value,i) =>
+    card.querySelector(".pr-statistics").children[i].textContent = value);
+  card.querySelector(".pr-attribution").textContent = "Full details and discussion on GitHub";
   return view;
 }

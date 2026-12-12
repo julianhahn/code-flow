@@ -26,6 +26,7 @@ Use the [ADRs](adr/README.md) for workflow behavior and the [Storybook inventory
 | Screen or state | Reference | Native verification |
 | --- | --- | --- |
 | Overview with a plain-language outcome, whole-PR visual, and introduction to the flows | Window Fixture Review Plan and Review Plan Dark | Compare a cold open and a cached reopen. Each flow explains its part in the overall behavior. |
+| Long PR overview | Window Long Review Plan and Window Long Review Plan Dark | Check the primary action before scrolling, expand the path counts, and open each ready diagram from the saved plan. |
 | FlowGen running and first flow ready | Window Fixture Generating and Window Fixture First Flow Ready | Hold the second worker, inspect the first flow, and check model, effort, phase, and elapsed time. |
 | First minute expires | Window Fixture Source Fallback | Run `tests/desktop_jobs.py <binary> --slow-plan` with Python. Confirm the diff and source trace are available while planning continues. |
 | Interrupted generation | Window Fixture Resuming Flows | Relaunch during a held second flow. Check the first flow survives, the second resumes and findings wait. Repeat after an explicit stop and verify it stays paused. |

@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import tempfile
+from window_capture import window_workspace
 
 
 def capture(installed, payload, output):
@@ -13,7 +13,7 @@ def capture(installed, payload, output):
     env.update(json.loads((installed / "environment.json").read_text(encoding="utf-8-sig")))
     source = Path(env["XDG_STATE_HOME"]) / "code-flow"
     output.mkdir(parents=True, exist_ok=False)
-    with tempfile.TemporaryDirectory(prefix="code-flow-saved-") as directory:
+    with window_workspace("code-flow-saved-", output) as directory:
         root = Path(directory)
         state = root / "state" / "code-flow"
         state.mkdir(parents=True)

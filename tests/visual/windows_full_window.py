@@ -119,6 +119,8 @@ def check_review_colors(storybook, native):
     # A full-window average can hide a completely missing selection or toolbar.
     tokens = json.loads((Path(__file__).resolve().parents[2] / "desktop/storybook/tokens.json").read_text())
     checks = [
+        ("long-review-plan", "progressive/native-long-overview", (400, 370, 600, 540), tokens["action"]),
+        ("long-review-plan-dark", "progressive/native-long-overview-dark", (400, 370, 600, 540), tokens["action"]),
         ("source-fallback", "progressive/native-source-fallback", (8, 118, 20, 165), tokens["marker"]),
         ("resuming-flows", "progressive/native-resuming-flows", (8, 118, 20, 165), tokens["marker"]),
         ("dark-stack", "progressive/native-dark-stack", (410, 360, 490, 980), tokens["dark"]["stackBlue"]),

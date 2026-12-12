@@ -15,6 +15,12 @@
 
 [Flow overview and workspace fixtures](../review-design-reference.md#pr-overview-and-generation)
 
+## Long overviews
+
+Place **Review by flow** immediately after the outcome, visible before scrolling on a normal laptop. Pair each example with its result. Follow with the plan, then labelled who, where and how, supporting facts and repository metadata. Keep long text available and wrapped. A ready diagram title opens its first box directly. Path count disclosures are independent and never change selection. Pending diagrams remain readable without offering a dead link. The main action resumes a selected box when possible.
+
+Check the long overview in both themes and replay a completed comparison. Verify every ready title reaches its own source, including after a worker retry.
+
 ## Review goals
 
 Generate one diagram per review goal. Expand a goal to see the paths inside that diagram. The picker, progress count, worker queue and automatic review all use the same diagrams. Keep separate triggers, branches and outcomes visible inside each map, including disconnected entry points. Never infer a call from a shared goal. Aim for one to six goals. A larger plan needs an explicit explanation of why the outcomes cannot be reviewed together. Never drop paths to meet the target.

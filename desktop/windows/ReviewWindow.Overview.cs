@@ -106,70 +106,34 @@ sealed partial class ReviewWindow
             Margin = new Padding(0, 0, 0, margin), UseMnemonic = false };
     }
 
-    void PullRequestCard(Dictionary<string, object> pr)
+    static readonly Font OverviewCopy = new Font(ReviewStyle.Body.FontFamily, 12);
+
+    static Control OverviewPair(string label, string result)
     {
-        while (pullRequestOverview.Controls.Count != 0) pullRequestOverview.Controls[0].Dispose();
-        var content = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false };
-        content.SuspendLayout();
-        pullRequestOverview.Controls.Add(content);
-        string checks = Field(pr, "checks");
-        string decision = Field(pr, "decision");
-        content.Controls.Add(OverviewText("PULL REQUEST  #" + Field(visualState, "pr"), ReviewStyle.Bold, "overview-accent", 10));
-        content.Controls.Add(OverviewText(Field(pr, "title"), homeTitle.Font, "overview-title", 15));
-        string purpose = generatedOverview == null ? Field(pr, "purpose") : Field(generatedOverview, "what");
-        if (purpose.Length != 0) {
-            content.Controls.Add(OverviewText("What changes", OverviewLabel, "overview-title", 5));
-            content.Controls.Add(OverviewText(purpose, OverviewBody, "overview-body", 14));
-        }
+        var row = new TableLayoutPanel { Name = "overview-pair", ColumnCount = 2, RowCount = 1,
+            AutoSize = true, Margin = new Padding(0, 0, 0, 12) };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
+        row.Controls.Add(OverviewText(label, OverviewLabel, "overview-accent", 0), 0, 0);
+        row.Controls.Add(OverviewText(result, OverviewCopy, "overview-body", 0), 1, 0);
+        return row;
+    }
 
-        if (generatedOverview != null) {
-            foreach (var path in ArrayField(generatedOverview, "paths").OfType<Dictionary<string, object>>())
-                content.Controls.Add(OverviewBadge(Field(path, "from") + "  →  " + Field(path, "to"), "overview-stats", 8));
-            foreach (string key in new[] { "where_changed", "who", "how" })
-                content.Controls.Add(OverviewText(Field(generatedOverview, key), OverviewBody, "overview-body", 5));
-            foreach (var detail in ArrayField(generatedOverview, "details").OfType<string>())
-                content.Controls.Add(OverviewText("• " + detail, ReviewStyle.Body, "overview-muted", 5));
-        } else if (!string.IsNullOrEmpty(overviewStatus)) {
-            content.Controls.Add(OverviewText(overviewStatus, ReviewStyle.Body, "overview-muted", 8));
-        }
-
-        var metadata = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-        metadata.Controls.Add(OverviewBadge(Field(pr, "state") + " · " + decision,
-            decision == "Changes requested" ? "overview-stat-removed" : "overview-stats", 0));
-        metadata.Controls.Add(OverviewText(Field(pr, "source") + " → " + Field(pr, "target"),
-            ReviewStyle.Mono, "overview-muted", 0));
-        metadata.Controls.Add(OverviewBadge(checks,
-            checks == "Checks: no failures" ? "overview-stat-added" : "overview-stats", 0));
-        content.Controls.Add(metadata);
-        if (Value(pr, "files") != null) {
-            var stats = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(0, 14, 0, 14), Margin = new Padding(0, 0, 0, 18), Tag = "overview-stats" };
-            foreach (var stat in new[] {
-                OverviewText(OverviewCount(pr, "files") + " changed files", ReviewStyle.Bold, "overview-stats", 0),
-                OverviewText("+" + OverviewCount(pr, "additions") + " added", ReviewStyle.Bold, "overview-stat-added", 0),
-                OverviewText("−" + OverviewCount(pr, "deletions") + " removed", ReviewStyle.Bold, "overview-stat-removed", 0)
-            }) {
-                stat.Margin = new Padding(0, 0, 21, 0);
-                stats.Controls.Add(stat);
-            }
-            stats.Paint += (sender, e) => {
-                using (var pen = new Pen(ReviewStyle.Line)) {
-                    e.Graphics.DrawLine(pen, 0, 0, stats.Width, 0);
-                    e.Graphics.DrawLine(pen, 0, stats.Height - 1, stats.Width, stats.Height - 1);
-                }
-            };
-            content.Controls.Add(stats);
-            content.SizeChanged += (sender, e) => stats.MinimumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
-        }
-        var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
+    void AddFlowPlan(FlowLayoutPanel content, List<Dictionary<string, object>> flows)
+    {
         bool compact = flows.Count > 0 && flows.All(f => ArrayField(f, "paths").Length > 0);
         var goals = flows.GroupBy(f => Field(f, "goal")).ToList();
         if (compact) goals = flows.GroupBy(f => Field(f, "title")).ToList();
         if (compact || (goals.Count > 1 && goals.Count < flows.Count && goals.All(g => g.Key.Length > 0))) {
             content.Controls.Add(OverviewText("Flows you’ll review", OverviewSection, "overview-title", 8));
-            int ready = flows.Count(f => Equals(Value(f, "ready"), true));
+            var starts = new Dictionary<string, int>();
+            if (compact) {
+                for (int i = 0; i < items.Count; i++) {
+                    string title = Field(items[i], "flow");
+                    if (Field(items[i], "kind") == "box" && !starts.ContainsKey(title)) starts.Add(title, i);
+                }
+            }
+            int ready = flows.Count(f => Equals(Value(f, "ready"), true) && (!compact || starts.ContainsKey(Field(f, "title"))));
             content.Controls.Add(OverviewText(ready + " of " + flows.Count + " flows ready",
                 ReviewStyle.Body, "overview-muted", 10));
             foreach (var group in goals) {
@@ -181,8 +145,7 @@ sealed partial class ReviewWindow
                     entries = ArrayField(diagram, "paths").Select(name => new Dictionary<string, object> {
                         {"title", name}, {"ready", true}
                     }).ToList();
-                    caption = goal + "  ·  " + entries.Count + (entries.Count == 1 ? " path" : " paths") +
-                        (Equals(Value(diagram, "ready"), true) ? "" : "  ·  Pending");
+                    caption = entries.Count + (entries.Count == 1 ? " path" : " paths");
                 }
                 var paths = new List<Label>();
                 bool open = expandedGoals.Contains(goal);
@@ -197,7 +160,36 @@ sealed partial class ReviewWindow
                     foreach (var pathLabel in paths) pathLabel.Visible = open;
                     content.ResumeLayout(true);
                 };
-                content.Controls.Add(header);
+                if (compact) {
+                    var diagram = group.First();
+                    var row = new TableLayoutPanel { Name = "goal-row", ColumnCount = 2, RowCount = 1,
+                        AutoSize = true, Margin = Padding.Empty, Padding = new Padding(0, 6, 0, 6) };
+                    row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                    row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                    int start;
+                    if (starts.TryGetValue(goal, out start) && Equals(Value(diagram, "ready"), true)) {
+                        var link = new ReviewButton { Name = "open-diagram", Tag = "home-link", Text = goal,
+                            Font = OverviewLabel, AutoSize = true, Margin = new Padding(0, 3, 0, 3) };
+                        link.Click += (sender, e) => SelectItem(start);
+                        row.Controls.Add(link, 0, 0);
+                    } else {
+                        var title = OverviewText(goal + "  ·  Pending", OverviewLabel, "overview-title", 0);
+                        title.Anchor = AnchorStyles.Left;
+                        row.Controls.Add(title, 0, 0);
+                    }
+                    row.Controls.Add(header, 1, 0);
+                    row.Paint += (sender, e) => {
+                        using (var pen = new Pen(ReviewStyle.Line)) e.Graphics.DrawLine(pen, 0, 0, row.Width, 0);
+                    };
+                    content.Controls.Add(row);
+                    string explanation = Field(diagram, "description");
+                    if (explanation.Length > 0) {
+                        var intro = OverviewText(explanation, OverviewCopy, "overview-body", 6);
+                        intro.Visible = open;
+                        paths.Add(intro);
+                        content.Controls.Add(intro);
+                    }
+                } else content.Controls.Add(header);
                 foreach (var flow in entries) {
                     string detail = Field(flow, "description");
                     var pathLabel = OverviewText(Field(flow, "title") +
@@ -247,24 +239,101 @@ sealed partial class ReviewWindow
             content.SizeChanged += (sender, e) =>
                 journey.MaximumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
         }
+        if (flows.Count > 0) content.Controls.Add(new Panel { Height = 14, Width = 1, Margin = Padding.Empty });
+    }
+
+    void PullRequestCard(Dictionary<string, object> pr)
+    {
+        while (pullRequestOverview.Controls.Count != 0) pullRequestOverview.Controls[0].Dispose();
+        var content = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false };
+        content.SuspendLayout();
+        pullRequestOverview.Controls.Add(content);
+        string checks = Field(pr, "checks");
+        string decision = Field(pr, "decision");
+        content.Controls.Add(OverviewText("PULL REQUEST  #" + Field(visualState, "pr"), ReviewStyle.Bold, "overview-accent", 10));
+        content.Controls.Add(OverviewText(Field(pr, "title"), homeTitle.Font, "overview-title", 15));
+        string purpose = generatedOverview == null ? Field(pr, "purpose") : Field(generatedOverview, "what");
+        if (purpose.Length != 0) {
+            content.Controls.Add(OverviewText("What changes", OverviewLabel, "overview-title", 5));
+            content.Controls.Add(OverviewText(purpose, OverviewBody, "overview-body", 14));
+        }
+
+        var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
         if (Convert.ToInt64(Value(pr, "files") ?? 0) > 0 || flows.Count != 0) {
             var review = (ReviewButton)Button("Review by flow", OpenFlowReview);
             review.Primary = true;
             review.AutoSize = false;
             review.Size = new Size(155, 40);
             review.Font = OverviewLabel;
-            review.Margin = new Padding(0, 4, 0, 10);
+            review.Margin = new Padding(0, 4, 0, 20);
             content.Controls.Add(review);
+        }
+        if (generatedOverview != null) {
+            foreach (var path in ArrayField(generatedOverview, "paths").OfType<Dictionary<string, object>>())
+                content.Controls.Add(OverviewPair(Field(path, "from"), Field(path, "to")));
+        } else if (!string.IsNullOrEmpty(overviewStatus)) {
+            content.Controls.Add(OverviewText(overviewStatus, ReviewStyle.Body, "overview-muted", 8));
+        }
+        AddFlowPlan(content, flows);
+        if (generatedOverview != null) {
+            foreach (var pair in new[] { Tuple.Create("Who", "who"), Tuple.Create("Where", "where_changed"), Tuple.Create("How", "how") }) {
+                string fact = Field(generatedOverview, pair.Item2);
+                if (fact.Length != 0) content.Controls.Add(OverviewPair(pair.Item1, fact));
+            }
+            foreach (var detail in ArrayField(generatedOverview, "details").OfType<string>())
+                content.Controls.Add(OverviewText("• " + detail, ReviewStyle.Body, "overview-muted", 7));
+        }
+
+        var metadata = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+        metadata.Controls.Add(OverviewBadge(Field(pr, "state") + " · " + decision,
+            decision == "Changes requested" ? "overview-stat-removed" : "overview-stats", 0));
+        metadata.Controls.Add(OverviewText(Field(pr, "source") + " → " + Field(pr, "target"),
+            ReviewStyle.Mono, "overview-muted", 0));
+        metadata.Controls.Add(OverviewBadge(checks,
+            checks == "Checks: no failures" ? "overview-stat-added" : "overview-stats", 0));
+        content.Controls.Add(metadata);
+        if (Value(pr, "files") != null) {
+            var stats = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Padding = new Padding(0, 14, 0, 14), Margin = new Padding(0, 0, 0, 18), Tag = "overview-stats" };
+            foreach (var stat in new[] {
+                OverviewText(OverviewCount(pr, "files") + " changed files", ReviewStyle.Bold, "overview-stats", 0),
+                OverviewText("+" + OverviewCount(pr, "additions") + " added", ReviewStyle.Bold, "overview-stat-added", 0),
+                OverviewText("−" + OverviewCount(pr, "deletions") + " removed", ReviewStyle.Bold, "overview-stat-removed", 0)
+            }) {
+                stat.Margin = new Padding(0, 0, 21, 0);
+                stats.Controls.Add(stat);
+            }
+            stats.Paint += (sender, e) => {
+                using (var pen = new Pen(ReviewStyle.Line)) {
+                    e.Graphics.DrawLine(pen, 0, 0, stats.Width, 0);
+                    e.Graphics.DrawLine(pen, 0, stats.Height - 1, stats.Width, stats.Height - 1);
+                }
+            };
+            content.Controls.Add(stats);
+            content.SizeChanged += (sender, e) => stats.MinimumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
         }
         content.Controls.Add(OverviewText("Full details and discussion on GitHub",
             ReviewStyle.Body, "overview-muted", 0));
         content.SizeChanged += (sender, e) => {
             var limit = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
             metadata.MaximumSize = limit;
-            foreach (Label label in content.Controls.OfType<Label>())
-                label.MaximumSize = Equals(label.Tag, "overview-body") ? new Size(Math.Min(720, limit.Width), 0) : limit;
+            foreach (Label label in content.Controls.OfType<Label>()) {
+                int available = Math.Max(60, limit.Width - label.Margin.Horizontal);
+                label.MaximumSize = new Size(Equals(label.Tag, "overview-body") ? Math.Min(720, available) : available, 0);
+            }
             foreach (var row in content.Controls.OfType<TableLayoutPanel>()) {
                 row.MinimumSize = row.MaximumSize = limit;
+                if (row.Name == "overview-pair") {
+                    row.Controls[0].MaximumSize = new Size(Math.Max(30, limit.Width * 32 / 100 - 18), 0);
+                    row.Controls[1].MaximumSize = new Size(Math.Max(60, limit.Width * 68 / 100 - 2), 0);
+                    continue;
+                }
+                if (row.Name == "goal-row") {
+                    row.Controls[0].MaximumSize = new Size(Math.Max(60, limit.Width - 128), 0);
+                    continue;
+                }
                 foreach (Label label in row.Controls.OfType<Label>())
                     label.MaximumSize = new Size(Math.Max(60, limit.Width - 64), 0);
             }

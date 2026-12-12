@@ -402,7 +402,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
   font-weight:bold;
   letter-spacing:-.045em;
 }
-.pr-flow-plan .primary { padding:9px 18px; font-size:16px; }
+.pr-overview-card > .primary { padding:9px 18px; font-size:16px; margin-bottom:20px; }
 .inbox-stack header strong,.inbox-position { color:var(--cf-accent); }
 .inbox-controls input { font-weight:400; }
 .inbox-card h2 button { min-height:0; line-height:1.4; overflow-wrap:anywhere; }
@@ -474,7 +474,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 
 .review-goals { max-width:860px; margin:32px auto; }
 .review-goals strong { font-size:25px; }
-.review-goals details { border-top:1px solid var(--cf-line); padding:12px 0; }
+.goal-row { border-top:1px solid var(--cf-line); padding:10px 0; display:grid; grid-template-columns: minmax(0, 1fr) auto; align-items:start; gap:8px; }
 .review-goals summary { cursor:pointer; font-size:17px; font-weight:600; }
 .review-goals p { margin:8px 0 14px; color:var(--cf-muted); }
 .review-goals details p { margin:10px 0 0 24px; }
@@ -488,3 +488,10 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 }
 .review-findings .finding-link:focus-visible { outline:2px solid var(--cf-marker); }
 .review-findings .finding-link[aria-current="true"] { background:var(--cf-selected); border-color:var(--cf-accent); }
+
+.pr-overview-card .review-goals { margin:22px 0; max-width:none; }
+.pr-overview-card .overview-example { display:grid; grid-template-columns:30% 1fr; gap:18px; font-size:16px; line-height:1.45; margin:0 0 10px; }
+.overview-example strong, .goal-row .goal-link { color:var(--cf-accent); }
+.goal-row .goal-link, .goal-row .pending-goal { background:none; border:none; font-size:17px; font-weight:600; text-align:left; padding:0; }
+.goal-row details[open] { grid-column:1 / -1; }
+.overview-notes { padding-left:18px; color:var(--cf-muted); line-height:1.6; }

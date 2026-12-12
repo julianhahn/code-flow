@@ -75,6 +75,15 @@ sealed partial class ReviewWindow
     }
 
     // Run only with an isolated state copy. Navigation updates the review position.
+    void CheckOverviewAction()
+    {
+        var action = pullRequestOverview.Controls[0].Controls.OfType<ReviewButton>()
+            .Single(button => button.Text == "Review by flow");
+        int bottom = PointToClient(action.PointToScreen(new Point(0, action.Height))).Y;
+        if (bottom > Math.Min(ClientSize.Height, 700))
+            throw new InvalidOperationException("Review by flow fell below the laptop viewport at " + bottom);
+    }
+
     void CaptureSavedReview()
     {
         if (Environment.GetEnvironmentVariable("CODE_FLOW_CAPTURE_ISOLATED") != "1")
@@ -90,7 +99,7 @@ sealed partial class ReviewWindow
                 throw new InvalidOperationException("The saved plan and picker disagree.");
             var checks = new Queue<Action>();
             checks.Enqueue(() => ShowOverview(false));
-            checks.Enqueue(() => { CaptureWindow("saved-overview"); OpenFlowReview(); });
+            checks.Enqueue(() => { CaptureWindow("saved-overview"); CheckOverviewAction(); OpenFlowReview(); });
             checks.Enqueue(() => { CaptureWindow("saved-first"); if (side.Panel2Collapsed) ToggleChat(); });
             checks.Enqueue(() => CaptureWindow("saved-sidebar"));
             foreach (var button in reviewFindings.Controls.OfType<Button>().ToArray()) {
@@ -120,9 +129,17 @@ sealed partial class ReviewWindow
             checks.Enqueue(() => { if (!side.Panel2Collapsed) ToggleChat(); });
             for (int i = 0; i < titles.Length; ++i) {
                 int slot = i;
-                checks.Enqueue(() => SelectItem(flowStarts[titles[slot]]));
+                checks.Enqueue(() => ShowOverview(false));
                 checks.Enqueue(() => {
-                    if (flowPicker.SelectedIndex != slot || Field(visualState, "active_flow_title") != titles[slot])
+                    var plan = pullRequestOverview.Controls[0];
+                    var link = plan.Controls.Find("open-diagram", true).OfType<Button>()
+                        .Single(b => b.Text == titles[slot]);
+                    pullRequestOverview.ScrollControlIntoView(link);
+                    if (slot == 0) CaptureWindow("saved-plan");
+                    link.PerformClick();
+                });
+                checks.Enqueue(() => {
+                    if (pullRequestOverview.Visible || flowPicker.SelectedIndex != slot || index != flowStarts[titles[slot]] || Field(visualState, "active_flow_title") != titles[slot])
                         throw new InvalidOperationException("The picker skipped a saved diagram.");
                     CaptureWindow("saved-flow-" + slot);
                 });
@@ -337,12 +354,27 @@ sealed partial class ReviewWindow
                 sample["target"] = "main";
                 sample["purpose"] = "New invoice chains can deduct eligible amounts before tax.";
                 var savedOverview = generatedOverview;
-                generatedOverview = null;
+                generatedOverview = json.Deserialize<Dictionary<string, object>>(
+                    File.ReadAllText(Path.Combine(Path.GetDirectoryName(fixture), "long-overview.fixture.json")));
+                string originalNotice = generationNotice;
+                generationNotice = "00:02 · Tracing Correct or cancel an invoice · Waiting for Pi · Pi default model · Effort Pi default";
+                UpdateFlowNotice();
+                var originalItems = items;
+                items = goals.Where(g => Equals(Value(g, "ready"), true)).Select(g =>
+                    new Dictionary<string, object> { { "kind", "box" }, { "flow", Field(g, "title") } }).ToList();
                 PullRequestCard(sample);
-                var headers = pullRequestOverview.Controls[0].Controls.OfType<Button>()
-                    .Where(b => b.Name == "review-goal").ToList();
+                if (pullRequestOverview.Controls[0].Controls.Find("open-diagram", true).Length != 2)
+                    throw new InvalidOperationException("Only the two ready titles should be links.");
+                CaptureWindow("long-overview");
+                CheckOverviewAction();
+                lightMode.Checked = false;
+                CaptureWindow("long-overview-dark");
+                lightMode.Checked = true;
+                var headers = pullRequestOverview.Controls[0].Controls.Find("review-goal", true).OfType<Button>().ToList();
                 if (headers.Count != 6) throw new InvalidOperationException("Expected six diagrams covering 22 paths.");
+                pullRequestOverview.ScrollControlIntoView(headers.Last());
                 CaptureWindow("review-goals");
+                int previousIndex = index;
                 headers[0].PerformClick();
                 var paths = pullRequestOverview.Controls[0].Controls.OfType<Label>()
                     .Where(l => l.Name == "review-path").ToList();
@@ -351,6 +383,10 @@ sealed partial class ReviewWindow
                 CaptureWindow("review-goals-open");
                 headers[0].PerformClick();
                 if (paths.Any(l => l.Visible)) throw new InvalidOperationException("Goal stayed expanded.");
+                if (index != previousIndex || busy) throw new InvalidOperationException("Expanding paths changed the selection.");
+                generationNotice = originalNotice;
+                UpdateFlowNotice();
+                items = originalItems;
                 generatedOverview = savedOverview;
                 PullRequestCard(original);
                 var action = pullRequestOverview.Controls[0].Controls.OfType<ReviewButton>()
