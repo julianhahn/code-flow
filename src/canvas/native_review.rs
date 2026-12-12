@@ -440,9 +440,14 @@ impl Board {
             let value = request["value"]
                 .as_bool()
                 .unwrap_or_else(|| !self.evidence_approved(*file, &rows));
-            planned.push((*file, rows, value));
+            planned.push((index, *file, rows, value));
         }
-        for (file, rows, value) in planned {
+        // A batch has no single destination. Only move after a successful single approval.
+        let advance = match planned.as_slice() {
+            [(index, _, _, true)] if request["stay"] != true => Some(*index),
+            _ => None,
+        };
+        for (_, file, rows, value) in planned {
             self.session.set_rows(
                 file,
                 &self.review.files[file],
@@ -451,7 +456,28 @@ impl Board {
                 value,
             )?;
         }
+        if let Some(index) = advance {
+            self.set_position(index, 0);
+            self.evidence_focus = true;
+            self.navigate(1, "box");
+        }
         Ok(self.snapshot(request))
+    }
+
+    fn evidence_anchor(&self, file: usize) -> Option<(usize, bool)> {
+        if !self.evidence_focus {
+            return None;
+        }
+        let patch = &self.patches[file];
+        let entry = self.evidence().find(|entry| entry.file == file)?;
+        for row in entry.evidence_review_rows(patch) {
+            for old in [false, true] {
+                if let Some(line) = patch.source_line(row, old) {
+                    return Some((line, old));
+                }
+            }
+        }
+        None
     }
 
     fn focus(
@@ -479,14 +505,17 @@ impl Board {
                     "step": anchor}, "diagram": {"nodes": graph.nodes, "edges": graph.edges}});
                 (card.file.clone(), file, line, old, steps, context)
             }
-            Some(Item::File { file }) => (
-                self.review.files[file].path.clone(),
-                Some(file),
-                None,
-                false,
-                vec![],
-                Value::Null,
-            ),
+            Some(Item::File { file }) => {
+                let anchor = self.evidence_anchor(file);
+                (
+                    self.review.files[file].path.clone(),
+                    Some(file),
+                    anchor.map(|(line, _)| line),
+                    anchor.is_some_and(|(_, old)| old),
+                    vec![],
+                    Value::Null,
+                )
+            }
             None => (String::new(), None, None, false, vec![], Value::Null),
         }
     }
@@ -928,7 +957,9 @@ impl Board {
                     }
                 }
                 if request["stay"] != true {
-                    self.set_position(selected, 0);
+                    if self.selected != selected {
+                        self.set_position(selected, 0);
+                    }
                     if value {
                         self.navigate(1, "box");
                     }

@@ -714,3 +714,27 @@ export function longReviewPlan(dark = false) {
   card.querySelector(".pr-attribution").textContent = "Full details and discussion on GitHub";
   return view;
 }
+
+// Column order in the map is 0, 2, 4, 1, 3, 5.
+export function fixtureEvidenceAdvance(advanced) {
+  const view = fixtureReview(false);
+  const cards = view.querySelectorAll(".publish-evidence-card");
+  const index = advanced ? 2 : 0;
+  cards[0].querySelector(".check").checked = advanced;
+  cards[index].classList.add("current-evidence");
+  view.querySelector(".publish-first .card").classList.remove("selected");
+  view.querySelector(".publish-first .active").classList.remove("active");
+  view.querySelector(".publish-second .check").checked = true;
+  view.querySelector(".publish-second .card").classList.add("checked");
+  view.querySelector(".progress").replaceWith(progress(2, 2));
+  const file = publishing.evidence[index];
+  const name = file.path.split("/").at(-1);
+  view.querySelector(".step-header").replaceChildren(node("strong", "accent", name), heading(name));
+  view.querySelector(".diff-toolbar code").textContent = file.path;
+  view.querySelector(".review-footer").replaceChildren(grow(), button("Mark file viewed"), button("Approve changes", "primary"));
+  // The actual evidence row, including a deletion, is the source target.
+  const start = publishing.rows.findIndex(row => row.kind === "heading" && row.text === file.path);
+  const target = publishing.rows.findIndex((row, i) => i > start && ["deleted","inserted"].includes(row.kind));
+  view.querySelector(".diff").replaceChildren(...fixtureDiff(publishing.rows, publishing.syntax, target));
+  return view;
+}

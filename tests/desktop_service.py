@@ -121,6 +121,13 @@ def exercise(binary, workspace):
     assert focus["reference_summary"].startswith("Reference links for apps/docs-frontend/src/Review.tsx")
     assert focus["code_rows"][focus["row"]]["kind"] == "inserted"
     assert approved["items"][0]["approved"] is True and approved["selected"] == 1
+    _, _, _, undone_step = exchange(
+        {"op": "resume"},
+        {"op": "approve", "index": 0, "value": True},
+        {"op": "select", "index": 0, "step": 1},
+        {"op": "approve", "value": False},
+    )
+    assert (undone_step["selected"], undone_step["step"]) == (0, 1), "Undo reset the source step"
     assert unfocused["items"][0]["approved"] is False and unfocused["selected"] == 0
     _, first, second_step, next_box, previous_step = exchange(
         {"op": "resume"},
@@ -200,7 +207,11 @@ def exercise(binary, workspace):
         {"op": "evidence-approve", "indices": [evidence["index"]]},
     )
     assert picked["evidence_focus"] and picked["flow_diff"]["row"] is not None
+    selected_change = picked["flow_diff"]["rows"][picked["flow_diff"]["row"]]
+    assert selected_change["kind"] == "deleted" and "Old publishing guide" in selected_change["text"], selected_change
+    assert picked["editor_target"] is None
     assert accepted["items"][evidence["index"]]["approved"]
+    assert accepted["evidence_focus"] and accepted["path"] == review["evidence"][2]["path"]
     assert not reverted["items"][evidence["index"]]["approved"]
     assert accepted["approved"] == reverted["approved"]
     _, _, dark = exchange({"op": "resume"}, {"op": "theme", "light": False}, {"op": "resume"})
@@ -276,6 +287,13 @@ def exercise(binary, workspace):
     assert second["path"] == first["evidence"][1]["path"]
     assert back["path"] == first["path"]
     assert previous["active_flow_title"] == "Publish the document"
+    _, _, last, retained, undo_last = exchange(
+        {"op": "resume"}, {"op": "navigate", "unit": "flow", "direction": 1},
+        {"op": "navigate", "unit": "box", "direction": 1},
+        {"op": "evidence-approve", "indices": [second["selected"]], "value": True},
+        {"op": "evidence-approve", "indices": [second["selected"]], "value": False},
+    )
+    assert all(r["selected"] == second["selected"] and r["evidence_focus"] for r in (last, retained, undo_last))
 
 
 if __name__ == "__main__":

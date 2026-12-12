@@ -13,6 +13,52 @@ sealed partial class ReviewWindow
         get { return captureDirectory != null && !capturePresentedResize; }
     }
 
+    void CaptureApprovalKeys()
+    {
+        var checks = new Queue<Action>();
+        Action<Keys> press = key => {
+            var args = new KeyEventArgs(key);
+            OnKeyDown(args);
+            if (!args.SuppressKeyPress) throw new InvalidOperationException("Approval shortcut was ignored: " + key);
+        };
+        checks.Enqueue(() => SelectItem(1));
+        checks.Enqueue(() => press(Keys.Space));
+        checks.Enqueue(() => {
+            CaptureWindow("evidence-first");
+            if (!focusedEvidence || index != evidenceItems[0] || !Equals(Value(items[1], "approved"), true))
+                throw new InvalidOperationException("Space missed the first remaining file.");
+            press(Keys.V);
+        });
+        checks.Enqueue(() => {
+            CaptureWindow("evidence-advanced");
+            if (!focusedEvidence || index != evidenceItems[2] || Value(visualState, "row") == null)
+                throw new InvalidOperationException("V did not advance down the first evidence column.");
+            Navigate(-1, "box");
+        });
+        checks.Enqueue(() => press(Keys.Space));
+        checks.Enqueue(() => {
+            if (index != evidenceItems[0] || !focusedEvidence || approve.Text != "Approve changes")
+                throw new InvalidOperationException("Undo moved away from the first file.");
+            CaptureWindow("evidence-undone");
+            SelectItem(1);
+        });
+        checks.Enqueue(() => press(Keys.V));
+        checks.Enqueue(() => {
+            if (index != 1 || Equals(Value(items[1], "approved"), true))
+                throw new InvalidOperationException("V failed to undo the box in place.");
+            SelectItem(0);
+        });
+        var timer = new Timer { Interval = 115 };
+        int frame = 0;
+        timer.Tick += (sender, e) => {
+            CaptureWindow("approval-frame-" + (frame++).ToString("D3"));
+            if (busy || frame % 2 == 0) return;
+            if (checks.Count > 0) checks.Dequeue()();
+            else { timer.Dispose(); Close(); }
+        };
+        timer.Start();
+    }
+
     void CaptureFixture(bool prOverviewOnly, bool sidebarResize)
     {
         var request = Request("resume");
@@ -25,6 +71,10 @@ sealed partial class ReviewWindow
             }
             Render(data);
             Directory.CreateDirectory(captureDirectory);
+            if (Environment.GetEnvironmentVariable("CODE_FLOW_OFFLINE_APPROVAL") == "1") {
+                CaptureApprovalKeys();
+                return;
+            }
             if (sidebarResize) {
                 if (capturePresentedResize) SendReview(Request("folders"), CaptureSidebarResize);
                 else CaptureSidebarResize();

@@ -504,3 +504,4 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .full-review .sidebar-body .composer { flex:none; }
 .full-review .sidebar-body .review-findings { min-height:0; overflow-y:auto; align-content:start; grid-auto-rows:max-content; }
 .full-review .sidebar-body .review-findings > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.publish-evidence-card.current-evidence { outline:3px solid var(--cf-accent); }

@@ -32,6 +32,7 @@ Use the [ADRs](adr/README.md) for workflow behavior and the [Storybook inventory
 | Interrupted generation | Window Fixture Resuming Flows | Relaunch during a held second flow. Check the first flow survives, the second resumes and findings wait. Repeat after an explicit stop and verify it stays paused. |
 | Generation stopped or timed out | Window Fixture Flow Generation Paused | Confirm progress ends, ready flows remain usable, and the review agent does not start on an incomplete set. |
 | Out-of-order completion | Window Fixture Recovered Order and Recovered Order Previous | Restore the second diagram when it was saved first. Navigate back to the first, then forward. Check the picker, source, step and flow numbers. |
+| Single file approval | Window Fixture Evidence First and Evidence Advanced | Press Space or V to move down the first column. Undo retains the current card and source. |
 | Long finding titles | Window Fixture Long Finding and Long Finding Dark | Resize the sidebar. Check the explanation above the map wraps through the final sentence about unverified calls. Verify the complete title wraps, its priority is readable and the jump still works. |
 | Restored findings | Window Fixture Restored Findings | Close and reopen the saved comparison, follow a saved finding and verify the source and card. Confirm no new automatic review ran. |
 | Automatic findings | Window Fixture Linked Findings | Wait for the final flow and click a finding that lands in a different flow at the selected source line. Keep an unlinked finding readable. |

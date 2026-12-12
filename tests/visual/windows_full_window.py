@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
+from window_capture import window_workspace
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -17,7 +17,7 @@ from windows_progressive import capture as capture_progressive
 
 
 def capture(package, output, storybook):
-    with tempfile.TemporaryDirectory(prefix="code-flow-full-window-") as name:
+    with window_workspace("code-flow-full-window-", output) as name:
         workspace = Path(name)
         env = prepare(workspace)
         env["CODE_FLOW_REPO"] = "plancraft/plancraft"
@@ -60,6 +60,12 @@ def capture(package, output, storybook):
             )
         if os.environ.get("CODE_FLOW_CAPTURE_RESIZE_ONLY"):
             return
+        subprocess.run(
+            [str(workspace / "code-flow-winforms.exe"), "--capture-review", str(output)],
+            env={**env, "CODE_FLOW_OFFLINE_APPROVAL": "1"}, check=True, timeout=30,
+        )
+        for name in ("evidence-first", "evidence-advanced", "evidence-undone"):
+            assert (output / f"native-{name}.png").exists(), name
         # Windows needs an executable shim. Exercise the real gh entry point with
         # the same pinned fixture metadata used by the GTK screenshot suite.
         source = workspace / "FixtureGitHub.cs"
