@@ -450,6 +450,9 @@ sealed partial class ReviewWindow
                 var savedDetail = firstFinding["detail"];
                 var longFinding = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(
                     Path.Combine(Path.GetDirectoryName(inboxFixture), "finding.fixture.json")));
+                var shortDescription = visualState["active_flow_description"];
+                visualState["active_flow_description"] = longFinding["flow"];
+                UpdateFlowNotice();
                 firstFinding["title"] = longFinding["title"];
                 firstFinding["detail"] = longFinding["detail"];
                 ShowAutomaticFindings();
@@ -459,6 +462,28 @@ sealed partial class ReviewWindow
                 lightMode.Checked = false;
                 CaptureWindow("long-finding-dark");
                 lightMode.Checked = true;
+                var noticeSize = flowNotice.GetPreferredSize(new Size(flowNotice.Width, 0));
+                if (!flowNotice.Visible || !flowNotice.Text.EndsWith("verified.") || flowNotice.Height < noticeSize.Height)
+                    throw new InvalidOperationException("The flow explanation was clipped at " + flowNotice.Height +
+                        "px and needs " + noticeSize.Height + "px.");
+                var fullSize = ClientSize;
+                ClientSize = new Size(1280, 760);
+                CaptureWindow("long-explanation-laptop");
+                if (flowNotice.Height < flowNotice.GetPreferredSize(new Size(flowNotice.Width, 0)).Height ||
+                    flowNotice.Width > noticeViewport.ClientSize.Width || noticeViewport.VerticalScroll.Visible)
+                    throw new InvalidOperationException("The explanation was clipped after resizing.");
+                ClientSize = fullSize;
+                visualState["active_flow_description"] = string.Join(" ", Enumerable.Repeat(flowNotice.Text, 6));
+                UpdateFlowNotice();
+                if (!noticeViewport.VerticalScroll.Visible || noticeViewport.HorizontalScroll.Visible ||
+                    noticeViewport.Height > 4 * flowNotice.Font.Height + flowNotice.Padding.Vertical)
+                    throw new InvalidOperationException("The long explanation must scroll vertically inside the header.");
+                noticeViewport.AutoScrollPosition = new Point(0, flowNotice.Height);
+                CaptureWindow("long-description-end");
+                visualState["active_flow_description"] = shortDescription;
+                UpdateFlowNotice();
+                if (noticeViewport.AutoScrollPosition.Y != 0 || noticeViewport.Height != 32)
+                    throw new InvalidOperationException("The next short explanation did not reset its height or scroll.");
                 var longLink = reviewFindings.Controls.OfType<Button>().First();
                 if (longLink.Height < 48 || longLink.Right > conversation.ClientSize.Width ||
                     !reviewFindings.Controls.OfType<Label>().Any(l => l.Text.Contains("Medium priority")))

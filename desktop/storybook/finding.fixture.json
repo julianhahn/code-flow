@@ -1,4 +1,5 @@
 {
+  "flow": "After a reviewer confirms publication, the worker stores the final document and records the result. If saving fails, the reviewer can return to the prepared draft without entering the changes again. A second attempt must reuse the same draft and leave a single published document, even if the earlier response was lost. Boxes without a connecting arrow have source evidence, but no call between them was verified.",
   "title": "[P2] Keep the original draft when publishing fails after the reviewer has already confirmed the changes",
   "detail": "The editor clears the draft before the worker confirms publication. If the connection drops, the reviewer loses the unsaved changes. Clear the draft only after the worker succeeds."
 }

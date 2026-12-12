@@ -33,6 +33,7 @@ try {
       ["code-flow-review--review", "code-flow-review--review-with-sidebar", "code-flow-review--review-dark"].includes(story.id);
     const wide = story.id.endsWith("sidebar-4-k");
     const viewport = wide ? {width: 3840, height: 2160}
+      : story.id.endsWith("long-explanation-laptop") ? {width: 1280, height: 760}
       : fullWindow ? {width: 1920, height: 1009} : {width: 1440, height: 900};
     await page.setViewportSize(viewport);
     await page.goto(origin + "/iframe.html?id=" + story.id + "&viewMode=story");

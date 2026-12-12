@@ -485,7 +485,7 @@ export function fixtureLinkedFindings(wide = false, long = false, dark = wide) {
   view.querySelector(".step-header h1").textContent = "Apply the change";
   view.querySelector(".step-header strong").textContent = "Confirm publication";
   view.querySelector(".diff-toolbar code").textContent = "pkgs/docs-worker/src/publish.ts";
-  const note = node("div", "flow-notice", "The worker records publication.");
+  const note = node("div", "flow-notice", long ? longFinding.flow : "The worker records publication.");
   workspace.before(note);
   sidebar.querySelectorAll(".message").forEach(message => message.remove());
   const context = sidebar.querySelector(".chat-reference");

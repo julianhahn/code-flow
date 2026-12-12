@@ -271,7 +271,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .fixture-edit-diff pre { margin: 0; }
 
 .fixture-generation-gap { width: 290px; }
-.flow-notice { padding: 8px 18px; background: var(--cf-panel); }
+.flow-notice { padding:8px 18px; background:var(--cf-panel); line-height:18px; max-height:88px; overflow-y:auto; overflow-wrap:anywhere; flex:none; }
 .review-findings { display: grid; justify-items: start; gap: 5px; padding: 10px 12px; }
 .review-findings p { margin: 0; }
 .full-review .review-workspace.with-side.wide-findings { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 51%; }

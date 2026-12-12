@@ -137,3 +137,4 @@ export const WindowFixtureLongFinding = story(() => ui.fixtureLinkedFindings(fal
 export const WindowFixtureLongFindingDark = story(() => ui.fixtureLinkedFindings(false, true, true), true);
 export const WindowFixtureLongReviewPlan = story(() => ui.longReviewPlan());
 export const WindowFixtureLongReviewPlanDark = story(() => ui.longReviewPlan(true), true);
+export const WindowFixtureLongExplanationLaptop = story(() => ui.fixtureLinkedFindings(false, true));

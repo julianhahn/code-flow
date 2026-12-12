@@ -9,8 +9,10 @@ sealed partial class ReviewWindow
 {
     Button generateDiagrams;
     Action layoutCommands;
-    readonly Label flowNotice = new Label { Dock = DockStyle.Fill, Padding = new Padding(6, 2, 6, 1),
-        AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+    readonly Panel noticeViewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true,
+        Margin = new Padding(3, 0, 3, 0), Tag = "panel" };
+    readonly Label flowNotice = new Label { TextAlign = ContentAlignment.MiddleLeft,
+        Margin = Padding.Empty, UseMnemonic = false };
     string generationNotice = "";
 
 
@@ -223,15 +225,22 @@ sealed partial class ReviewWindow
         Fill(flows, previewAction, 8);
         chrome.Controls.Add(flows, 0, 3);
         chrome.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
-        chrome.Controls.Add(flowNotice, 0, 4);
+        chrome.Controls.Add(noticeViewport, 0, 4);
+        noticeViewport.Controls.Add(flowNotice);
+        int noticeWidth = chrome.ClientSize.Width;
+        chrome.SizeChanged += (sender, e) => {
+            if (noticeWidth == chrome.ClientSize.Width) return;
+            noticeWidth = chrome.ClientSize.Width;
+            SizeFlowNotice();
+        };
         flowNotice.Font = ReviewStyle.Body;
         flowNotice.Tag = "panel";
-        flowNotice.Padding = new Padding(12, 2, 6, 1);
+        flowNotice.Padding = new Padding(12, 6, 6, 6);
         flowNotice.Paint += (sender, e) => {
             using (var mark = new SolidBrush(ReviewStyle.Marker))
                 e.Graphics.FillRectangle(mark, 0, 0, 3, flowNotice.Height);
         };
-        flowNotice.Visible = false;
+        noticeViewport.Visible = false;
         flows.Resize += (sender, e) => {
             var width = flows.ClientSize.Width;
             flows.ColumnStyles[5].Width = width < 1070 ? 135 : 200;
@@ -398,9 +407,28 @@ sealed partial class ReviewWindow
         bool dashboard = home.Visible && !contextRow.Visible;
         var description = !home.Visible && visualState != null ? Field(visualState, "active_flow_description") : "";
         var text = generationNotice.Length == 0 ? description : generationNotice;
-        flowNotice.Text = text;
-        flowNotice.Visible = !dashboard && text.Length != 0;
-        var height = flowNotice.Visible ? 32 : 0;
+        if (flowNotice.Text != text) {
+            noticeViewport.AutoScrollPosition = Point.Empty;
+            flowNotice.Text = text;
+        }
+        noticeViewport.Visible = !dashboard && text.Length != 0;
+        SizeFlowNotice();
+    }
+
+    void SizeFlowNotice()
+    {
+        int height = 0;
+        if (noticeViewport.Visible) {
+            int width = Math.Max(100, chrome.ClientSize.Width - chrome.Padding.Horizontal - noticeViewport.Margin.Horizontal);
+            int limit = 4 * flowNotice.Font.Height + flowNotice.Padding.Vertical;
+            int required = Math.Max(32, flowNotice.GetPreferredSize(new Size(width, 0)).Height);
+            height = Math.Min(limit, required);
+            if (required > limit) {
+                width -= SystemInformation.VerticalScrollBarWidth;
+                required = flowNotice.GetPreferredSize(new Size(width, 0)).Height;
+            }
+            flowNotice.Size = new Size(width, required);
+        }
         if (chrome.RowStyles[4].Height != height) chrome.RowStyles[4].Height = height;
         var baseHeight = home.Visible
             ? (contextRow.Visible ? 128 : 82) : 187;
