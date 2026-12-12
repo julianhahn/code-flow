@@ -1,4 +1,6 @@
 {
+  "longTitle": "You \u00b7 buildDocumentFromBlocks.ts \u00b7 head L94 to head L95",
+  "longQuestion": "Does the next invoice copy the deductions from the original invoice or start with an empty list? Please explain how these two lines change the document and what happens to the related partial invoice when the user edits its terms.",
   "question": "When does the publish button appear?",
   "nextFile": "publish.ts",
   "first": "The reviewer sees the publish button when the publishing controls open.",

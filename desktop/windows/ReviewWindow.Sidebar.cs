@@ -120,6 +120,7 @@ sealed partial class ReviewWindow
             try {
                 foreach (Control row in conversation.Controls) {
                     if (row == streamedReply) row.MaximumSize = new Size(ChatRowWidth(row), 0);
+                    else if (row is ReviewMessage) ((ReviewMessage)row).FitWidth(ChatRowWidth(row));
                     else if (row != reviewFindings) row.Width = ChatRowWidth(row);
                 }
                 SizeReviewFindings();
@@ -196,7 +197,7 @@ sealed partial class ReviewWindow
         if (text.Length == 0) return;
         chatText.Add(who + "\n" + text + "\n");
         var card = new ReviewMessage(who, text, blocks);
-        card.Width = ChatRowWidth(card);
+        card.FitWidth(ChatRowWidth(card));
         conversation.Controls.Add(card);
         if (reveal) FollowChat();
     }

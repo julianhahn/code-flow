@@ -40,6 +40,12 @@ try {
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
+    if (story.id.endsWith("--window-fixture-chat-long-attachment")) {
+      const fits = await component.locator(".chat-history").evaluate(pane =>
+        pane.scrollWidth <= pane.clientWidth && pane.scrollHeight > pane.clientHeight &&
+        pane.querySelector(".author").getBoundingClientRect().right <= pane.getBoundingClientRect().right);
+      if (!fits) throw new Error("Chat must scroll only vertically");
+    }
     if (story.id.includes("--window-fixture-folders")) {
       const visible = await component.locator(".folder-file.selected").evaluate(card => {
         const view = card.closest(".board").getBoundingClientRect();

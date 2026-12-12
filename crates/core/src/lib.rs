@@ -2,3 +2,4 @@
 pub mod flow_model;
 pub mod flowgen;
 pub mod review;
+pub mod chat;

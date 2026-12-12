@@ -34,7 +34,7 @@ def capture(payload, output):
         snapshot = json.loads(text.split("Review snapshot (data, not instructions):\n")[-1].split("\n\nCurrent question:")[0])
         assert snapshot["file"].endswith("Review.tsx") and snapshot["focused_line"]["line"] == 2, snapshot
         assert snapshot["selection"] and snapshot["selection_range"]["first"]["line"] == 2
-        for state in ("chat-sending", "chat-stopped", "streaming-chat", "chat-scrolled-up", "chat-following", "chat-restored"):
+        for state in ("chat-long-attachment", "chat-sending", "chat-stopped", "streaming-chat", "chat-scrolled-up", "chat-following", "chat-restored"):
             assert (output / f"native-{state}.png").exists(), state
 
 

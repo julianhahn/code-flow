@@ -9,6 +9,7 @@ using System.Windows.Forms;
 sealed class ReviewMessage : TableLayoutPanel
 {
     readonly bool own;
+    readonly Label heading;
 
     internal ReviewMessage(string who, string raw, object[] blocks)
     {
@@ -17,9 +18,12 @@ sealed class ReviewMessage : TableLayoutPanel
         RowCount = 1;
         AutoSize = true;
         WrapContents();
-        Controls.Add(new Label {
-            Text = who, Font = ReviewStyle.Bold, ForeColor = ReviewStyle.Accent, AutoSize = true
-        });
+        heading = new Label {
+            Text = who, Font = ReviewStyle.Bold, ForeColor = ReviewStyle.Accent,
+            AutoSize = true, UseMnemonic = false, Tag = own ? "selected" : "panel",
+            BackColor = own ? ReviewStyle.Selected : ReviewStyle.Panel
+        };
+        Controls.Add(heading);
         if (blocks == null || blocks.Length == 0)
             AddProse("text", new[] { new Dictionary<string, object> {{"text", raw}, {"style", 0}} });
         else foreach (var block in blocks.Cast<Dictionary<string, object>>()) {
@@ -27,6 +31,18 @@ sealed class ReviewMessage : TableLayoutPanel
             if (kind == "table") AddTable(List(block["table"]));
             else AddProse(kind, List(block["runs"]).Cast<Dictionary<string, object>>());
         }
+    }
+
+    internal void FitWidth(int available)
+    {
+        // An autosized table otherwise grows to the unwrapped attachment name.
+        // Set the content limit before measuring the height of the message.
+        SuspendLayout();
+        try {
+            heading.MaximumSize = new Size(Math.Max(1, available - Padding.Horizontal - heading.Margin.Horizontal), 0);
+            MaximumSize = new Size(available, 0);
+            Width = available;
+        } finally { ResumeLayout(true); }
     }
 
     void WrapContents()

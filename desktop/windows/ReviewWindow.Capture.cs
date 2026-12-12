@@ -75,6 +75,28 @@ sealed partial class ReviewWindow
             question.Text = Field(fixture, "question");
             stage = -2;
             for (int i = 0; i < 10; ++i) AppendMessage("Agent", Field(fixture, "detail"), false);
+            lightMode.Checked = false;
+            AppendMessage(Field(fixture, "longTitle"), Field(fixture, "longQuestion"));
+            AppendMessage("Agent", Field(fixture, "first"));
+            int originalWidth = side.SplitterDistance;
+            int resizeFrame = 0;
+            foreach (int offset in new[] { 0, 25, 50, 75, 50, 25, 0, -50, -100, -50, 0 }) {
+                side.SplitterDistance = Math.Min(originalWidth + offset,
+                    side.ClientSize.Width - side.Panel2MinSize - side.SplitterWidth);
+                FollowChat();
+                CaptureWindow("attachment-frame-" + (resizeFrame++).ToString("D3"));
+                if (resizeFrame == 1) CaptureWindow("chat-long-attachment");
+                if (conversation.HorizontalScroll.Visible || conversation.Controls.Cast<Control>()
+                    .Any(row => row.Right > conversation.ClientSize.Width ||
+                        row.Controls.Cast<Control>().Any(child => child.Right > row.ClientSize.Width))) {
+                    File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), "Long source label overflows Chat at frame " + resizeFrame);
+                    Environment.ExitCode = 1;
+                    Close();
+                    return;
+                }
+            }
+            started = DateTime.UtcNow;
+            lightMode.Checked = true;
             conversation.AutoScrollPosition = Point.Empty;
             Send(Request("ping"), ignored => {}, false);
             var newline = new KeyEventArgs(Keys.Shift | Keys.Enter);

@@ -20,6 +20,9 @@ The diagram and source inspector maintain separate selections. Reading only the 
 
 - Run the agent turn in the background. Keep review navigation available while it streams. Display the reported model and effort when available. Allow one turn at a time and keep Stop available. Stopping retains partial text marked incomplete and immediately permits another question once the adapter exits. A late reply belongs only to its original comparison. Restore saved messages with their original file and selected lines. Never reuse a previous highlight after navigating to another box.
 
+- Keep questions, source ranges and reply prose within the visible Chat width when a scrollbar appears or the sidebar resizes. Wrap long source labels. Code blocks may scroll inside their own area.
+- For Codex ACP, respect the configured model when offered. If the adapter advertises a nonempty model catalog that excludes the configured model, select an advertised session model at the same effort when possible before submitting. Display the effective model and effort. Keep global settings unchanged and never silently replay the question.
+
 ## Verification
 
 Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client. Force a reply poll and a Right Arrow press in the same event loop turn. Verify navigation still changes the inspector while the sent message retains its original source.

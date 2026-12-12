@@ -793,3 +793,13 @@ export function streamingChat(scrolled = false, stopped = false, sending = false
   pane.querySelector(".composer button:last-child").disabled = stopped;
   return view;
 }
+
+export function longAttachment() {
+  const view = streamingChat(true);
+  const history = view.querySelector(".chat-history");
+  history.replaceChildren(...Array.from({ length: 10 }, () => message("Agent", chatTurn.detail)),
+    message(chatTurn.longTitle, chatTurn.longQuestion, true), message("Agent", chatTurn.first));
+  view.querySelector(".chat-reference code").textContent = chatTurn.longTitle.slice(6);
+  requestAnimationFrame(() => { history.scrollTop = history.scrollHeight; });
+  return view;
+}

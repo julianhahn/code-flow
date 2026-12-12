@@ -182,6 +182,23 @@ fn run_prompt(
             .ok_or("Codex ACP did not return a session ID.")?;
         (id.to_owned(), setup)
     };
+    let current = setup["models"]["currentModelId"].as_str()
+        .or_else(|| option_value(&setup, "model"));
+    let offered: Vec<_> = setup["models"]["availableModels"].as_array().into_iter()
+        .flatten().filter_map(|model| model["modelId"].as_str())
+        .filter(|id| !id.is_empty()).collect();
+    let fallback = current.and_then(|id| code_flow_core::chat::session_fallback(id, &offered));
+    if let Some(id) = fallback {
+        update(Update::Status("Configured model unavailable. Selecting a supported session model..."));
+        client.call(
+            "session/set_model",
+            json!({"sessionId": session, "modelId": id}),
+            cancel,
+            None,
+            &mut update,
+        ).map_err(|error| format!("Could not select the available model {id}: {error}"))?;
+    }
+    let (model, effort) = code_flow_core::chat::model_parts(fallback.or(current).unwrap_or_default());
     if setup["modes"]["currentModeId"] != READ_ONLY
         && option_value(&setup, "mode") != Some(READ_ONLY)
     {
@@ -204,8 +221,8 @@ fn run_prompt(
     }
     update(Update::Runtime(json!({
         "engine": "acp",
-        "model": option_value(&setup, "model").or_else(|| setup["models"]["currentModelId"].as_str()),
-        "effort": option_value(&setup, "thought_level"),
+        "model": model,
+        "effort": effort.or_else(|| option_value(&setup, "thought_level")),
     })));
     update(Update::Status("Waiting for Codex ACP…"));
     let text = if let Some(resume) = resume.filter(|resume| !resumed && !resume.history.is_empty())
