@@ -442,6 +442,7 @@ sealed partial class ReviewWindow : Form
             }
         }
         if (!IsDisposed && finished != null) finished();
+        DispatchPendingChat();
     }
 
     static Dictionary<string, object> Request(string op, string key = null, object value = null)

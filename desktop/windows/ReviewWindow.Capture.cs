@@ -74,7 +74,26 @@ sealed partial class ReviewWindow
             codeSurface.CaptureSelection(3);
             question.Text = Field(fixture, "question");
             stage = -2;
-            Ask();
+            for (int i = 0; i < 10; ++i) AppendMessage("Agent", Field(fixture, "detail"), false);
+            conversation.AutoScrollPosition = Point.Empty;
+            Send(Request("ping"), ignored => {}, false);
+            var newline = new KeyEventArgs(Keys.Shift | Keys.Enter);
+            QuestionKeyDown(question, newline);
+            if (newline.SuppressKeyPress || question.Text.Length == 0)
+                throw new InvalidOperationException("Shift+Enter submitted a draft.");
+            var submit = new KeyEventArgs(Keys.Enter);
+            QuestionKeyDown(question, submit);
+            if (!submit.SuppressKeyPress) throw new InvalidOperationException("Enter inserted a newline.");
+            var sent = conversation.Controls.OfType<ReviewMessage>().Last();
+            CaptureWindow("chat-sending");
+            if (question.Text.Length != 0 || !chatText.Last().Contains(Field(fixture, "question")) ||
+                sent.Top < 0 || sent.Bottom > conversation.ClientSize.Height)
+            {
+                File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), "The submitted question is not visible while the service is busy.");
+                Environment.ExitCode = 1;
+                Close();
+                return;
+            }
             timer.Start();
         });
         timer.Tick += (sender, e) => {
@@ -98,6 +117,8 @@ sealed partial class ReviewWindow
                 CaptureWindow("chat-stopped");
                 question.Text = Field(fixture, "question");
                 sendChat.PerformClick();
+                if (question.Text.Length != 0 || !chatText.Last().Contains(Field(fixture, "question")))
+                    throw new InvalidOperationException("The retry was not displayed immediately.");
                 stage++;
                 break;
             case 0:
@@ -932,6 +953,15 @@ sealed partial class ReviewWindow
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr param, ref TextPage page);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr param, IntPtr page);
 
+    [DllImport("gdi32.dll")]
+    static extern int SaveDC(IntPtr dc);
+
+    [DllImport("gdi32.dll")]
+    static extern bool RestoreDC(IntPtr dc, int state);
+
+    [DllImport("gdi32.dll")]
+    static extern int IntersectClipRect(IntPtr dc, int left, int top, int right, int bottom);
+
     static void CaptureRichText(Bitmap bitmap, Control parent, Point origin, Rectangle clip)
     {
         foreach (Control child in parent.Controls) {
@@ -956,12 +986,16 @@ sealed partial class ReviewWindow
                     Bottom = (int)((position.Y + child.Height) * yScale)
                 };
                 var hdc = graphics.GetHdc();
+                int state = SaveDC(hdc);
                 try {
+                    // EM_FORMATRANGE draws directly into the HDC, bypassing the
+                    // managed Graphics clip for partially scrolled messages.
+                    IntersectClipRect(hdc, bounds.Left, bounds.Top, bounds.Right, bounds.Bottom);
                     var page = new TextPage { Surface = hdc, Target = hdc, Content = area, Page = area,
                         First = text.GetCharIndexFromPosition(Point.Empty), Last = -1 };
                     SendMessage(text.Handle, FormatRange, new IntPtr(1), ref page);
                     SendMessage(text.Handle, FormatRange, IntPtr.Zero, IntPtr.Zero);
-                } finally { graphics.ReleaseHdc(hdc); }
+                } finally { RestoreDC(hdc, state); graphics.ReleaseHdc(hdc); }
             }
         }
     }

@@ -89,7 +89,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .message { background: var(--cf-panel); border: 1px solid var(--cf-line); padding: 12px; border-radius: 9px; }
 .message.author { background: var(--cf-selected); margin-left: 18px; }
 .composer { margin-top: auto; flex-wrap: wrap; }
-.composer input { flex-basis: 100%; }
+
 .file-row { border-bottom: 1px solid var(--cf-line); padding: 4px 0; }
 .notes { width: 100%; min-height: 180px; background: var(--cf-panel); border: 1px solid var(--cf-line); border-radius: 6px; padding: 10px; }
 .evidence, .panel, .banner { background: var(--cf-panel); border: 1px solid var(--cf-line); border-radius: 8px; }
@@ -508,3 +508,5 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .chat-history { min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
 .chat-history .message { flex:none; white-space:pre-wrap; }
 .composer .primary:disabled { background:var(--cf-panel); color:var(--cf-muted); border-color:var(--cf-line); cursor:default; }
+
+.composer textarea { flex: 1 1 100%; min-width: 0; resize: none; font: inherit; color: inherit; background: var(--cf-panel); border: 1px solid var(--cf-line); border-radius: 6px; padding: 6px; }

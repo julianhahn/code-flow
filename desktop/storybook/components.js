@@ -122,12 +122,26 @@ export const reviewFooter = () => node("footer", "bar review-footer",
 export const codePane = () => node("section", "code-pane", stepHeader(), diffToolbar(), diffView(), reviewFooter());
 const message = (role, text, author = false) => node("article", author ? "message author" : "message",
   node("strong", "accent", role), body(text));
+function chatComposer() {
+  const box = Object.assign(node("textarea", ""), {
+    rows: 1, ariaLabel: "Chat message", title: "Enter to send, Shift+Enter for a new line",
+    placeholder: "Ask a question or request a change…"
+  });
+  box.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.isComposing) {
+      event.preventDefault();
+      box.parentElement.querySelector(".primary").click();
+    }
+  });
+  return box;
+}
+
 export function sideBar(tab = "Chat") {
   const sections = {
     Chat: () => [bar(code("Review chat · Codex ACP"), grow(), button("Copy chat")),
       message("You", "Why do we round the running total?", true),
       message("Agent", "Rounding the running total lets each VAT group get its share while keeping the final sum exact."),
-      node("div", "bar composer", Object.assign(input("Chat message"), {placeholder: "Ask a question or request a change…"}),
+      node("div", "bar composer", chatComposer(),
         button("Send", "primary"), button("Stop"))],
     Files: () => [node("strong", "", "Changed files"), ...["italianInvoiceDiscount.ts", "editor.json"].map(file =>
       node("div", "bar file-row", node("code", "grow", file), button("Viewed")))],
@@ -400,7 +414,7 @@ function fixtureSidebar(tab) {
     message("You", "What changes when the document is ready?", true),
     node("article", "message", node("strong", "accent", "Agent"),
       body(node("strong", "", "The publish button"), " appears after the controls open."), table),
-    node("div", "bar composer", input("Chat message"), button("Send", "primary"), button("Stop")));
+    node("div", "bar composer", chatComposer(), button("Send", "primary"), button("Stop")));
 }
 
 export function fixtureDialog(kind) {
@@ -754,7 +768,7 @@ export function fixtureEvidenceAdvance(advanced) {
   return view;
 }
 
-export function streamingChat(scrolled = false, stopped = false) {
+export function streamingChat(scrolled = false, stopped = false, sending = false) {
   const view = fixtureReview(true);
   if (!view.querySelector(".publish-second").textContent.includes(chatTurn.nextFile))
     throw new Error("Streaming Chat requires the next review file");
@@ -768,10 +782,11 @@ export function streamingChat(scrolled = false, stopped = false) {
   reference.querySelector("small").textContent = chatTurn.model + " / " + chatTurn.effort + " \u00b7 Receiving reply";
 
   pane.querySelectorAll(".message").forEach(row => row.remove());
+  if (sending) reference.querySelector("small").textContent = "Sending question...";
   if (stopped) reference.querySelector("small").textContent = "Stopped.";
   const history = node("div", "chat-history",
     message("You \u00b7 Review.tsx \u00b7 head L2", chatTurn.question, true),
-    message("Agent", stopped ? chatTurn.first + "\n[Incomplete] Stopped." :
+    sending ? [] : message("Agent", stopped ? chatTurn.first + "\n[Incomplete] Stopped." :
       scrolled ? [chatTurn.first, ...Array(14).fill(chatTurn.detail)].join("\n\n") : chatTurn.first));
   reference.after(history);
   pane.querySelector(".composer .primary").disabled = !stopped;

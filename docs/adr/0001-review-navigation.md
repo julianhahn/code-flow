@@ -20,7 +20,7 @@ The folder map is spatial. A flow review is a sequence of behaviors and remainin
 
 In the folder map, preserve the visible file row within the adjacent column, clamped to its last visible row. Skip hidden specs and empty columns. Vertical movement and Viewed advancement stop at the column boundary.
 
-Panning keeps the current selection. Text fields and focused controls keep their normal Space and Enter behavior. Keyboard and toolbar actions share the same review order. Advance after saving the marker so a failed write leaves the reviewer on the item they tried to approve.
+Panning keeps the current selection. Text fields and focused controls keep their own Space and Enter behavior. Chat uses Enter to send and Shift+Enter for a newline under ADR 0003. Keyboard and toolbar actions share the same review order. Advance after saving the marker so a failed write leaves the reviewer on the item they tried to approve.
 
 On entry to a box or its first step, bring the box title into view. If the box is taller than the viewport, favor the title and beginning of the box. Later steps only scroll as far as needed to show the selected row. Camera movement respects reduced-motion settings.
 

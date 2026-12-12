@@ -13,6 +13,7 @@ sealed partial class ReviewWindow
     string runtimeName = "";
     readonly Timer chatTimer = new Timer { Interval = 120 };
     string chatToken;
+    Action<bool> pendingChat;
     bool sidebarRepaintPending;
     bool chatHistoryPending;
 
@@ -92,6 +93,9 @@ sealed partial class ReviewWindow
         chat.Controls.Add(head);
         chat.Controls.Add(conversation);
         question.Font = ReviewStyle.Body;
+        question.AcceptsReturn = true;
+        question.KeyDown += QuestionKeyDown;
+        question.AccessibleDescription = "Enter to send, Shift+Enter for a new line";
         question.AccessibleName = "Ask a question or request a change";
         chat.Controls.Add(question);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
@@ -154,7 +158,7 @@ sealed partial class ReviewWindow
             chatHistoryPending = false;
             if (busy || chatToken != null) return;
             Send(Request("history"), data => {
-                if (data == null || visualState == null ||
+                if (data == null || visualState == null || chatToken != null ||
                     scope != Field(visualState, "pr") + "|" + Field(visualState, "branch")) return;
                 displayedChat = scope;
                 DisplayHistory(data);
@@ -217,6 +221,12 @@ sealed partial class ReviewWindow
 
     void StopChat()
     {
+        if (pendingChat != null) {
+            var cancel = pendingChat;
+            pendingChat = null;
+            cancel(true);
+            return;
+        }
         if (RequestCancellation(chatToken)) stopChat.Enabled = false;
     }
 
@@ -279,10 +289,17 @@ sealed partial class ReviewWindow
             range == null ? scope + " · " + file : AttachmentLabel(file, range, null);
     }
 
+    void QuestionKeyDown(object sender, KeyEventArgs key)
+    {
+        if (key.KeyData != Keys.Enter) return;
+        key.SuppressKeyPress = true;
+        Ask();
+    }
+
     void Ask()
     {
         string prompt = question.Text.Trim();
-        if (prompt.Length == 0 || busy || chatToken != null || visualState == null) return;
+        if (prompt.Length == 0 || chatToken != null || visualState == null) return;
         var request = Request("start-chat", "question", prompt);
         var selected = codeSurface.Visible ? codeSurface.SelectedFile : null;
         if (selected == "") { UpdateChatAttachment(); return; }
@@ -297,21 +314,55 @@ sealed partial class ReviewWindow
         ((ReviewButton)sendChat).Primary = false;
         sendChat.Enabled = false;
         runtimeName = "";
-        chatRuntime.Text = "Connecting to Codex ACP…";
-        bool started = false;
-        Send(request, data => {
-            started = true;
-            stopChat.Enabled = true;
-            AppendMessage(title, prompt);
-            if (question.Text.Trim() == prompt) question.Clear();
-            streamedReply = new Label { Name = "streaming-answer", AutoSize = true, Font = ReviewStyle.Body,
-                Padding = new Padding(10), UseMnemonic = false, Tag = "panel", Text = "Waiting for reply…" };
-            streamedReply.MaximumSize = new Size(ChatRowWidth(streamedReply), 0);
-            ReviewStyle.Apply(streamedReply);
-            conversation.Controls.Add(streamedReply);
-            FollowChat();
-            chatTimer.Start();
-        }, true, () => { if (!started) FinishChat(status.Text); });
+        var original = visualState;
+        chatRuntime.Text = "Sending question...";
+        question.Clear();
+        AppendMessage(title, prompt);
+        RepaintSidebarLayout();
+        stopChat.Enabled = true;
+
+        // Snapshot the attachment now. Never silently drop a click during a
+        // history read or generation poll, or send it against a different file.
+        pendingChat = cancelled => {
+            if (cancelled) {
+                ChatNotSent(prompt, "Stopped before sending.");
+                return;
+            }
+            if (visualState == null || new[] { "pr", "branch", "head", "merge", "path", "selected", "step" }
+                .Any(key => Field(original, key) != Field(visualState, key))) {
+                ChatNotSent(prompt, "The review selection changed. Check the source and retry.");
+                return;
+            }
+            bool started = false;
+            Send(request, data => {
+                if (!Equals(Value(data, "running"), true)) return;
+                started = true;
+                chatRuntime.Text = "Connecting to Codex ACP...";
+                streamedReply = new Label { Name = "streaming-answer", AutoSize = true, Font = ReviewStyle.Body,
+                    Padding = new Padding(10), UseMnemonic = false, Tag = "panel", Text = "Waiting for reply…" };
+                streamedReply.MaximumSize = new Size(ChatRowWidth(streamedReply), 0);
+                ReviewStyle.Apply(streamedReply);
+                conversation.Controls.Add(streamedReply);
+                FollowChat();
+                chatTimer.Start();
+            }, true, () => { if (!started) ChatNotSent(prompt, status.Text); });
+        };
+        DispatchPendingChat();
+    }
+
+    void DispatchPendingChat()
+    {
+        if (busy || pendingChat == null || IsDisposed) return;
+        var dispatch = pendingChat;
+        pendingChat = null;
+        dispatch(false);
+    }
+
+    void ChatNotSent(string prompt, string reason)
+    {
+        FinishChat("Question not sent");
+        if (question.Text.Length == 0) question.Text = prompt;
+        AppendMessage("Not sent", string.IsNullOrWhiteSpace(reason) ? "Please try again." : reason);
     }
 
     void FinishChat(string error)
