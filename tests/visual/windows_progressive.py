@@ -28,7 +28,7 @@ static class FixtureCommand {
 
 
 def install_fixture_commands(workspace, env):
-    env.update(CODE_FLOW_FIXTURE_PYTHON=sys.executable,
+    env.update(USERPROFILE=env["HOME"], CODE_FLOW_FIXTURE_PYTHON=sys.executable,
                CODE_FLOW_FIXTURE_COMMANDS=str(Path(__file__).resolve().parent / "commands"))
     env["PATH"] = str(workspace) + os.pathsep + env["PATH"]
     source = workspace / "FixtureCommand.cs"

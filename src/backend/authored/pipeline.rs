@@ -242,7 +242,52 @@ impl Checkpoint {
 
     /// Publishing order never changes. A newly ready diagram cannot renumber
     /// earlier box approvals. All not-yet-explained patches remain accessible.
+    // An evidence-only graph is transient. Never persist it in ready or use it for review.
+    fn source_preview(&self, review: &Review, index: &trace::Index) -> Result<Vec<u8>> {
+        let files = self.plan.focus[0]
+            .iter()
+            .map(|&id| review.files[id].path.as_str())
+            .collect();
+        let packet = index.packet(&files).ok_or("No trace available")?;
+        let boxes: Vec<_> = packet
+            .functions
+            .iter()
+            .filter_map(|function| {
+                let rows: Vec<_> = function["statements"]
+                    .as_array()?
+                    .iter()
+                    .map(|row| json!({"row":row["row"],"show":row["code"]}))
+                    .collect();
+                (!rows.is_empty()).then(|| {
+                    json!({"function":function["function"], "title":function["name"],
+                "summary":"Source trace. Explanation pending.", "rows":rows})
+                })
+            })
+            .collect();
+        let group = packet.diagram(
+            json!({"boxes":boxes}),
+            &self.plan.titles[0],
+            &self.plan.descriptions[0],
+            &files,
+        )?;
+        let preview = Self {
+            plan: self.plan.clone(),
+            planner: self.planner.clone(),
+            roles: None,
+            ready: vec![Completed {
+                slot: 0,
+                group,
+                author: json!({"source":"trace"}),
+            }],
+        };
+        preview.serialize_bundle(review, Mode::Diagrams, false)
+    }
+
     fn bundle(&self, review: &Review, mode: Mode) -> Result<Vec<u8>> {
+        self.serialize_bundle(review, mode, true)
+    }
+
+    fn serialize_bundle(&self, review: &Review, mode: Mode, explained: bool) -> Result<Vec<u8>> {
         let paths: Vec<_> = review.files.iter().map(|f| f.path.as_str()).collect();
         let provisional: Vec<_>;
         let roles = if let Some(roles) = &self.roles {
@@ -286,7 +331,7 @@ impl Checkpoint {
             .map(|(slot, title)| {
                 json!({"title":title,"description":self.plan.descriptions[slot],
                 "goal":self.plan.goals.get(slot),
-                "ready": self.ready.iter().any(|c| c.slot == slot && c.group["graph"].is_object())})
+                "ready": explained && self.ready.iter().any(|c| c.slot == slot && c.group["graph"].is_object())})
             })
             .collect();
         let bytes = serde_json::to_vec_pretty(&json!({
@@ -427,6 +472,7 @@ struct Run<'a> {
     cancel: &'a AtomicBool,
     selection: &'a pi::Selection,
     start: Instant,
+    opening: bool,
 }
 
 impl Run<'_> {
@@ -456,18 +502,36 @@ impl Run<'_> {
         } else {
             pi::AUTHOR_LIMIT
         };
+        let budget = if self.opening {
+            budget.min(code_flow_core::flowgen::first_remaining(
+                self.start.elapsed(),
+            ))
+        } else {
+            budget
+        };
         let deadline = now + budget;
+        if context.get("flow_index").is_some() {
+            let utc = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            context["start_utc_seconds"] = json!(utc);
+            context["deadline_utc_seconds"] = json!(utc + budget.as_secs());
+        }
         let mut corrections = 0;
         loop {
             if self.cancel.load(Ordering::Relaxed) {
                 return Err("Review build cancelled.".into());
+            }
+            if Instant::now() >= deadline {
+                return Err("Preparation budget elapsed.".into());
             }
             pi::flow_log(self.start, format_args!("phase started: {label}"));
             let (text, runtime) = pi::author(
                 self.repo,
                 pi::Request {
                     context: &context,
-                    instructions,
+                    instructions: &format!("{instructions} When a UTC deadline is supplied, finish within it. Prioritize a small complete, source-backed path with plain explanations."),
                     question,
                     deadline,
                     selection: self.selection,
@@ -597,8 +661,22 @@ pub fn generate(
     selection: &pi::Selection,
     mode: Mode,
 ) -> Result<Vec<u8>> {
-    let repo = Clone::open(root, Some(cancel))?;
-    let _guard = repo.review_lock(false)?;
+    generate_at(
+        root,
+        review,
+        cancel,
+        report,
+        selection,
+        mode,
+        Instant::now(),
+    )
+}
+
+pub(crate) fn cache_path(
+    review: &Review,
+    selection: &pi::Selection,
+    mode: Mode,
+) -> Result<std::path::PathBuf> {
     let dir = state_dir().join(CACHE_FOLDER);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let variant = if selection.is_default() {
@@ -619,6 +697,21 @@ pub fn generate(
         "{}-{}{variant}{suffix}.json",
         review.merge, review.head
     ));
+    Ok(cache)
+}
+
+pub fn generate_at(
+    root: &Path,
+    review: &Review,
+    cancel: &AtomicBool,
+    report: &dyn Fn(Progress<'_>),
+    selection: &pi::Selection,
+    mode: Mode,
+    start: Instant,
+) -> Result<Vec<u8>> {
+    let repo = Clone::open(root, Some(cancel))?;
+    let _guard = repo.review_lock(false)?;
+    let cache = cache_path(review, selection, mode)?;
     if let Some(bytes) = cached_bundle(&cache)? {
         return Ok(bytes);
     }
@@ -656,7 +749,8 @@ pub fn generate(
         review,
         cancel,
         selection,
-        start: Instant::now(),
+        start,
+        opening: false,
     };
     let index = std::cell::OnceCell::new();
     let trace_index = || -> Result<&trace::Index> {
@@ -682,15 +776,93 @@ pub fn generate(
         let mut context =
             json!({"phase":"plan","changed_files":files,"changed_lines":changed_lines});
         let parse = |v| Plan::read(v, review.files.len());
-        let (draft, _) = run.request(
-            context.clone(),
-            PLAN,
-            "Plan the review flows for this comparison.",
-            report,
-            parse,
-        )?;
-        // Audit the proposed grouping against the source before spending the
-        // trace budget. A shared implementation can serve unrelated triggers.
+        let draft_path = cache.with_extension("draft");
+        let opening = Run {
+            opening: true,
+            ..run
+        };
+        // Build pinned evidence concurrently with planning. Only the main thread
+        // calls the UI progress callback, which may own thread-local state.
+        let mut draft = if let Some(bytes) = cached_bundle(&draft_path)? {
+            Checkpoint::read(&bytes, review)?
+        } else {
+            let (plan, planner) = std::thread::scope(|scope| -> Result<_> {
+                let worker = scope.spawn(|| trace::Index::build(&repo, review));
+                let draft = opening.request(
+                    context.clone(),
+                    PLAN,
+                    "Plan the review flows for this comparison.",
+                    report,
+                    parse,
+                );
+                let built = worker.join().map_err(|_| "Source analysis stopped.")?;
+                let _ = index.set(built);
+                match draft {
+                    Err(_)
+                        if !cancel.load(Ordering::Relaxed)
+                            && start.elapsed() >= code_flow_core::flowgen::FIRST_WAIT =>
+                    {
+                        if mode == Mode::Diagrams {
+                            if let Ok(index) = trace_index() {
+                                let preview = Checkpoint {
+                                    plan: Plan {
+                                        titles: vec!["Changed source".into()],
+                                        descriptions: vec!["Verified source locations while the review plan is pending.".into()],
+                                        focus: vec![index.changed_scripts.iter().copied().collect()],
+                                        goals: vec![], runtime_exceptions: vec![],
+                                    },
+                                    planner: Value::Null, ready: vec![], roles: None,
+                                };
+                                if let Ok(bytes) = preview.source_preview(review, index) {
+                                    report(Progress::Fallback(
+                                        &bytes,
+                                        "Source trace available. Planning flows",
+                                    ));
+                                }
+                            }
+                        }
+                        report(Progress::Status(
+                            "Source available · Continuing planning in the background",
+                        ));
+                        run.request(
+                            context.clone(),
+                            PLAN,
+                            "Plan the review flows for this comparison.",
+                            report,
+                            parse,
+                        )
+                    }
+                    result => result,
+                }
+            })?;
+            let work = Checkpoint {
+                plan,
+                planner,
+                ready: vec![],
+                roles: None,
+            };
+            save(
+                &draft_path,
+                &serde_json::to_vec(&work).map_err(|e| e.to_string())?,
+            )?;
+            work
+        };
+        let publish_draft = |work: &Checkpoint| -> Result<()> {
+            let bytes = work.bundle(review, mode)?;
+            save(
+                &draft_path,
+                &serde_json::to_vec(work).map_err(|e| e.to_string())?,
+            )?;
+            report(Progress::Ready(
+                &bytes,
+                work.ready.len(),
+                work.plan.titles.len(),
+            ));
+            Ok(())
+        };
+        if !draft.ready.is_empty() {
+            publish_draft(&draft)?;
+        }
         let runtime: std::collections::BTreeSet<_> = trace_index()?
             .changed_scripts
             .iter()
@@ -701,19 +873,50 @@ pub fn generate(
             })
             .collect();
         context["changed_production_file_ids"] = json!(runtime);
-        context["draft_plan"] = json!(draft);
-        let (plan, planner) = run.request(
+        context["draft_plan"] = json!(draft.plan);
+        let (plan, planner) = std::thread::scope(|scope| -> Result<_> {
+            let audit = scope.spawn(|| run.request(
             context, PLAN,
             "Review the draft independently against the diff. For each changed production entry point ask: can this run without the other triggers in its proposed flow? Does it produce a separate observable result? Split such journeys into separate picker entries even when they share a helper. Check that behavior changes beyond the first one in each file have a journey. Omit test files, translations and re-exports from runtime focus when production files implement the behavior. Keep genuine branches of a single journey together. Account for EVERY changed_production_file_id. Include the ID in the runtime focus of its actual journey, or, only for supporting or unresolved changes, add a runtime_exceptions entry with id, flow (index or null), why, and evidence (a verbatim fragment of an added or removed source line). A file implementing its own trigger is a journey, never a support exception. Return the complete revised plan with aligned goals. Splitting flows does not require splitting their shared goal.",
-            report, |v| { let plan = parse(v)?; plan.audit(review, &runtime)?; Ok(plan) },
-        )?;
+            &|_| {}, |v| { let plan = parse(v)?; plan.audit(review, &runtime)?; Ok(plan) },
+        ));
+            if mode == Mode::Diagrams && draft.ready.is_empty() {
+                let first = if start.elapsed() < code_flow_core::flowgen::FIRST_WAIT {
+                    &opening
+                } else {
+                    &run
+                };
+                match first.diagram(trace_index()?, &draft.plan, 0, report) {
+                    Ok(diagram) => {
+                        draft.ready.push(diagram);
+                        publish_draft(&draft)?;
+                    }
+                    Err(error) => {
+                        pi::flow_log(start, format_args!("First pass deferred: {error}"));
+                        let bytes = draft
+                            .source_preview(review, trace_index()?)
+                            .or_else(|_| draft.bundle(review, Mode::Overview))?;
+                        report(Progress::Fallback(
+                            &bytes,
+                            "Source available · Detailed flow pending",
+                        ));
+                    }
+                }
+            }
+            report(Progress::Status("Checking remaining flow coverage…"));
+            audit.join().map_err(|_| "Flow audit stopped.")?
+        })?;
+        // Never attach provisional evidence to a different scope after an audit.
+        let unchanged =
+            plan.titles[0] == draft.plan.titles[0] && plan.focus[0] == draft.plan.focus[0];
         let work = Checkpoint {
             plan,
             planner,
-            ready: vec![],
+            ready: if unchanged { draft.ready } else { vec![] },
             roles: None,
         };
         checkpoint(&work)?;
+        let _ = fs::remove_file(draft_path);
         work
     };
     let total = work.plan.titles.len();

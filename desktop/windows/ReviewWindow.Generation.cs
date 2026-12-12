@@ -53,29 +53,42 @@ sealed partial class ReviewWindow
         generationStarting = true;
         Send(Request("start-flow-generation"), data => {
             if (data == null || !Equals(Value(data, "running"), true)) return;
-            generateDiagrams.Text = StopDiagramsLabel;
-            generateDiagrams.Show();
-            generationNotice = "Preparing flows…";
-            UpdateFlowNotice();
-            generationTimer.Start();
+            TrackGeneration("Preparing flows…");
         }, true, () => generationStarting = false);
+    }
+
+    void TrackGeneration(string message)
+    {
+        generateDiagrams.Text = StopDiagramsLabel;
+        generateDiagrams.Show();
+        generationNotice = message;
+        UpdateFlowNotice();
+        generationTimer.Start();
     }
 
     void UpdateGeneration(Dictionary<string, object> data)
     {
         if (data == null) return;
+        string fallback = Field(data, "fallback");
+        bool sourceOnly = fallback.Length > 0;
         var snapshot = Value(data, "snapshot") as Dictionary<string, object>;
         if (snapshot != null) {
             bool keepOverview = pullRequestOverview.Visible && !openProgressiveFlow;
             bool keepHome = home.Visible && !pullRequestOverview.Visible && !openProgressiveFlow;
             Render(snapshot);
             if (keepOverview) ShowOverview(false);
+            if (sourceOnly && openProgressiveFlow && !items.Any(item => Field(item, "kind") == "box")) OpenFolders();
             if (keepHome) ShowOverview(true);
             openProgressiveFlow = false;
         }
+        if (sourceOnly && openProgressiveFlow && pullRequestOverview.Visible) {
+            openProgressiveFlow = false;
+            OpenFolders();
+        }
         if (Equals(Value(data, "running"), true)) {
+            if (sourceOnly && pullRequestOverview.Visible) fallback += ". Open diff map to review now.";
             var elapsed = TimeSpan.FromSeconds(Convert.ToDouble(Value(data, "elapsed")));
-            generationNotice = elapsed.ToString(@"mm\:ss") + " · " + Field(data, "status") + " · " + Field(data, "model");
+            generationNotice = elapsed.ToString(@"mm\:ss") + " · " + (sourceOnly ? fallback + " · " : "") + Field(data, "status") + " · " + Field(data, "model");
             UpdateFlowNotice();
             return;
         }
@@ -83,6 +96,11 @@ sealed partial class ReviewWindow
         generateDiagrams.Text = GenerateDiagramsLabel;
         generateDiagrams.Visible = !pullRequestOverview.Visible && !items.Any(item => Field(item, "kind") == "box");
         generationNotice = Field(data, "error");
+        if (generationNotice.Length > 0) {
+            generationNotice = (sourceOnly ? fallback + " · " : "") + generationNotice;
+            generateDiagrams.Text = "Resume generation";
+            generateDiagrams.Show();
+        }
         UpdateFlowNotice();
         reviewReport = Value(data, "report") as Dictionary<string, object>;
         ++reportRevision;

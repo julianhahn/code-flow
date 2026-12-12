@@ -79,7 +79,18 @@ for raw in sys.stdin:
                 plan["titles"] = ["Prepare the draft", "Confirm publication"]
                 plan["descriptions"] = ["The reviewer checks the draft.", "The worker records publication."]
                 plan["focus"] = [[focus], [focus]]
+            while (Path.home() / "native-hold-plan").exists():
+                send("message_update", assistantMessageEvent=dict(type="text_delta", delta=" "))
+                time.sleep(.5)
             if "draft_plan" in snapshot:
+                audit = Path.home() / "native-hold-audit"
+                if audit.exists():
+                    (Path.home() / "native-audit-started").touch()
+                    until = time.monotonic() + 10
+                    while audit.exists() and time.monotonic() < until:
+                        time.sleep(.05)
+                    if audit.exists():
+                        (Path.home() / "native-audit-blocked-first").touch()
                 plan["runtime_exceptions"] = []
                 for file_id in snapshot["changed_production_file_ids"]:
                     file = snapshot["changed_files"][file_id]
@@ -106,6 +117,11 @@ for raw in sys.stdin:
             if os.environ.get("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE"):
                 snapshot = json.loads(request["message"].split("\n", 1)[1].split("\n\nQuestion:", 1)[0])
                 slot = snapshot["flow_index"]
+                with (Path.home() / "native-flow-requests").open("a") as log:
+                    print(slot, file=log)
+                if slot == 0 and (Path.home() / "native-fail-first").exists():
+                    send("response", command="prompt", success=False, error="Simulated explanation timeout")
+                    continue
                 if slot == 1:
                     (Path.home() / "native-second-flow-started").touch()
                     while (Path.home() / "native-hold-second-flow").exists():

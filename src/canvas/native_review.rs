@@ -39,6 +39,7 @@ enum Item {
 }
 
 struct Board {
+    opened: Instant,
     selection: Selection,
     review: Review,
     pr_metadata: Option<Value>,
@@ -62,7 +63,7 @@ struct Board {
 }
 
 impl Board {
-    fn open(selection: Selection) -> Result<Self> {
+    fn open(selection: Selection, cancel: Arc<AtomicBool>) -> Result<Self> {
         let root = backend::review_root();
         if !root.is_dir() {
             anyhow::bail!(
@@ -71,7 +72,7 @@ impl Board {
                 backend::repo_name()
             );
         }
-        let cancel = AtomicBool::new(false);
+
         let pr = if let Some(number) = selection.pr {
             backend::overview(&root, "", Some(&number.to_string())).map_err(anyhow::Error::msg)?
         } else {
@@ -219,6 +220,7 @@ impl Board {
         Ok(Self {
             selection,
             review,
+            opened: Instant::now(),
             pr_metadata: pr,
             review_plan: bundle.and_then(|bytes| {
                 #[derive(serde::Deserialize)]
@@ -1082,7 +1084,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
         Some("start-flow-generation") => jobs.start(board.as_ref().context("Open a review first.")?),
         Some("flow-generation-status") => jobs.poll(board.as_mut().context("Open a review first.")?, request),
         Some("stop-flow-generation") => {
-            jobs.stop();
+            jobs.stop()?;
             Ok(Value::Null)
         }
         Some("open-review-finding") => {
@@ -1131,7 +1133,22 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
             } else {
                 serde_json::from_value(request.clone())?
             };
-            let next = Board::open(selection)?;
+            let opened = Instant::now();
+            let (send, receive) = mpsc::sync_channel(1);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let flag = cancel.clone();
+            std::thread::spawn(move || {
+                let _ = send.send(Board::open(selection, flag));
+            });
+            let mut next = receive.recv_timeout(code_flow_core::flowgen::FIRST_WAIT)
+                .map_err(|error| {
+                    cancel.store(true, Ordering::Relaxed);
+                    anyhow::Error::msg(match error {
+                        mpsc::RecvTimeoutError::Timeout => "Opening the review exceeded one minute. Check the connection and retry.",
+                        mpsc::RecvTimeoutError::Disconnected => "Review preparation stopped unexpectedly. Retry opening the review.",
+                    })
+                })??;
+            next.opened = opened;
             let mut state = next.snapshot(request);
             if let Err(error) = next.remember() {
                 eprintln!("Could not save recent reviews: {error}");
@@ -1142,6 +1159,13 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
                     json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
                 }).collect::<Vec<_>>());
                 jobs.start_overview(pr.clone(), evidence);
+            }
+            if next.pr_metadata.is_some() {
+                let (interrupted, paused) = jobs::recovery(&next)?;
+                state["generation_paused"] = json!(paused);
+                if interrupted && request["op"] == "resume" {
+                    state["resuming"] = jobs.start(&next)?["running"].clone();
+                }
             }
             *board = Some(next);
             Ok(state)

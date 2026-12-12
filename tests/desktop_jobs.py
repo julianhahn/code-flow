@@ -61,8 +61,12 @@ def exercise(binary, workspace):
             call("open", pr=42)
             overview = wait("pr-overview-status", lambda x: not x["running"])
             assert overview["overview"]["paths"] == [{"from": "Check the draft", "to": "Publish the document"}]
+            audit = workspace / "native-hold-audit"
+            audit.touch()
             assert call("start-flow-generation")["running"]
             first = wait("flow-generation-status", lambda x: x.get("snapshot") is not None)
+            audit.unlink()
+            assert not (workspace / "native-audit-blocked-first").exists(), "audit blocked first diagram"
             assert first["running"] and not first.get("report")
             assert first["snapshot"]["active_flow_title"] == "Prepare the draft"
             first_flow = first["snapshot"]["overview"]["flows"][0]
@@ -97,6 +101,94 @@ def exercise(binary, workspace):
             process.wait(timeout=10)
 
 
+def recovery(binary, workspace, slow=False):
+    """Stop, restart and interrupt the real service with isolated Pi and GitHub."""
+    env = prepare(workspace, trace=True)
+    env.update(CODE_FLOW_REPO="plancraft/plancraft", CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE="1",
+               CODE_FLOW_REVIEW_ROOT=str(workspace / "plancraft-review"))
+    if sys.platform == "win32":
+        from windows_progressive import install_fixture_commands
+        install_fixture_commands(workspace, env)
+    gate = workspace / "native-hold-second-flow"
+    fail = workspace / "native-fail-first"
+    hold = workspace / "native-hold-plan"
+    if slow:
+        hold.touch()
+    else:
+        fail.touch()
+    gate.touch()
+
+    def call(op, **fields):
+        process.stdin.write(json.dumps(dict(op=op, **fields)) + "\n")
+        process.stdin.flush()
+        reply = json.loads(process.stdout.readline())
+        assert "ok" in reply, reply
+        return reply["ok"]
+
+    def wait(test):
+        end = time.monotonic() + (70 if slow else 30)
+        while time.monotonic() < end:
+            data = call("flow-generation-status", flow_diff=True)
+            if test(data):
+                return data
+            assert data["running"], data
+            time.sleep(.05)
+        raise AssertionError("Generation stalled")
+
+    for stage in range(3):
+        with subprocess.Popen([str(binary), "--desktop-service"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              text=True, encoding="utf-8", env=env) as process:
+            try:
+                if slow:
+                    started = time.monotonic()
+                    call("open", pr=42)
+                    call("start-flow-generation")
+                    fallback = wait(lambda row: row.get("fallback"))
+                    elapsed = time.monotonic() - started
+                    print(f"Source fallback after {elapsed:.2f}s", flush=True)
+                    assert 59 <= elapsed <= 61 and fallback["running"] and not fallback.get("report")
+                    trace = fallback.get("snapshot") or wait(lambda row: row.get("snapshot"))["snapshot"]
+                    assert any(item["kind"] == "box" for item in trace["items"])
+                    assert trace["active_flow_title"] == "Changed source"
+                    hold.unlink()
+                    gate.unlink()
+                    finished = wait(lambda row: not row["running"])
+                    assert finished.get("report") and not finished.get("error")
+                    return
+                if stage == 0:
+                    call("open", pr=42)
+                    call("start-flow-generation")
+                    fallback = wait(lambda row: row.get("fallback") and row.get("snapshot"))
+                    assert not fallback.get("report") and fallback["snapshot"]["items"]
+                    call("stop-flow-generation")
+                    wait(lambda row: not row["running"])
+                    fail.unlink()
+                elif stage == 1:
+                    restored = call("resume")
+                    assert restored["generation_paused"] and not restored.get("resuming")
+                    call("start-flow-generation")
+                    first = wait(lambda row: row.get("snapshot"))
+                    assert first["snapshot"]["active_flow_title"] == "Prepare the draft"
+                    wait(lambda row: (workspace / "native-second-flow-started").exists())
+                    assert not (workspace / "native-review-started").exists()
+                    # Close with the second path in flight, without pressing Stop.
+                else:
+                    before = (workspace / "native-flow-requests").read_text().splitlines().count("0")
+                    assert call("resume").get("resuming")
+                    restored = wait(lambda row: row.get("snapshot"))
+                    assert restored["snapshot"]["active_flow_title"] == "Prepare the draft"
+                    gate.unlink()
+                    finished = wait(lambda row: not row["running"])
+                    assert finished.get("report") and not finished.get("error"), finished
+                    assert (workspace / "native-flow-requests").read_text().splitlines().count("0") == before
+            finally:
+                hold.unlink(missing_ok=True)
+                process.stdin.close()
+                process.wait(timeout=10)
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="code-flow-jobs-") as directory:
         exercise(Path(sys.argv[1]).resolve(), Path(directory))
+    with tempfile.TemporaryDirectory(prefix="code-flow-recovery-") as directory:
+        recovery(Path(sys.argv[1]).resolve(), Path(directory), "--slow-plan" in sys.argv)

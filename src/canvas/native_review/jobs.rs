@@ -33,12 +33,26 @@ impl Drop for OverviewJob {
 enum Event {
     Activity(String),
     Diagram(Vec<u8>),
+    Fallback(Vec<u8>, String),
     Generated(Vec<u8>),
     Reviewing,
     Finished(Option<String>, Option<review_report::Report>),
 }
 
+pub(super) fn recovery(board: &Board) -> Result<(bool, bool)> {
+    let selection = backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
+    let path = authored::cache_path(&board.review, &selection, authored::Mode::Diagrams)
+        .map_err(anyhow::Error::msg)?;
+    let paused = path.with_extension("paused").exists();
+    let interrupted = path.with_extension("running").exists() ||
+        (!path.exists() && (path.with_extension("partial").exists() || path.with_extension("draft").exists()));
+    Ok((!paused && interrupted, paused))
+}
+
 struct Generation {
+    path: std::path::PathBuf,
+    fallback: Option<String>,
+    ready: bool,
     cancel: Arc<AtomicBool>,
     updates: mpsc::Receiver<Event>,
     started: Instant,
@@ -122,10 +136,12 @@ impl Jobs {
         }
     }
 
-    pub(super) fn stop(&self) {
+    pub(super) fn stop(&self) -> Result<()> {
         if let Some(job) = &self.generation {
             job.cancel.store(true, Ordering::Release);
+            fs::write(job.path.with_extension("paused"), [])?;
         }
+        Ok(())
     }
 
     pub(super) fn start(&mut self, current: &Board) -> Result<Value> {
@@ -139,6 +155,12 @@ impl Jobs {
         let selection =
             backend::pi::Selection::load(&backend::state_dir()).map_err(anyhow::Error::msg)?;
         let model = selection.generation_label();
+        let path = authored::cache_path(&current.review, &selection, authored::Mode::Diagrams)
+            .map_err(anyhow::Error::msg)?;
+        fs::write(path.with_extension("running"), [])?;
+        let paused = path.with_extension("paused");
+        if paused.exists() { fs::remove_file(paused)?; }
+        let started = current.opened;
         let cached = backend::saved_bundle(&current.review, ViewKind::Diagrams).flatten();
         let review = current.review.clone();
         let pr = current.pr_metadata.clone();
@@ -157,19 +179,19 @@ impl Jobs {
                         let _ = send.send(Event::Diagram(bytes.to_vec()));
                         Event::Activity(format!("{ready}/{total} flows ready"))
                     }
-                    Progress::Fallback(..) => return,
+                    Progress::Fallback(bytes, label) => Event::Fallback(bytes.to_vec(), label.into()),
                 };
                 let _ = send.send(event);
             };
             let generated = cached.map_or_else(
                 || {
-                    authored::generate(
+                    authored::generate_at(
                         &root,
                         &review,
                         &worker_cancel,
                         &progress,
                         &selection,
-                        authored::Mode::Diagrams,
+                        authored::Mode::Diagrams, started,
                     )
                 },
                 Ok,
@@ -198,7 +220,7 @@ impl Jobs {
         self.generation = Some(Generation {
             cancel,
             updates,
-            started: Instant::now(),
+            started, path, ready: false, fallback: None,
             status: "Preparing flows…".into(),
             model,
         });
@@ -214,7 +236,17 @@ impl Jobs {
         loop {
             match job.updates.try_recv() {
                 Ok(Event::Activity(status)) => job.status = status,
-                Ok(Event::Diagram(bytes) | Event::Generated(bytes)) => bundle = Some(bytes),
+                Ok(Event::Diagram(bytes) | Event::Generated(bytes)) => {
+                    job.ready = true;
+                    job.fallback = None;
+                    bundle = Some(bytes);
+                }
+                Ok(Event::Fallback(bytes, label)) => {
+                    if !job.ready {
+                        job.fallback = Some(label);
+                        bundle = Some(bytes);
+                    }
+                }
                 Ok(Event::Reviewing) => job.status = "Automatic PR review is running…".into(),
                 Ok(Event::Finished(error, report)) => {
                     done = Some((error, report));
@@ -246,16 +278,23 @@ impl Jobs {
             }
         }
         let elapsed = job.started.elapsed().as_secs();
+        // Leave time for the desktop poll and repaint before the one-minute boundary.
+        if !job.ready && job.fallback.is_none()
+            && code_flow_core::flowgen::first_remaining(job.started.elapsed()) <= std::time::Duration::from_millis(500) {
+            job.fallback = Some("Source available · Detailed flows are still being prepared".into());
+        }
+        let fallback = job.fallback.clone();
         let status = job.status.clone();
         if let Some((error, report)) = done {
+            let _ = fs::remove_file(job.path.with_extension("running"));
             self.generation.take();
             self.report = report;
             return Ok(
-                json!({"running": false, "snapshot": snapshot, "error": error, "report": self.report}),
+                json!({"running": false, "snapshot": snapshot, "fallback":fallback, "error": error, "report": self.report}),
             );
         }
         Ok(
-            json!({"running": true, "snapshot": snapshot, "status": status, "elapsed": elapsed, "model": job.model}),
+            json!({"running": true, "snapshot": snapshot, "fallback":fallback, "status": status, "elapsed": elapsed, "model": job.model}),
         )
     }
 

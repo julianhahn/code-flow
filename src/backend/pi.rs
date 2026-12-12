@@ -587,7 +587,7 @@ fn rpc(
             let now = Instant::now();
             if now >= deadline {
                 return Err(if progress.is_some() {
-                    "Pi reached the 5-minute limit for this phase.".into()
+                    "Pi reached the time limit for this phase.".into()
                 } else {
                     "Pi timed out after 110 seconds.".into()
                 });

@@ -242,6 +242,20 @@ sealed partial class ReviewWindow
                 if (!generationTimer.Enabled || !items.Any(item => Field(item, "kind") == "box")) return;
                 if (generatedOverview == null || Field(generatedOverview, "what") != "Reviewers can publish a prepared draft.") return;
                 if (reviewReport != null) throw new InvalidOperationException("Review started before the second flow was ready.");
+                var savedNotice = generationNotice;
+                UpdateGeneration(new Dictionary<string, object> {
+                    {"running", true}, {"elapsed", 60}, {"fallback", "Source available"},
+                    {"status", "Preparing detailed flows"}, {"model", "fixture / low"}
+                });
+                if (!flowNotice.Visible || !flowNotice.Text.Contains("Source available"))
+                    throw new InvalidOperationException("The source fallback notice is missing.");
+                CaptureWindow("source-fallback");
+                TrackGeneration("Resuming saved flows...");
+                if (!flowNotice.Visible || !flowNotice.Text.Contains("Resuming"))
+                    throw new InvalidOperationException("The recovery notice is missing.");
+                CaptureWindow("resuming-flows");
+                generationNotice = savedNotice;
+                UpdateFlowNotice();
                 var original = (Dictionary<string, object>)Value(visualState, "overview");
                 var fixture = Path.Combine(Path.GetDirectoryName(inboxFixture), "review-goals.fixture.json");
                 var goals = json.Deserialize<Dictionary<string, object>[]>(File.ReadAllText(fixture));

@@ -473,10 +473,19 @@ sealed partial class ReviewWindow : Form
         Send(request, data => {
             if (data != null) {
                 Render(data);
-                if (Field(request, "op") == "open" && Field(data, "pr").Length != 0 &&
+                if (Equals(Value(data, "resuming"), true)) {
+                    ShowOverview(false);
+                    TrackGeneration("Resuming saved flows · Keeping completed diagrams and preparing the remaining paths.");
+                }
+                else if ((Field(request, "op") == "open" || Equals(Value(data, "generation_paused"), true)) &&
+                    Field(data, "pr").Length != 0 &&
                     Value(data, "overview") != null) {
                     ShowOverview(false);
-                    if (captureDirectory == null || Environment.GetEnvironmentVariable("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE") == "1")
+                    if (Equals(Value(data, "generation_paused"), true)) {
+                        generateDiagrams.Text = "Resume generation";
+                        generateDiagrams.Show();
+                    }
+                    else if (captureDirectory == null || Environment.GetEnvironmentVariable("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE") == "1")
                         BeginFlowGeneration(false);
                 }
             } else ShowOverview(true);

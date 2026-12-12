@@ -5,7 +5,8 @@ use std::{collections::HashSet, fs, io::Write, path::Path, sync::atomic::AtomicB
 
 mod pipeline;
 mod support;
-pub use pipeline::generate;
+pub use pipeline::{generate, generate_at};
+pub(crate) use pipeline::cache_path;
 pub(crate) use support::locale;
 pub const CACHE_FOLDER: &str = "authored-flows-v14";
 const PREVIOUS_CACHES: [&str; 7] = [

@@ -566,6 +566,8 @@ export function fixtureFlowGenerationState(state) {
   const trigger = state === "ready" ? view.querySelector(".review-workspace") : view.querySelector(".pr-overview-body");
   const notice = state === "ready"
     ? "00:41 · 1 of 2 flows ready · Preparing Confirm publication · Pi default model · Effort medium"
+    : state === "fallback" ? "01:00 · Source available · Detailed flows are still being prepared. Open diff map to review now."
+    : state === "resume" ? "Resuming saved flows · Keeping completed diagrams and preparing the remaining paths."
     : "01:00 · Flow generation stopped. Prepared flows and the diff map are available.";
   trigger.before(node("div", "flow-notice", notice));
   return view;

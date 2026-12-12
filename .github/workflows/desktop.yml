@@ -87,6 +87,8 @@ jobs:
           binary=target/release/code-flow
           if [[ "$RUNNER_OS" == Windows ]]; then binary="$binary.exe"; fi
           python tests/desktop_service.py "$binary"
+          python tests/desktop_jobs.py "$binary"
+          if [[ "$RUNNER_OS" == Windows ]]; then python tests/desktop_jobs.py "$binary" --slow-plan; fi
       - uses: actions/setup-python@v5
         if: runner.os == 'Windows'
         with:

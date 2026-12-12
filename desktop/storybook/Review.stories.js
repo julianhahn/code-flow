@@ -126,3 +126,6 @@ export const ReturnLanesDefaultDark = story(() => ui.returnLanes(.85), true, tru
 
 export const ReviewGoals = story(() => ui.reviewGoals());
 export const ReviewGoalsExpanded = story(() => ui.reviewGoals(true), true);
+
+export const WindowFixtureSourceFallback = story(() => ui.fixtureFlowGenerationState("fallback"));
+export const WindowFixtureResumingFlows = story(() => ui.fixtureFlowGenerationState("resume"));
