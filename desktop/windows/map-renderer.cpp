@@ -87,6 +87,7 @@ struct Edge {
     int from, to;
     int kind = 0, anchor = -1;
     Layout caption;
+    int return_lane = 0, return_count = 1;
 };
 
 bool contains(D2D1_RECT_F rect, float x, float y) {
@@ -141,6 +142,7 @@ struct Renderer {
     float evidence_x = 0, evidence_y = 0;
     int evidence_count = 0;
     std::vector<Edge> edges;
+    std::unordered_map<int, std::vector<size_t>> return_routes;
     std::vector<DiffRow> code_rows;
     std::unordered_map<unsigned, ComPtr<ID2D1SolidColorBrush>> colors;
     std::unordered_map<int, size_t> by_id;
@@ -521,10 +523,13 @@ struct Renderer {
             const float a = source.right;
             const float b = target.right;
             const float y = outlet ? anchor_y : source.top + 31;
-            const float end = target.top + 34;
-            const float rail = std::max(a, b) + 15 + (edge.anchor < 0 ? 0 : (edge.anchor % 5) * 5);
+            const int count = edge.return_count;
+            const int lane = edge.return_lane;
+            const float pitch = count > 1 ? std::min(36.f, (to.height() - 42.f) / (count - 1)) : 0;
+            const float end = target.top + (count > 1 ? 30.f : 34.f) + (count - 1 - lane) * pitch;
+            const float rail = std::max(a, b) + (count > 1 ? 20 + lane * 10 : 15 + (edge.anchor < 0 ? 0 : (edge.anchor % 5) * 5));
             points = {Point2F(a, y), Point2F(rail, y), Point2F(rail, end), Point2F(b, end)};
-            caption = Point2F(b + 5, end - 19);
+            caption = count > 1 ? Point2F(b + 24 + count * 10, end - 9) : Point2F(b + 5, end - 19);
         }
         if (returning && !dashed)
             factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
@@ -854,6 +859,7 @@ void cf_map_begin(HWND window) {
         renderer->cards.clear();
         renderer->box_count = 0;
         renderer->edges.clear();
+        renderer->return_routes.clear();
         renderer->by_id.clear();
         renderer->evidence_title = {};
     }
@@ -985,6 +991,20 @@ void cf_map_route(HWND window, int from, int to, int kind, int anchor, LPCWSTR c
     if (auto renderer = get(window); renderer && renderer->by_id.count(from) && renderer->by_id.count(to)) {
         renderer->edges.push_back({from, to, kind, anchor,
             renderer->layout(caption ? caption : L"", renderer->meta_format.Get(), 230, 18)});
+        // Allocate once while building the scene. The farthest child uses the
+        // outer rail and returns above nearer children, avoiding crossings.
+        const auto top = [&](int id) { return renderer->cards[renderer->by_id.at(id)].y; };
+        if ((kind == 1 || kind == 3) && top(from) >= top(to) + (kind == 3 ? 70 : 0)) {
+            auto &routes = renderer->return_routes[to];
+            auto pos = std::upper_bound(routes.begin(), routes.end(), top(from),
+                [&](float y, size_t i) { return y < top(renderer->edges[i].from); });
+            routes.insert(pos, renderer->edges.size() - 1);
+            for (size_t i = 0; i < routes.size(); ++i) {
+                auto &edge = renderer->edges[routes[i]];
+                edge.return_lane = static_cast<int>(i);
+                edge.return_count = static_cast<int>(routes.size());
+            }
+        }
     }
 }
 

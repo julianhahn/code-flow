@@ -42,6 +42,7 @@ struct Board {
     selection: Selection,
     review: Review,
     pr_metadata: Option<Value>,
+    review_plan: Option<Vec<Value>>,
     flow: Option<ReviewFlow>,
     view_id: String,
     session: ReviewSession,
@@ -219,6 +220,13 @@ impl Board {
             selection,
             review,
             pr_metadata: pr,
+            review_plan: bundle.and_then(|bytes| {
+                #[derive(serde::Deserialize)]
+                struct Metadata {
+                    review_plan: Option<Vec<Value>>,
+                }
+                serde_json::from_slice::<Metadata>(bytes).ok()?.review_plan
+            }),
             flow,
             view_id,
             session,
@@ -656,7 +664,7 @@ impl Board {
                 "title": pr["title"], "state": state, "decision": decision,
                 "source": pr["headRefName"], "target": pr["baseRefName"],
                 "purpose": backend::purpose_excerpt(pr["body"].as_str().unwrap_or_default()),
-                "flows": flows,
+                "flows": self.review_plan.as_ref().unwrap_or(&flows),
                 "checks": backend::checks_summary(&pr["statusCheckRollup"]),
                 "files": pr["changedFiles"], "additions": pr["additions"], "deletions": pr["deletions"],
             })

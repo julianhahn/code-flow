@@ -14,3 +14,7 @@
 - Keep the sidebar closed by default. When opened, its tabs and content share one pane on the overview and in the workspace. Resizing and reopening preserve the conversation and the selected source. For applicable flows, preview evidence can use a configured preview account, flags, locale, and test data with user control over sign-in.
 
 [Flow overview and workspace fixtures](../review-design-reference.md#pr-overview-and-generation)
+
+## Review goals
+
+Group related paths under collapsible user or system goals on the PR overview. Keep every independently triggered flow selectable in its original plan order. A shared file or data field alone does not establish a common goal. Use flat presentation for small or ungrouped plans and older caches. Show planned and ready counts separately. Changed-line counts do not determine the number of journeys. Validate coverage and contiguous membership before publishing the plan. The detailed flow remains the unit of generation, navigation and review under ADR 0002.

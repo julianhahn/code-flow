@@ -52,7 +52,7 @@ def capture(payload, output):
         install_fixture_commands(workspace, env)
         subprocess.run([str(workspace / "code-flow-winforms.exe"), "--capture-review",
                         str(output), "--capture-progressive-review"], env=env, check=True, timeout=46)
-        for state in ("author-inbox", "dark-stack", "dark-stack-filtered", "dark-stack-restored", "filtered-stack-goal", "inbox-filtered", "inbox-first-frame", "inbox-loading", "inbox-partial", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
+        for state in ("review-goals", "review-goals-open", "author-inbox", "dark-stack", "dark-stack-filtered", "dark-stack-restored", "filtered-stack-goal", "inbox-filtered", "inbox-first-frame", "inbox-loading", "inbox-partial", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
             assert (output / f"native-{state}.png").is_file(), state
 
 

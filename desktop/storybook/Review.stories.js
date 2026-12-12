@@ -123,3 +123,6 @@ export const ReturnLanes = story(ui.returnLanes, false, true);
 export const ReturnLanesDark = story(ui.returnLanes, true, true);
 export const ReturnLanesDefault = story(() => ui.returnLanes(.85), false, true);
 export const ReturnLanesDefaultDark = story(() => ui.returnLanes(.85), true, true);
+
+export const ReviewGoals = story(() => ui.reviewGoals());
+export const ReviewGoalsExpanded = story(() => ui.reviewGoals(true), true);

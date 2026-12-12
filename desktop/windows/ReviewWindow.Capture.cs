@@ -242,6 +242,35 @@ sealed partial class ReviewWindow
                 if (!generationTimer.Enabled || !items.Any(item => Field(item, "kind") == "box")) return;
                 if (generatedOverview == null || Field(generatedOverview, "what") != "Reviewers can publish a prepared draft.") return;
                 if (reviewReport != null) throw new InvalidOperationException("Review started before the second flow was ready.");
+                var original = (Dictionary<string, object>)Value(visualState, "overview");
+                var fixture = Path.Combine(Path.GetDirectoryName(inboxFixture), "review-goals.fixture.json");
+                var goals = json.Deserialize<Dictionary<string, object>[]>(File.ReadAllText(fixture));
+                var sample = new Dictionary<string, object>(original);
+                sample["flows"] = goals;
+                sample["title"] = "Calculate named deductions before VAT on German invoices";
+                sample["files"] = 47;
+                sample["additions"] = 1231;
+                sample["deletions"] = 77;
+                sample["source"] = "deduction-rules";
+                sample["target"] = "main";
+                sample["purpose"] = "New invoice chains can deduct eligible amounts before tax.";
+                var savedOverview = generatedOverview;
+                generatedOverview = null;
+                PullRequestCard(sample);
+                var headers = pullRequestOverview.Controls[0].Controls.OfType<Button>()
+                    .Where(b => b.Name == "review-goal").ToList();
+                if (headers.Count != 10) throw new InvalidOperationException("Expected 10 goals for 22 paths.");
+                CaptureWindow("review-goals");
+                headers[0].PerformClick();
+                var paths = pullRequestOverview.Controls[0].Controls.OfType<Label>()
+                    .Where(l => l.Name == "review-path").ToList();
+                if (paths.Count != 22 || paths.Count(l => l.Visible) != 4)
+                    throw new InvalidOperationException("Expanding a goal must reveal its paths only.");
+                CaptureWindow("review-goals-open");
+                headers[0].PerformClick();
+                if (paths.Any(l => l.Visible)) throw new InvalidOperationException("Goal stayed expanded.");
+                generatedOverview = savedOverview;
+                PullRequestCard(original);
                 var action = pullRequestOverview.Controls[0].Controls.OfType<ReviewButton>()
                     .Single(button => button.Text == "Review by flow");
                 CaptureWindow("pr-flow-plan");

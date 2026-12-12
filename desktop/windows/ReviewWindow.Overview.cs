@@ -20,6 +20,7 @@ sealed partial class ReviewWindow
     readonly Timer overviewTimer = new Timer { Interval = 500 };
     Dictionary<string, object> generatedOverview;
     string overviewKey, overviewStatus;
+    readonly HashSet<string> expandedGoals = new HashSet<string>();
 
     void SetupOverviewGeneration()
     {
@@ -47,6 +48,7 @@ sealed partial class ReviewWindow
     {
         string key = Field(visualState, "pr") + "/" + Field(visualState, "head") + "/" + Field(visualState, "base_oid");
         if (key != overviewKey) {
+            expandedGoals.Clear();
             overviewKey = key;
             generatedOverview = null;
             overviewStatus = "Preparing the FlowGen overview…";
@@ -162,7 +164,44 @@ sealed partial class ReviewWindow
             content.SizeChanged += (sender, e) => stats.MinimumSize = new Size(Math.Max(100, content.ClientSize.Width - 6), 0);
         }
         var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
-        if (flows.Count > 0) {
+        var goals = flows.GroupBy(f => Field(f, "goal")).ToList();
+        if (goals.Count > 1 && goals.Count < flows.Count && goals.All(g => g.Key.Length > 0)) {
+            content.Controls.Add(OverviewText("Flows you’ll review", OverviewSection, "overview-title", 8));
+            int ready = flows.Count(f => Equals(Value(f, "ready"), true));
+            content.Controls.Add(OverviewText(ready + " of " + flows.Count + " flows ready",
+                ReviewStyle.Body, "overview-muted", 10));
+            foreach (var group in goals) {
+                var goal = group.Key;
+                string caption = goal + "  ·  " + group.Count() + (group.Count() == 1 ? " flow" : " flows");
+                var paths = new List<Label>();
+                bool open = expandedGoals.Contains(goal);
+                var header = new ReviewButton { Name = "review-goal", Tag = "home-link",
+                    Text = (open ? "▾  " : "▸  ") + caption, AutoSize = true, Font = OverviewLabel,
+                    Margin = new Padding(0, 3, 0, 3) };
+                header.Click += (sender, e) => {
+                    open = !open;
+                    if (open) expandedGoals.Add(goal); else expandedGoals.Remove(goal);
+                    header.Text = (open ? "▾  " : "▸  ") + caption;
+                    content.SuspendLayout();
+                    foreach (var pathLabel in paths) pathLabel.Visible = open;
+                    content.ResumeLayout(true);
+                };
+                content.Controls.Add(header);
+                foreach (var flow in group) {
+                    string detail = Field(flow, "description");
+                    var pathLabel = OverviewText(Field(flow, "title") +
+                        (Equals(Value(flow, "ready"), true) ? "" : "  ·  Pending") +
+                        (detail.Length == 0 ? "" : Environment.NewLine + detail),
+                        ReviewStyle.Body, "overview-muted", 6);
+                    pathLabel.Name = "review-path";
+                    pathLabel.Margin = new Padding(24, 4, 0, 6);
+                    pathLabel.Visible = open;
+                    paths.Add(pathLabel);
+                    content.Controls.Add(pathLabel);
+                }
+            }
+        }
+        else if (flows.Count > 0) {
             var journey = new FlowLayoutPanel { AutoSize = true, Padding = new Padding(14, 6, 0, 2),
                 Margin = new Padding(0, 0, 0, 16) };
             for (int i = 0; i < flows.Count; i++) {

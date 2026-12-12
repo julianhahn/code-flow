@@ -278,11 +278,16 @@ sealed partial class ReviewWindow
         flowPicker.SelectedIndex = Math.Max(0, flowPicker.Items.IndexOf(current));
         flowPicker.Enabled = flowStarts.Count != 0;
         generateDiagrams.Visible = generationTimer.Enabled || (fileCount > 0 && flowStarts.Count == 0);
+        var overview = Value(data, "overview") as Dictionary<string, object>;
+        int total = overview == null ? 0 : ArrayField(overview, "flows").Length;
+        bool partial = total > flowStarts.Count && flowStarts.Count > 0;
         flowNumber.Text = flowStarts.Count == 0 ? "Diff map" :
-            "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowPicker.Items.Count;
-        bool multipleFlows = !showingFolderMap && flowStarts.Count > 1;
+            "Flow " + (flowPicker.SelectedIndex + 1) + " of " + flowPicker.Items.Count +
+            (partial ? " ready · " + total + " planned" : "");
+        bool multipleFlows = !showingFolderMap && (flowStarts.Count > 1 || partial);
         flowNumber.Visible = nextFlow.Visible = multipleFlows;
-        flowControls.ColumnStyles[0].Width = multipleFlows ? 84 : 0;
+        flowControls.ColumnStyles[0].Width = multipleFlows ? (partial ?
+            TextRenderer.MeasureText(flowNumber.Text, flowNumber.Font).Width + 10 : 84) : 0;
         flowControls.ColumnStyles[2].Width = multipleFlows ? 112 : 0;
         nextFlow.Enabled = flowPicker.SelectedIndex + 1 < flowPicker.Items.Count;
         folderAction.Text = showingFolderMap ? "Back to flow" : "Back to folders";

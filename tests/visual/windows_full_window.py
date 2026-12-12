@@ -16,7 +16,7 @@ from desktop_service import prepare, seed_diagram
 from windows_progressive import capture as capture_progressive
 
 
-def capture(package, output):
+def capture(package, output, storybook):
     with tempfile.TemporaryDirectory(prefix="code-flow-full-window-") as name:
         workspace = Path(name)
         env = prepare(workspace)
@@ -108,6 +108,11 @@ def capture(package, output):
         )
 
         capture_progressive(workspace, output / "progressive")
+        subprocess.run([
+            sys.executable, str(Path(__file__).with_name("return_lanes.py")),
+            str(output / "return-lanes"), "--storybook", str(storybook),
+            "--dll", str(workspace / "code-flow-map.dll"),
+        ], check=True, timeout=60)
 
 
 def check_review_colors(storybook, native):
@@ -218,7 +223,7 @@ if __name__ == "__main__":
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=True)
     if args.package:
-        capture(args.package, args.output)
+        capture(args.package, args.output, args.storybook)
         resize = os.environ.get("CODE_FLOW_CAPTURE_RESIZE_ONLY")
         if resize:
             count = 83 if resize == "presented" else 52

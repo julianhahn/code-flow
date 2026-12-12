@@ -1,3 +1,4 @@
+import goalFlows from "./review-goals.fixture.json";
 import lanes from "./return-lanes.fixture.json";
 import stackEntries from "./review-stack.fixture.json";
 import inboxEntries from "./review-inbox.fixture.json";
@@ -647,4 +648,18 @@ export function returnLanes(zoom = 1) {
   const frame = node("div", "lane-frame", view);
   Object.assign(frame.style, {width: lanes.width + "px", height: lanes.height + "px"});
   return frame;
+}
+
+export function reviewGoals(expanded = false) {
+  const view = node("section", "review-goals",
+    node("strong", "", "Flows you’ll review"),
+    body(goalFlows.filter(f => f.ready).length + " of " + goalFlows.length + " flows ready"));
+  for (const goal of new Set(goalFlows.map(f => f.goal))) {
+    const flows = goalFlows.filter(f => f.goal === goal);
+    const group = node("details", "", node("summary", "", goal + "  ·  " + flows.length +
+      (flows.length === 1 ? " flow" : " flows")), ...flows.map(f => body(f.title + (f.ready ? "" : "  ·  Pending"))));
+    group.open = expanded && goal === goalFlows[0].goal;
+    view.append(group);
+  }
+  return view;
 }

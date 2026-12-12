@@ -471,3 +471,10 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .return-wire::before { content:""; position:absolute; top:-5px; width:7px; height:7px;
   transform:rotate(45deg); border:solid currentColor; border-width:0 0 2px 2px; color:var(--cf-returnEdge); }
 .return-wire span { position:absolute; left:54px; top:-10px; white-space:nowrap; color:var(--cf-returnEdge); font:13px/18px "Segoe UI",sans-serif; }
+
+.review-goals { max-width:860px; margin:32px auto; }
+.review-goals strong { font-size:25px; }
+.review-goals details { border-top:1px solid var(--cf-line); padding:12px 0; }
+.review-goals summary { cursor:pointer; font-size:17px; font-weight:600; }
+.review-goals p { margin:8px 0 14px; color:var(--cf-muted); }
+.review-goals details p { margin:10px 0 0 24px; }
