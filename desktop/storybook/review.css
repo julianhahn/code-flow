@@ -495,3 +495,12 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .goal-row .goal-link, .goal-row .pending-goal { background:none; border:none; font-size:17px; font-weight:600; text-align:left; padding:0; }
 .goal-row details[open] { grid-column:1 / -1; }
 .overview-notes { padding-left:18px; color:var(--cf-muted); line-height:1.6; }
+
+/* Keep input and attached context available while findings scroll vertically. */
+.full-review .review-workspace { grid-template-rows:minmax(0, 1fr); }
+.full-review .sidebar, .full-review .sidebar-body { min-height:0; }
+.full-review .sidebar-body:has(.composer) { gap:8px; }
+.full-review .sidebar-body:has(.composer) > .bar:first-child button { white-space:nowrap; }
+.full-review .sidebar-body .composer { flex:none; }
+.full-review .sidebar-body .review-findings { min-height:0; overflow-y:auto; align-content:start; grid-auto-rows:max-content; }
+.full-review .sidebar-body .review-findings > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }

@@ -78,7 +78,7 @@ sealed partial class ReviewWindow
             if (chatText.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, chatText));
         }), 1, 0);
         var settings = new Label { Text = "Model / effort · checked when sending",
-            Dock = DockStyle.Fill, Font = ReviewStyle.Mono, ForeColor = ReviewStyle.Muted };
+            Dock = DockStyle.Fill, Font = ReviewStyle.Body, ForeColor = ReviewStyle.Muted };
         head.Controls.Add(settings, 0, 1);
         head.SetColumnSpan(settings, 2);
         chatContext.Dock = DockStyle.Fill;
@@ -102,10 +102,16 @@ sealed partial class ReviewWindow
         actions.Controls.Add(stopChat);
         chat.Controls.Add(actions);
         sidebarContent.Controls.Add(sidebarView);
-        conversation.Resize += (sender, e) => {
-            foreach (Control row in conversation.Controls)
-                if (row != reviewFindings) row.Width = Math.Max(40, conversation.ClientSize.Width - 25);
-            SizeReviewFindings();
+        conversation.SizeChanged += (sender, e) => {
+            // Reserve the vertical scrollbar once, even while the old horizontal
+            // scroll range is being discarded after a change of window width.
+            conversation.SuspendLayout();
+            try {
+                foreach (Control row in conversation.Controls)
+                    if (row != reviewFindings) row.Width = ChatRowWidth(row);
+                SizeReviewFindings();
+            } finally { conversation.ResumeLayout(true); }
+            conversation.PerformLayout();
         };
     }
 
@@ -162,12 +168,18 @@ sealed partial class ReviewWindow
         RepaintSidebarLayout();
     }
 
+    int ChatRowWidth(Control row)
+    {
+        return Math.Max(40, conversation.Width - SystemInformation.VerticalScrollBarWidth -
+            conversation.Padding.Horizontal - row.Margin.Horizontal - 2);
+    }
+
     void AppendMessage(string who, string text, bool reveal = true, object[] blocks = null)
     {
         if (text.Length == 0) return;
         chatText.Add(who + "\n" + text + "\n");
         var card = new ReviewMessage(who, text, blocks);
-        card.Width = Math.Max(40, conversation.ClientSize.Width - (who == "You" ? 37 : 25));
+        card.Width = ChatRowWidth(card);
         conversation.Controls.Add(card);
         if (reveal) conversation.ScrollControlIntoView(card.Controls[0]);
     }

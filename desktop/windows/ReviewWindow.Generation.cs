@@ -195,7 +195,7 @@ sealed partial class ReviewWindow
     void SizeReviewFindings()
     {
         if (reviewFindings == null || reviewFindings.IsDisposed) return;
-        int width = Math.Max(40, conversation.ClientSize.Width - 25);
+        int width = ChatRowWidth(reviewFindings);
         var bounds = new System.Drawing.Size(width, 0);
         if (reviewFindings.MaximumSize != bounds) reviewFindings.MaximumSize = bounds;
         reviewFindings.SuspendLayout();

@@ -15,7 +15,7 @@
 
 - Use the active theme across the header. Code Flow returns home. Keep the source picker, bounded input and Open or Refresh together, with Sidebar, Light mode and Help aligned on the right. Center the header with the inbox and use the workspace width during review.
 
-In Chat, wrap the complete finding title at the available width. Keep the entire linked title keyboard accessible. Explain recognized priority prefixes in plain language (P0 critical, P1 high, P2 medium, P3 low). Keep the original marker beside the label. Never infer a missing priority. Keep unmapped findings readable without a jump action. Selecting a finding brings its priority, title and explanation into view together where space permits. Mark the current target until navigation leaves it. Verify narrow and widened panes in both themes.
+In Chat, wrap the complete finding title at the available width. Keep the entire linked title keyboard accessible. Explain recognized priority prefixes in plain language (P0 critical, P1 high, P2 medium, P3 low). Keep the original marker beside the label. Never infer a missing priority. Keep unmapped findings readable without a jump action. Selecting a finding brings its priority, title and explanation into view together where space permits. Mark the current target until navigation leaves it. Keep the composer visible as the pane narrows. Scroll findings vertically, with no horizontal scrolling to read the report. Keep the model status and attached context readable. Verify narrow and widened panes in both themes, including a 1280 by 760 laptop window.
 
 ## Verification
 

@@ -469,6 +469,12 @@ sealed partial class ReviewWindow
                 var fullSize = ClientSize;
                 ClientSize = new Size(1280, 760);
                 CaptureWindow("long-explanation-laptop");
+                if (conversation.HorizontalScroll.Visible || reviewFindings.Right > conversation.ClientSize.Width ||
+                    !question.Visible || question.Bottom > chat.ClientSize.Height)
+                    throw new InvalidOperationException("Chat overflow at laptop width. Viewport " +
+                        conversation.ClientSize + ", scroll " + conversation.DisplayRectangle + ", report " +
+                        reviewFindings.Bounds + ", children " + string.Join(", ", conversation.Controls
+                            .Cast<Control>().Select(c => c.GetType().Name + c.Bounds)));
                 if (flowNotice.Height < flowNotice.GetPreferredSize(new Size(flowNotice.Width, 0)).Height ||
                     flowNotice.Width > noticeViewport.ClientSize.Width || noticeViewport.VerticalScroll.Visible)
                     throw new InvalidOperationException("The explanation was clipped after resizing.");

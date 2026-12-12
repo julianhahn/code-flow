@@ -40,6 +40,16 @@ try {
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
+    if (story.id.endsWith("long-explanation-laptop") || story.id.includes("--window-fixture-long-finding")) {
+      const clipped = await component.locator(".sidebar").evaluate(sidebar => {
+        const input = sidebar.querySelector(".composer").getBoundingClientRect();
+        const report = sidebar.querySelector(".review-findings");
+        return input.bottom > window.innerHeight || report.clientHeight < 90 ||
+          report.scrollWidth > report.clientWidth + 1 ||
+          Array.from(report.children).some(child => child.scrollHeight > child.clientHeight + 1);
+      });
+      if (clipped) throw new Error(story.id + " lost Chat controls or overflows horizontally");
+    }
     if (story.id === "code-flow-review--window-fixture-review") {
       const rendered = await component.locator(".line-source").allTextContents();
       const expected = fixture.rows.filter(row => row.kind !== "heading" && row.kind !== "metadata").map(row => row.text);
