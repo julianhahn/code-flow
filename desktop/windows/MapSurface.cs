@@ -24,6 +24,7 @@ sealed class MapSurface : Control
     [DllImport(Library)] static extern void cf_map_reset_camera(IntPtr window, float zoom);
     [DllImport(Library)] static extern void cf_map_select_evidence(IntPtr window, int id, int marked);
     [DllImport(Library)] static extern void cf_map_evidence_header(IntPtr window, float x, float y, int count, int lines, int covered);
+    [DllImport(Library)] static extern float cf_map_space_columns(IntPtr window);
     [DllImport(Library)] static extern float cf_map_height(IntPtr window, int id);
     [DllImport(Library)] static extern void cf_map_place(IntPtr window, int id, float x, float y);
     [DllImport(Library)] static extern void cf_map_approve(IntPtr window, int id, int value);
@@ -228,6 +229,7 @@ sealed class MapSurface : Control
                 evidenceTop += height + 12;
             }
             foreach (var edge in edges) cf_map_route(Handle, edge.From, edge.To, edge.Kind, edge.Anchor, edge.Caption);
+            evidenceStart += cf_map_space_columns(Handle);
         }
         foreach (var card in cards)
             cf_map_approve(Handle, card.Id, card.Approved ? 1 : 0);

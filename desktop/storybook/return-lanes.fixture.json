@@ -1,5 +1,10 @@
 {
   "width": 720, "height": 690,
+  "neighbor": {
+    "title": "Prepare the next document", "path": "prepare.ts",
+    "steps": ["Read the new terms.", "Apply the stored rate.", "Save the draft."],
+    "width": 1100, "left": 482, "reservedLeft": 678
+  },
   "cards": [
     {"title": "Set the document rules", "path": "document.ts", "steps": ["Check the document type.", "Read the saved terms.", "Apply the rules."]},
     {"title": "Check eligibility", "path": "eligibility.ts", "steps": ["Check which deductions are allowed."], "caption": "Return eligible deductions"},

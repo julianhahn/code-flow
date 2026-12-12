@@ -14,4 +14,4 @@ Reserve space for cards and measured text before routing. Give overlapping retur
 
 ## Verification
 
-Run the [shared return fixture](../../tests/visual/return_lanes.py) in both themes from 100% to 85%. Check distinct ports, rails and captions. Also inspect long captions, dense graphs and narrow windows. Three returns alone cannot establish general collision freedom.
+Run the [shared return fixture](../../tests/visual/return_lanes.py) in both themes from 100% to 85%. Check distinct ports, rails and captions. Also inspect long captions, dense graphs and narrow windows. Test the same three returns with another column starting only 72 units from the target. Reserve the actual caption width plus rails and padding before drawing the next column or file cards. Unrelated columns keep their original spacing. Compare the label ink with the isolated case at every tested scale. These cases do not establish general collision freedom.

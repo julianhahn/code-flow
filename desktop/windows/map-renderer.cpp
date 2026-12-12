@@ -10,6 +10,7 @@
 #include <dxgi1_2.h>
 #include <limits>
 #include <memory>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -88,6 +89,9 @@ struct Edge {
     int kind = 0, anchor = -1;
     Layout caption;
     int return_lane = 0, return_count = 1;
+    float caption_inset() const {
+        return return_count > 1 ? 24 + return_count * 10 : 24 + (anchor < 0 ? 0 : (anchor % 5) * 5);
+    }
 };
 
 bool contains(D2D1_RECT_F rect, float x, float y) {
@@ -529,7 +533,7 @@ struct Renderer {
             const float end = target.top + (count > 1 ? 30.f : 34.f) + (count - 1 - lane) * pitch;
             const float rail = std::max(a, b) + (count > 1 ? 20 + lane * 10 : 15 + (edge.anchor < 0 ? 0 : (edge.anchor % 5) * 5));
             points = {Point2F(a, y), Point2F(rail, y), Point2F(rail, end), Point2F(b, end)};
-            caption = count > 1 ? Point2F(b + 24 + count * 10, end - 9) : Point2F(b + 5, end - 19);
+            caption = Point2F(b + edge.caption_inset(), end - 9);
         }
         if (returning && !dashed)
             factory->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
@@ -980,6 +984,42 @@ void cf_map_approve(HWND window, int id, int value) {
     if (auto renderer = get(window); renderer && renderer->by_id.count(id)) {
         renderer->cards[renderer->by_id.at(id)].approved = value != 0;
     }
+}
+
+float cf_map_space_columns(HWND window) {
+    auto renderer = get(window);
+    if (!renderer) return 0;
+    // Keep unlabelled columns compact. Expand only the gutters that actually
+    // contain captions, before focus, camera fitting, rendering and hit tests.
+    struct Column { float required = 0, shift = 0; };
+    std::map<float, Column> columns;
+    for (const auto &card : renderer->cards) columns.try_emplace(card.x);
+    for (const auto &edge : renderer->edges) {
+        if (!edge.caption.text) continue;
+        const auto &from = renderer->cards[renderer->by_id.at(edge.from)];
+        const auto &to = renderer->cards[renderer->by_id.at(edge.to)];
+        const bool side = edge.kind >= 2 && std::abs(from.y - to.y) < 70;
+        if (!side && from.y < to.y) continue;
+        DWRITE_TEXT_METRICS metrics{};
+        if (FAILED(edge.caption.text->GetMetrics(&metrics)) || metrics.width <= 0) continue;
+        const float width = std::min(metrics.width, edge.caption.text->GetMaxWidth());
+        const float inset = side ? 8.f : edge.caption_inset();
+        auto &column = columns[side ? std::min(from.x, to.x) : to.x];
+        column.required = std::max(column.required, design::cardWidth + inset + std::ceil(width) + 12.f);
+    }
+    float shift = 0, next = 0;
+    for (auto &[x, column] : columns) {
+        shift = std::max(shift, next - x);
+        column.shift = shift;
+        next = x + shift + column.required;
+    }
+    float evidence_shift = 0;
+    for (auto &card : renderer->cards) {
+        const float amount = columns.at(card.x).shift;
+        if (card.evidence) evidence_shift = amount;
+        card.x += amount;
+    }
+    return evidence_shift;
 }
 
 void cf_map_connect(HWND window, int from, int to) {

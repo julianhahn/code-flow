@@ -640,9 +640,10 @@ export function fixtureFlowPreview(state = "setup") {
   return reviewOverlay(content);
 }
 
-export function returnLanes(zoom = 1) {
+export function returnLanes(zoom = 1, dense = false) {
+  const width = dense ? lanes.neighbor.width : lanes.width;
   const view = node("div", "return-lanes");
-  Object.assign(view.style, {width: lanes.width + "px", height: lanes.height + "px"});
+  Object.assign(view.style, {width: width + "px", height: lanes.height + "px"});
   lanes.cards.forEach((card, i) => {
     const placed = node("div", "placed", mapCard({...card, activeStep: 0}, !i));
     Object.assign(placed.style, {left: "20px", top: lanes.tops[i] + "px"});
@@ -654,10 +655,15 @@ export function returnLanes(zoom = 1) {
       height: lanes.tops[i] + 32 - top + "px"});
     view.append(wire);
   });
+  if (dense) {
+    const next = node("div", "placed", mapCard(lanes.neighbor));
+    Object.assign(next.style, {left: lanes.neighbor.reservedLeft + "px", top: lanes.tops[0] + "px"});
+    view.append(next);
+  }
   view.style.transformOrigin = "top left";
   view.style.transform = "scale(" + zoom + ")";
   const frame = node("div", "lane-frame", view);
-  Object.assign(frame.style, {width: lanes.width + "px", height: lanes.height + "px"});
+  Object.assign(frame.style, {width: width + "px", height: lanes.height + "px"});
   return frame;
 }
 

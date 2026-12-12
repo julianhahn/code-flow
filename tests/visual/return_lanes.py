@@ -14,14 +14,13 @@ from PIL import Image, ImageColor
 STORIES = Path(__file__).resolve().parents[2] / "desktop/storybook"
 CASE = json.loads((STORIES / "return-lanes.fixture.json").read_text())
 TOKENS = json.loads((STORIES / "tokens.json").read_text())
-SIZE = CASE["width"], CASE["height"]
 
 
-def render(dll, directory, dark):
+def render(dll, directory, dark, size, neighbor):
     # Isolated test surface. Never attach to a user's review or touch its state.
     user = ct.windll.user32
     user.CreateWindowExW.restype = ct.c_void_p
-    handle = user.CreateWindowExW(0, "STATIC", "", 0x80000000, 0, 0, *SIZE, None, None, None, None)
+    handle = user.CreateWindowExW(0, "STATIC", "", 0x80000000, 0, 0, *size, None, None, None, None)
     if not handle:
         raise ct.WinError()
     window = ct.c_void_p(handle)
@@ -35,6 +34,14 @@ def render(dll, directory, dark):
                 raise RuntimeError(f"Unable to create card {i}")
             if i:
                 dll.cf_map_route(window, i, 0, 1, -1, card["caption"])
+        if neighbor:
+            card = CASE["neighbor"]
+            if not dll.cf_map_add_card(window, 99, ct.c_float(card["left"]), ct.c_float(CASE["tops"][0]),
+                                       card["title"], card["path"], "\n".join(card["steps"]), 0, 0, 0):
+                raise RuntimeError("Unable to create the adjacent column")
+        if hasattr(dll, "cf_map_space_columns"):
+            dll.cf_map_space_columns.restype = ct.c_float
+            dll.cf_map_space_columns(window)
         for n in range(16):
             path = directory / f"{n:02}.bmp"
             dll.cf_map_reset_camera(window, ct.c_float((100 - n) / 100))
@@ -44,12 +51,12 @@ def render(dll, directory, dark):
         user.DestroyWindow(window)
 
 
-def measure(image, dark, zoom):
-    if image.size != SIZE:
-        raise ValueError(f"Wrong viewport {image.size}, expected {SIZE}")
+def measure(image, dark, zoom, size):
+    if image.size != size:
+        raise ValueError(f"Wrong viewport {image.size}, expected {size}")
     # Exclude the card and thin vertical wires. Count separated rows of text ink.
     x = 20 + TOKENS["cardWidth"]
-    region = image.crop(tuple(round(v * zoom) for v in (x + 46, 10, SIZE[0], CASE["tops"][1])))
+    region = image.crop(tuple(round(v * zoom) for v in (x + 46, 10, CASE["neighbor"]["reservedLeft"] - 4, CASE["tops"][1])))
     ink = ImageColor.getrgb((TOKENS["dark"] if dark else TOKENS)["returnEdge"])
     def bands(area, vertical, threshold, join, minimum):
         if vertical:
@@ -89,6 +96,13 @@ def rebuild(destination):
     subprocess.run(["node", "capture.mjs", str(destination.resolve())], cwd=STORIES, env=env, check=True)
 
 
+def caption_ink(image, dark, zoom):
+    color = ImageColor.getrgb((TOKENS["dark"] if dark else TOKENS)["returnEdge"])
+    area = image.crop(tuple(round(v * zoom) for v in (458, 24, 708, 150)))
+    return sum(count for count, pixel in area.getcolors(100000)
+               if max(abs(a - b) for a, b in zip(pixel, color)) < 65)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -104,30 +118,35 @@ def main():
     dll = ct.WinDLL(str(args.dll.resolve())) if args.dll else None
     results = {}
     expected = len(CASE["cards"]) - 1
-    for theme in ("light", "dark"):
-        dark = theme == "dark"
+    for theme in ("light", "dark", "neighbor-light", "neighbor-dark"):
+        dark = theme.endswith("dark")
+        neighbor = theme.startswith("neighbor")
+        size = (CASE["neighbor"]["width"] if neighbor else CASE["width"]), CASE["height"]
         frames = (args.native or args.output) / theme
         if dll:
             frames.mkdir()
-            render(dll, frames, dark)
+            render(dll, frames, dark, size, neighbor)
         for n in range(16):
             zoom = (100 - n) / 100
             key = f"{theme}-{100 - n}"
             with Image.open(frames / f"{n:02}.bmp") as image:
                 native = image.convert("RGB")
-            crop, metrics = measure(native, dark, zoom)
+            crop, metrics = measure(native, dark, zoom, size)
             passed = valid(metrics, expected)
-            result = {"native": metrics}
+            result = {"native": metrics, "ink": caption_ink(native, dark, zoom)}
+            if neighbor:
+                clean = results[key.removeprefix("neighbor-")]["ink"]
+                passed = passed and clean > 0 and result["ink"] >= clean * 0.97
             if n in (0, 15):
-                name = "return-lanes" + ("-default" if n else "") + ("-dark" if dark else "")
+                name = "return-lanes" + ("-neighbor" if neighbor else "") + ("-default" if n else "") + ("-dark" if dark else "")
                 with Image.open(reference / f"code-flow-review--{name}.png") as image:
                     story = image.convert("RGB")
-                detail, result["reference"] = measure(story, dark, zoom)
+                detail, result["reference"] = measure(story, dark, zoom, size)
                 passed = passed and valid(result["reference"], expected)
                 detail.save(args.output / f"{key}-reference-detail.png")
-                comparison = Image.new("RGB", (SIZE[0] * 2, SIZE[1]))
+                comparison = Image.new("RGB", (size[0] * 2, size[1]))
                 comparison.paste(story)
-                comparison.paste(native, (SIZE[0], 0))
+                comparison.paste(native, (size[0], 0))
                 comparison.save(args.output / f"{key}-comparison.png")
             if not passed or n in (0, 15):
                 crop.save(args.output / f"{key}-native-detail.png")

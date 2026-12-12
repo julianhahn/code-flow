@@ -143,3 +143,7 @@ export const WindowFixtureEvidenceAdvanced = story(() => ui.fixtureEvidenceAdvan
 export const WindowFixtureStreamingChat = story(() => ui.streamingChat());
 export const WindowFixtureChatScrolledUp = story(() => ui.streamingChat(true));
 export const WindowFixtureChatStopped = story(() => ui.streamingChat(false, true));
+export const ReturnLanesNeighbor = story(() => ui.returnLanes(1, true), false, true);
+export const ReturnLanesNeighborDark = story(() => ui.returnLanes(1, true), true, true);
+export const ReturnLanesNeighborDefault = story(() => ui.returnLanes(.85, true), false, true);
+export const ReturnLanesNeighborDefaultDark = story(() => ui.returnLanes(.85, true), true, true);

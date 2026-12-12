@@ -58,9 +58,9 @@ python tests/visual/return_lanes.py target/lanes/before --dll path/to/current/co
 python tests/visual/return_lanes.py target/lanes/after --dll path/to/candidate/code-flow-map.dll
 ```
 
-The runner rebuilds four Storybook references from the shared fixture and loads the renderer into a hidden test window. It records both themes at every integer zoom from 100% down to 85%. These videos replay sampled renderer output. They cannot establish live animation timing. Check the actual window and the progressive review recording separately.
+The runner rebuilds eight Storybook references from the shared fixture and loads the renderer into a hidden test window. It records both themes at every integer zoom from 100% down to 85%. These videos replay sampled renderer output. They cannot establish live animation timing. Check the actual window and the progressive review recording separately.
 
-Inspect the side-by-side PNGs, local crops and both MP4s. The report records the DLL hash and measured pixel bands. Each sampled frame must show three separate return captions, rails and arrow ports in the reserved areas. An incomplete run or any nonzero exit blocks sign-off. On failure, identify which measurement changed, correct the implementation and rerun in a new directory. Preserve the regression, component and agreed ADR. Never adjust thresholds merely to match the output.
+Inspect the side-by-side PNGs, local crops and all four MP4s. The report records the DLL hash and measured pixel bands. Each sampled frame must show three separate return captions, rails and arrow ports in the reserved areas. With a neighboring column present the captions must retain at least 97% of the isolated text ink at the same scale and theme. An incomplete run or any nonzero exit blocks sign-off. On failure, identify which measurement changed, correct the implementation and rerun in a new directory. Preserve the regression, component and agreed ADR. Never adjust thresholds merely to match the output.
 
 On macOS, Linux or Windows, replay a copied capture directory with the original references. The replay verifies the supplied frames only. Native macOS and Linux rendering require their own platform captures.
 

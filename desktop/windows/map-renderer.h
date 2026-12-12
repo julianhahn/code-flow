@@ -27,6 +27,8 @@ __declspec(dllexport) void cf_map_set_file_status(HWND window, int id, int statu
 __declspec(dllexport) void cf_map_reset_camera(HWND window, float zoom);
 __declspec(dllexport) void cf_map_select_evidence(HWND window, int id, int checked);
 __declspec(dllexport) void cf_map_evidence_header(HWND window, float x, float y, int count, int lines, int covered);
+// After all routes are known, move columns once and return the evidence header offset.
+__declspec(dllexport) float cf_map_space_columns(HWND window);
 __declspec(dllexport) float cf_map_height(HWND window, int id);
 __declspec(dllexport) void cf_map_place(HWND window, int id, float x, float y);
 __declspec(dllexport) void cf_map_approve(HWND window, int id, int value);
