@@ -1,0 +1,4 @@
+{
+  "title": "[P2] Keep the original draft when publishing fails after the reviewer has already confirmed the changes",
+  "detail": "The editor clears the draft before the worker confirms publication. If the connection drops, the reviewer loses the unsaved changes. Clear the draft only after the worker succeeds."
+}

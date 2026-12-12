@@ -133,3 +133,5 @@ export const WindowFixtureResumingFlows = story(() => ui.fixtureFlowGenerationSt
 export const WindowFixtureRecoveredOrder = story(() => ui.fixtureRecoveredOrder());
 export const WindowFixtureRecoveredOrderPrevious = story(() => ui.fixtureRecoveredOrder(true));
 export const WindowFixtureRestoredFindings = story(() => ui.fixtureLinkedFindings());
+export const WindowFixtureLongFinding = story(() => ui.fixtureLinkedFindings(false, true));
+export const WindowFixtureLongFindingDark = story(() => ui.fixtureLinkedFindings(false, true, true), true);

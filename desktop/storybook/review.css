@@ -478,3 +478,13 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .review-goals summary { cursor:pointer; font-size:17px; font-weight:600; }
 .review-goals p { margin:8px 0 14px; color:var(--cf-muted); }
 .review-goals details p { margin:10px 0 0 24px; }
+
+.review-findings { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.review-findings .finding-priority { color:var(--cf-muted); font-weight:600; }
+.review-findings .finding-link {
+  min-width:0; width:100%; height:auto; padding:8px 10px; white-space:normal;
+  overflow-wrap:anywhere; text-align:left; font-weight:700; line-height:1.35;
+  color:var(--cf-accent);
+}
+.review-findings .finding-link:focus-visible { outline:2px solid var(--cf-marker); }
+.review-findings .finding-link[aria-current="true"] { background:var(--cf-selected); border-color:var(--cf-accent); }

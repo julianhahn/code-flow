@@ -111,10 +111,35 @@ sealed partial class ReviewWindow
     void OpenFinding(int number)
     {
         SendReview(Request("open-review-finding", "finding", number), () => {
-            if (reviewFindings == null || reviewFindings.IsDisposed) return;
-            var target = reviewFindings.Controls.Cast<Control>().FirstOrDefault(c => Equals(c.Tag, number));
-            if (target != null) conversation.ScrollControlIntoView(target);
+            UpdateFindingFocus(number);
         });
+    }
+
+    void UpdateFindingFocus(int reveal = -1)
+    {
+        if (reviewFindings == null || reviewFindings.IsDisposed || reviewReport == null) return;
+        var findings = ArrayField(reviewReport, "findings");
+        var selected = index >= 0 && index < items.Count ? items[index] : null;
+        foreach (var link in reviewFindings.Controls.OfType<ReviewButton>()) {
+            int number = (int)link.Tag;
+            var target = Value((Dictionary<string, object>)findings[number], "target") as Dictionary<string, object>;
+            bool current = selected != null && target != null &&
+                Equals(Value(selected, "group"), Value(target, "flow")) &&
+                Equals(Value(selected, "node"), Value(target, "node")) &&
+                (Value(target, "step") == null || Equals(Value(target, "step"), Value(visualState, "step")));
+            if (current != link.CurrentFinding) {
+                link.CurrentFinding = current;
+                link.Invalidate();
+            }
+            if (number == reveal && current) {
+                int row = reviewFindings.Controls.IndexOf(link);
+                var previous = row > 0 ? reviewFindings.Controls[row - 1] : null;
+                int top = previous != null && previous.Name == "finding-priority" ? previous.Top : link.Top;
+                int offset = reviewFindings.Top - conversation.AutoScrollPosition.Y;
+                if (number > 0) offset += top - reviewFindings.Padding.Top;
+                conversation.AutoScrollPosition = new System.Drawing.Point(0, Math.Max(0, offset));
+            }
+        }
     }
 
     void ShowAutomaticFindings()
@@ -135,9 +160,24 @@ sealed partial class ReviewWindow
             int number = i;
             var finding = findings[i];
             var title = Field(finding, "title");
+            var priority = System.Text.RegularExpressions.Regex.Match(title,
+                @"^(?:\[P([0-3])\]|P([0-3])\b)\s*(?:[-:\u2013\u2014]\s*)?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (priority.Success && priority.Length < title.Length) {
+                int level = int.Parse(priority.Groups[1].Success ? priority.Groups[1].Value : priority.Groups[2].Value);
+                var names = new [] { "Critical", "High", "Medium", "Low" };
+                var label = OverviewText(names[level] + " priority · P" + level, ReviewStyle.Bold, "overview-muted", 5);
+                label.Name = "finding-priority";
+                panel.Controls.Add(label);
+                title = title.Substring(priority.Length);
+            }
             if (Value(finding, "target") != null) {
                 var jump = Button(title + " →", () => OpenFinding(number));
                 jump.Tag = number;
+                jump.AutoSize = false;
+                jump.Font = ReviewStyle.Bold;
+                jump.Margin = new Padding(0, 0, 0, 7);
+                jump.AccessibleName = Field(finding, "title");
+                ((ReviewButton)jump).FindingLink = true;
                 panel.Controls.Add(jump);
             } else {
                 panel.Controls.Add(OverviewText(title, ReviewStyle.Bold, "panel", 4));
@@ -150,6 +190,7 @@ sealed partial class ReviewWindow
         conversation.Controls.SetChildIndex(panel, 0);
         SizeReviewFindings();
         ReviewStyle.Apply(panel);
+        UpdateFindingFocus();
     }
     void SizeReviewFindings()
     {
@@ -157,10 +198,15 @@ sealed partial class ReviewWindow
         int width = Math.Max(40, conversation.ClientSize.Width - 25);
         var bounds = new System.Drawing.Size(width, 0);
         if (reviewFindings.MaximumSize != bounds) reviewFindings.MaximumSize = bounds;
-        foreach (Control row in reviewFindings.Controls) {
-            var limit = new System.Drawing.Size(Math.Max(35, width - 12), 0);
-            if (row.MaximumSize != limit) row.MaximumSize = limit;
-        }
+        reviewFindings.SuspendLayout();
+        try {
+            foreach (Control row in reviewFindings.Controls) {
+                var limit = new System.Drawing.Size(Math.Max(35, width - reviewFindings.Padding.Horizontal - row.Margin.Horizontal), 0);
+                if (row.MaximumSize != limit) row.MaximumSize = limit;
+                var link = row as ReviewButton;
+                if (link != null && link.FindingLink) link.FitFinding(limit.Width);
+            }
+        } finally { reviewFindings.ResumeLayout(true); }
     }
 
 }

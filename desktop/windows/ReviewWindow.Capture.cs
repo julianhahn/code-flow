@@ -108,6 +108,13 @@ sealed partial class ReviewWindow
                         Field(visualState, "path") != Field(items[index], "path"))
                         throw new InvalidOperationException("Saved finding missed its source: " + number);
                     CaptureWindow("saved-finding-" + number);
+                    var link = reviewFindings.Controls.OfType<Button>().Single(b => Equals(b.Tag, number));
+                    var detail = reviewFindings.Controls[reviewFindings.Controls.IndexOf(link) + 1];
+                    int top = reviewFindings.Top + link.Top;
+                    if (!((ReviewButton)link).CurrentFinding || (number == 0 && reviewFindings.Top < 0) ||
+                        top < 0 || (detail.Bottom - link.Top + 35 < conversation.ClientSize.Height &&
+                        reviewFindings.Top + detail.Bottom > conversation.ClientSize.Height))
+                        throw new InvalidOperationException("The selected finding detail was outside the sidebar: " + number);
                 });
             }
             checks.Enqueue(() => { if (!side.Panel2Collapsed) ToggleChat(); });
@@ -126,7 +133,7 @@ sealed partial class ReviewWindow
             timer.Tick += (sender, e) => {
                 if (DateTime.UtcNow > deadline) throw new TimeoutException("Saved review replay stalled.");
                 CaptureWindow("saved-frame-" + (frame++).ToString("D3"));
-                if (busy || frame % 2 == 0) return;
+                if (busy || frame % 2 == 0 || (pullRequestOverview.Visible && overviewTimer.Enabled)) return;
                 if (checks.Count > 0) { checks.Dequeue()(); return; }
                 timer.Dispose();
                 Close();
@@ -402,6 +409,29 @@ sealed partial class ReviewWindow
                 if (reviewReport == null || reviewFindings == null || generationTimer.Enabled)
                     throw new InvalidOperationException("Reopening a complete comparison must restore the review.");
                 CaptureWindow("restored-findings");
+                var firstFinding = (Dictionary<string, object>)ArrayField(reviewReport, "findings")[0];
+                var savedTitle = firstFinding["title"];
+                var savedDetail = firstFinding["detail"];
+                var longFinding = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(
+                    Path.Combine(Path.GetDirectoryName(inboxFixture), "finding.fixture.json")));
+                firstFinding["title"] = longFinding["title"];
+                firstFinding["detail"] = longFinding["detail"];
+                ShowAutomaticFindings();
+                ++reportRevision;
+                RenderMap(visualState);
+                CaptureWindow("long-finding");
+                lightMode.Checked = false;
+                CaptureWindow("long-finding-dark");
+                lightMode.Checked = true;
+                var longLink = reviewFindings.Controls.OfType<Button>().First();
+                if (longLink.Height < 48 || longLink.Right > conversation.ClientSize.Width ||
+                    !reviewFindings.Controls.OfType<Label>().Any(l => l.Text.Contains("Medium priority")))
+                    throw new InvalidOperationException("The long finding was clipped or its priority was unexplained.");
+                firstFinding["title"] = savedTitle;
+                firstFinding["detail"] = savedDetail;
+                ShowAutomaticFindings();
+                ++reportRevision;
+                RenderMap(visualState);
                 if (!surface.ClickFinding(0))
                     throw new InvalidOperationException("The saved map finding is missing after resume.");
                 stage = 11;

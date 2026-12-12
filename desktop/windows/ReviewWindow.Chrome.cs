@@ -260,7 +260,8 @@ sealed partial class ReviewWindow
         meter.Invalidate();
         int fileCount = items.Count(item => Field(item, "kind") == "file");
         revision.Text = fileCount + " files · " + merge + " → " + head + (showingFolderMap ? " · Diff map" : " · Flow diagrams");
-        files.Text = (flowStats == null ? fileCount : Convert.ToInt32(Value(flowStats, "files"))) + " files";
+        int visibleFiles = flowStats == null ? fileCount : Convert.ToInt32(Value(flowStats, "files"));
+        files.Text = visibleFiles + (visibleFiles == 1 ? " file" : " files");
         github.Visible = github.Enabled = Field(data, "pr").Length != 0;
         flowStarts.Clear();
         flowPicker.Items.Clear();

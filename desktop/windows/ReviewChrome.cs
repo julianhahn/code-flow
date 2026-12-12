@@ -81,6 +81,16 @@ sealed class ReviewButton : Button
     internal bool Primary { get; set; }
     internal bool Tab { get; set; }
     internal bool SelectedTab { get; set; }
+    internal bool FindingLink { get; set; }
+    internal bool CurrentFinding { get; set; }
+    const TextFormatFlags FindingFlags = TextFormatFlags.Left | TextFormatFlags.WordBreak |
+        TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl;
+
+    internal void FitFinding(int width)
+    {
+        var measured = TextRenderer.MeasureText(Text, Font, new Size(Math.Max(1, width - 20), int.MaxValue), FindingFlags);
+        Size = new Size(width, measured.Height + 18);
+    }
     bool hovered;
 
     internal ReviewButton()
@@ -94,7 +104,7 @@ sealed class ReviewButton : Button
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Color fill = Primary ? ReviewStyle.ActionColor : hovered && Enabled ? ReviewStyle.Selected : ReviewStyle.Panel;
+        Color fill = Primary ? ReviewStyle.ActionColor : (hovered && Enabled) || CurrentFinding ? ReviewStyle.Selected : ReviewStyle.Panel;
         Color ink = Primary ? Color.White : SelectedTab ? ReviewStyle.Accent : Enabled ? ReviewStyle.Ink : ReviewStyle.Muted;
         e.Graphics.Clear(Parent != null ? Parent.BackColor : ReviewStyle.Canvas);
         if (Equals(Tag, "home-link")) {
@@ -116,12 +126,15 @@ sealed class ReviewButton : Button
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         using (var shape = ReviewStyle.Outline(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), e.Graphics.DpiX / 16))
         using (var paint = new SolidBrush(fill))
-        using (var line = new Pen(Focused ? ReviewStyle.Marker : Primary ? ReviewStyle.ActionColor : ReviewStyle.Line))
+        using (var line = new Pen(Focused ? ReviewStyle.Marker : CurrentFinding ? ReviewStyle.Accent : Primary ? ReviewStyle.ActionColor : ReviewStyle.Line))
         {
             e.Graphics.FillPath(paint, shape);
             e.Graphics.DrawPath(line, shape);
         }
-        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ink,
+        if (FindingLink) {
+            var bounds = Rectangle.Inflate(ClientRectangle, -10, -8);
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, ReviewStyle.Accent, FindingFlags);
+        } else TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         if (Focused && ShowFocusCues)
             ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -4), ink, fill);

@@ -550,6 +550,7 @@ sealed partial class ReviewWindow : Form
             baseRef.Text = Field(data, "base");
         }
         index = Convert.ToInt32(Value(data, "selected"));
+        UpdateFindingFocus();
         RenderMap(data);
         status.Text = Field(data, "recent_warning");
         UpdateChrome(data);

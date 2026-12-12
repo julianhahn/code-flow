@@ -15,6 +15,8 @@
 
 - Use the active theme across the header. Code Flow returns home. Keep the source picker, bounded input and Open or Refresh together, with Sidebar, Light mode and Help aligned on the right. Center the header with the inbox and use the workspace width during review.
 
+In Chat, wrap the complete finding title at the available width. Keep the entire linked title keyboard accessible. Explain recognized priority prefixes in plain language (P0 critical, P1 high, P2 medium, P3 low). Keep the original marker beside the label. Never infer a missing priority. Keep unmapped findings readable without a jump action. Selecting a finding brings its priority, title and explanation into view together where space permits. Mark the current target until navigation leaves it. Verify narrow and widened panes in both themes.
+
 ## Verification
 
 Compare Window Fixture Review and Window Fixture Linked Findings with the native workspace. Record opening a linked finding, checking its selected line and surrounding source, opening Flow details, and toggling the sidebar. Verify the normal window opens maximized and the map toolbar matches the reference.

@@ -1,3 +1,4 @@
+import longFinding from "./finding.fixture.json";
 import goalFlows from "./review-goals.fixture.json";
 import lanes from "./return-lanes.fixture.json";
 import stackEntries from "./review-stack.fixture.json";
@@ -457,22 +458,25 @@ export function fixturePersonalPullRequests() {
   return view;
 }
 
-export function fixtureLinkedFindings(wide = false) {
-  const view = fixtureReview(true, wide);
+export function fixtureLinkedFindings(wide = false, long = false, dark = wide) {
+  const view = fixtureReview(true, dark);
   const workspace = view.querySelector(".review-workspace");
   if (wide) workspace.classList.add("wide-findings");
   const sidebar = view.querySelector(".sidebar");
   const source = view.querySelector(".status-bar .bar");
-  source.replaceWith(commands(false, wide, "42"));
+  source.replaceWith(commands(false, dark, "42"));
   const flow = view.querySelector(".flow-bar");
   const choices = picker("Flow", "Prepare the draft", "Confirm publication");
   choices.selectedIndex = 1;
   flow.querySelector("select").replaceWith(choices);
   flow.prepend(node("strong", "", "Flow 2 of 2"));
+  const fileCount = [...flow.querySelectorAll("button")].find(b => b.textContent.endsWith(" files"));
+  if (fileCount) fileCount.textContent = "1 file";
   view.querySelector(".publish-first").replaceChildren(mapCard({
     title: "Confirm publication", path: "publish.ts", activeStep: 0, steps: ["Apply the change"],
   }, true));
-  const finding = button("Keep the draft after failed publication. →", "map-finding");
+  const sample = long ? longFinding : {title: "Keep the draft after failed publication.", detail: "A failed publish can discard the draft."};
+  const finding = button(sample.title + " →", "map-finding");
   view.querySelector(".publish-first .card").append(finding);
   view.querySelector(".publish-second").remove();
   view.querySelector(".publish-connection").remove();
@@ -485,8 +489,11 @@ export function fixtureLinkedFindings(wide = false) {
   const context = sidebar.querySelector(".chat-reference");
   context.querySelector("code").textContent = "PR #42 · pkgs/docs-worker/src/publish.ts";
   context.after(node("section", "review-findings",
-    node("strong", "", "Automatic PR review"), button("Keep the draft after failed publication. →"),
-    body("A failed publish can discard the draft."), label("Reviewed fixture.")));
+    node("strong", "", "Automatic PR review"),
+    ...(long ? [node("span", "finding-priority", "Medium priority · P2")] : []),
+    button(sample.title.replace(/^\[P2\] /, "") + " →", "finding-link"),
+    body(sample.detail), label("Reviewed fixture.")));
+  view.querySelector(".finding-link").setAttribute("aria-current", "true");
   return view;
 }
 export function fixturePullRequestListState(state) {
@@ -673,6 +680,7 @@ export function fixtureRecoveredOrder(first = false) {
   const view = fixtureLinkedFindings();
   if (first) {
     const bar = view.querySelector(".flow-bar");
+    view.querySelector(".finding-link").removeAttribute("aria-current");
     bar.querySelector("select").selectedIndex = 0;
     bar.querySelector("strong").textContent = "Flow 1 of 2";
     view.querySelector(".publish-first").replaceChildren(mapCard({
