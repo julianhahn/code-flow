@@ -19,4 +19,4 @@ Authoring a whole PR as one FlowGen job caused long blocking waits. Relying on t
 
 ## Verification
 
-The [home and flow fixture](../../tests/visual/home.py) verifies the first explained flow opens while the second worker is still running. The [authoring tests](../../src/backend/authored.rs) cover retaining complete explanations when a response is truncated. When investigating latency, distinguish end-to-end wait from checkout, evidence collection, model time, and validation.
+The [desktop job fixture](../../tests/desktop_jobs.py) checks progressive publication and review gating. Measure the first wait under [0010](0010-performance-budgets.md) and test restart under [0011](0011-review-recovery.md).

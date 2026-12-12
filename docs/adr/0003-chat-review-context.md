@@ -18,6 +18,4 @@ The diagram and source inspector maintain separate selections. Reading only the 
 
 ## Verification
 
-The [home and flow fixture](../../tests/visual/home.py) selects diff text from the inspector, sends a question, and checks that the end of the streamed reply comes into view. The [Pi fixture](../../tests/visual/commands/pi) checks that the outgoing request contains the selected source file, line, and text.
-
-The [source context fixture](../../tests/visual/source_context.py) exercises the wider pinned excerpt and the switch back to the full diff.
+Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client.

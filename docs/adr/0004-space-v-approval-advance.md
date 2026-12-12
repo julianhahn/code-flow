@@ -14,4 +14,4 @@ Space and V approve the current item and advance in Right Arrow order once the m
 
 ## Verification
 
-The [flow shortcut fixture](../../tests/visual/review_shortcuts.py) checks that Space and V both advance after approval, and that undo stays on the same box.
+The [service fixture](../../tests/desktop_service.py) checks approval and undo. Exercise Space and V separately in the native client, including the final item and focused text fields.

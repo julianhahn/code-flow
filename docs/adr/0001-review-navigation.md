@@ -26,6 +26,4 @@ Open detailed flow diagrams at 85% zoom to leave room for nearby boxes. Keep the
 
 ## Verification
 
-The [flow shortcut fixture](../../tests/visual/review_shortcuts.py) checks call and step order, approve-and-advance, transitions through file cards and flows, and Enter in Chat. The [folder navigation fixture](../../tests/visual/navigation.py) checks selection, panning, and Viewed advancement with Space.
-
-The [flow camera fixture](../../tests/visual/flow_camera.py) checks that stepping into a tall box reveals its title with the source inspector open.
+The [service tests](../../tests/desktop_service.py) check item and step order. The [folder navigation fixture](../../tests/visual/navigation.py) covers folder movement. Verify real key bindings, Chat input focus and tall-box camera positioning separately in the client.
