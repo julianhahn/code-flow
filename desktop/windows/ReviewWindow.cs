@@ -702,6 +702,12 @@ sealed partial class ReviewWindow : Form
     [STAThread]
     static void Main(string[] args)
     {
+        if (args.Contains("--desktop-launch")) {
+            string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "environment.json");
+            var settings = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(File.ReadAllText(path));
+            foreach (var setting in settings)
+                Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+        }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         int capture = Array.IndexOf(args, "--capture-review");

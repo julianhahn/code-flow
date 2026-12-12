@@ -6,6 +6,8 @@
 
 ## Decision
 
+- The Windows Start shortcut for the native client targets the review executable directly. The client restores the installer environment on desktop launch. Verify the running taskbar button against the Windows taskbar icon story after a restart. Matching executable and window icons alone missed the generic taskbar icon.
+
 - Before native implementation, update Storybook for any UI change and check the affected screens, components, and states. Record changed decisions in the ADRs and reconcile conflicting guidance first.
 
 - Storybook is the reference for page structure, component states, visual hierarchy, labels, and responsive layout. Its stories use shared, offline fixtures. Native clients implement those designs with platform controls and platform typography, focus, accessibility, and window conventions.

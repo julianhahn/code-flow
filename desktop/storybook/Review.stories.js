@@ -1,3 +1,4 @@
+import appIcon from "../../code-flow.svg";
 import * as ui from "./components.js";
 
 export default { title: "Code Flow/Review", tags: ["visual"] };
@@ -149,3 +150,11 @@ export const ReturnLanesNeighbor = story(() => ui.returnLanes(1, true), false, t
 export const ReturnLanesNeighborDark = story(() => ui.returnLanes(1, true), true, true);
 export const ReturnLanesNeighborDefault = story(() => ui.returnLanes(.85, true), false, true);
 export const ReturnLanesNeighborDefaultDark = story(() => ui.returnLanes(.85, true), true, true);
+
+export const WindowsTaskbarIcon = story(() => {
+  const tile = document.createElement("div");
+  tile.className = "capture-map";
+  tile.style.cssText = "width:48px;height:48px;display:grid;place-items:center;background:#edf1f5";
+  tile.append(Object.assign(new Image(24, 24), {src: appIcon, alt: "Code Flow"}));
+  return tile;
+});

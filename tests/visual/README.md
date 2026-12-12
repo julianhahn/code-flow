@@ -86,3 +86,7 @@ The full-window check runs `python tests/visual/windows_chat.py <payload> <new-o
 For Windows software-only captures set `CODE_FLOW_TEST_WARP=1` in the test process. This skips the hardware device attempt. Check folder navigation through Down, Right, the bottom boundary and Left in the folder-frame recording.
 
 Set `CODE_FLOW_LEFT_MONITOR=1` for a Windows launch on the leftmost monitor. Normal capture windows are transparent in that mode. Presented resize tests require an interactive display.
+
+### Windows taskbar
+
+At 100% desktop scale, launch Code Flow from the installed Start shortcut. Capture the running button including the full 48px taskbar height, without adjacent buttons. Run `python tests/visual/taskbar_icon.py <storybook>/code-flow-review--windows-taskbar-icon.png <button.png>` before and after a restart. A successful WM_GETICON check alone does not establish shell parity.

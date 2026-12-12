@@ -67,9 +67,14 @@ try {
     $programs = [Environment]::GetFolderPath('Programs')
     $shortcut = Join-Path $programs "$Name.lnk"
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-    $link.TargetPath = (Get-Command powershell.exe).Source
     $link.WorkingDirectory = (Resolve-Path -LiteralPath $Destination).Path
-    $link.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$cfg = Get-Content -Raw -Encoding UTF8 -LiteralPath .\environment.json | ConvertFrom-Json; foreach ($p in $cfg.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name,$p.Value) }; $exe = if (Test-Path -LiteralPath .\code-flow-winforms.exe) { ''.\code-flow-winforms.exe'' } else { ''.\code-flow.exe'' }; Start-Process -FilePath $exe"'
+    if (Test-Path -LiteralPath $desktopClient -PathType Leaf) {
+        $link.TargetPath = Join-Path $Destination 'code-flow-winforms.exe'
+        $link.Arguments = '--desktop-launch'
+    } else {
+        $link.TargetPath = (Get-Command powershell.exe).Source
+        $link.Arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -Command "$cfg = Get-Content -Raw -Encoding UTF8 -LiteralPath .\environment.json | ConvertFrom-Json; foreach ($p in $cfg.PSObject.Properties) { [Environment]::SetEnvironmentVariable($p.Name,$p.Value) }; Start-Process -FilePath .\code-flow.exe"'
+    }
     $link.Description = 'Review pull requests by architectural flow'
     $iconExecutable = if (Test-Path -LiteralPath $desktopClient -PathType Leaf) { 'code-flow-winforms.exe' } else { 'code-flow.exe' }
     $link.IconLocation = (Join-Path $Destination $iconExecutable) + ',0'
