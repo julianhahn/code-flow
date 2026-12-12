@@ -16,6 +16,8 @@ The diagram and source inspector maintain separate selections. Reading only the 
 - Follow streamed replies while the reviewer is at the bottom. Scrolling up pauses following. Sending a question returns to the latest messages.
 - Run the automatic PR review separately from reviewer questions. Its report uses the pinned PR diff and has its own saved result. Opening the report or running it in the background leaves the review selection available to manual Chat.
 
+- Run the agent turn in the background. Keep review navigation available while it streams. Display the reported model and effort when available. Allow one turn at a time and keep Stop available. Stopping retains partial text marked incomplete and immediately permits another question once the adapter exits. A late reply belongs only to its original comparison. Restore saved messages with their original file and selected lines. Never reuse a previous highlight after navigating to another box.
+
 ## Verification
 
 Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client.

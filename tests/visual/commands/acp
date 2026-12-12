@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Read-only ACP fixture. The harness controls delivery instead of relying on wall time."""
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+root = Path(os.environ["HOME"])
+turn = json.loads(Path(os.environ["CODE_FLOW_CHAT_FIXTURE"]).read_text(encoding="utf-8"))
+
+
+def send(**fields):
+    print(json.dumps({"jsonrpc": "2.0", **fields}), flush=True)
+
+
+def chunk(text):
+    send(method="session/update", params={"sessionId": "fixture", "update": {
+        "sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}})
+
+
+def wait(name):
+    for _ in range(600):
+        if (root / name).exists():
+            return
+        time.sleep(.025)
+    raise RuntimeError("Chat gate timed out " + name)
+
+
+for line in sys.stdin:
+    call = json.loads(line)
+    op = call["method"]
+    if op == "initialize":
+        result = {"protocolVersion": 1, "agentCapabilities": {}}
+    elif op == "session/new":
+        result = {"sessionId": "fixture", "modes": {"currentModeId": "read-only"},
+                  "configOptions": [{"id": "model", "currentValue": turn["model"]},
+                                    {"id": "thought_level", "currentValue": turn["effort"]}]}
+    elif op == "session/prompt":
+        prompt = call["params"]["prompt"][0]["text"]
+        (root / "chat-prompt").write_text(prompt, encoding="utf-8")
+        chunk(turn["first"])
+        wait("more")
+        chunk(("\n\n" + turn["detail"]) * 14)
+        wait("bottom")
+        chunk(("\n\n" + turn["detail"]) * 4)
+        wait("finish")
+        chunk("\n\n" + turn["last"])
+        result = {"stopReason": "end_turn"}
+    else:
+        raise RuntimeError(op)
+    send(id=call["id"], result=result)

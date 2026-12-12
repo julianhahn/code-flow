@@ -1,3 +1,4 @@
+import chatTurn from "./streaming-chat.fixture.json";
 import longOverview from "./long-overview.fixture.json";
 import longFinding from "./finding.fixture.json";
 import goalFlows from "./review-goals.fixture.json";
@@ -736,5 +737,28 @@ export function fixtureEvidenceAdvance(advanced) {
   const start = publishing.rows.findIndex(row => row.kind === "heading" && row.text === file.path);
   const target = publishing.rows.findIndex((row, i) => i > start && ["deleted","inserted"].includes(row.kind));
   view.querySelector(".diff").replaceChildren(...fixtureDiff(publishing.rows, publishing.syntax, target));
+  return view;
+}
+
+export function streamingChat(scrolled = false, stopped = false) {
+  const view = fixtureReview(true);
+  view.querySelector(".publish-first .check").checked = false;
+  view.querySelector(".publish-first .card").classList.remove("checked");
+  view.querySelector(".progress").replaceWith(progress(0, 2));
+  view.querySelector(".review-footer button:last-child").textContent = "Approve box";
+  const pane = view.querySelector(".sidebar-body");
+  const reference = pane.querySelector(".chat-reference");
+  reference.querySelector("code").textContent = "Review.tsx \u00b7 head L2";
+  reference.querySelector("small").textContent = chatTurn.model + " / " + chatTurn.effort + " \u00b7 Receiving reply";
+
+  pane.querySelectorAll(".message").forEach(row => row.remove());
+  if (stopped) reference.querySelector("small").textContent = "Stopped.";
+  const history = node("div", "chat-history",
+    message("You \u00b7 Review.tsx \u00b7 head L2", chatTurn.question, true),
+    message("Agent", stopped ? chatTurn.first + "\n[Incomplete] Stopped." :
+      scrolled ? [chatTurn.first, ...Array(14).fill(chatTurn.detail)].join("\n\n") : chatTurn.first));
+  reference.after(history);
+  pane.querySelector(".composer .primary").disabled = !stopped;
+  pane.querySelector(".composer button:last-child").disabled = stopped;
   return view;
 }

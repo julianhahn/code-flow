@@ -8,7 +8,10 @@ using System.Windows.Forms;
 
 sealed partial class ReviewWindow
 {
-    Button stopChat;
+    Button stopChat, sendChat;
+    Label chatRuntime, streamedReply;
+    string runtimeName = "";
+    readonly Timer chatTimer = new Timer { Interval = 120 };
     string chatToken;
     bool sidebarRepaintPending;
     bool chatHistoryPending;
@@ -77,7 +80,7 @@ sealed partial class ReviewWindow
         head.Controls.Add(Compact("Copy chat", 78, () => {
             if (chatText.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, chatText));
         }), 1, 0);
-        var settings = new Label { Text = "Model / effort · checked when sending",
+        var settings = chatRuntime = new Label { AutoEllipsis = true, Text = "Model / effort · checked when sending",
             Dock = DockStyle.Fill, Font = ReviewStyle.Body, ForeColor = ReviewStyle.Muted };
         head.Controls.Add(settings, 0, 1);
         head.SetColumnSpan(settings, 2);
@@ -93,6 +96,10 @@ sealed partial class ReviewWindow
         chat.Controls.Add(question);
         var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         var send = (ReviewButton)Compact("Send", 64, Ask);
+        sendChat = send;
+        chatTimer.Tick += (sender, e) => PollChat();
+        FormClosed += (sender, e) => chatTimer.Dispose();
+        codeSurface.SelectionChanged += UpdateChatAttachment;
         send.Height = 36;
         send.Primary = true;
         actions.Controls.Add(send);
@@ -107,8 +114,10 @@ sealed partial class ReviewWindow
             // scroll range is being discarded after a change of window width.
             conversation.SuspendLayout();
             try {
-                foreach (Control row in conversation.Controls)
-                    if (row != reviewFindings) row.Width = ChatRowWidth(row);
+                foreach (Control row in conversation.Controls) {
+                    if (row == streamedReply) row.MaximumSize = new Size(ChatRowWidth(row), 0);
+                    else if (row != reviewFindings) row.Width = ChatRowWidth(row);
+                }
                 SizeReviewFindings();
             } finally { conversation.ResumeLayout(true); }
             conversation.PerformLayout();
@@ -143,7 +152,7 @@ sealed partial class ReviewWindow
         BeginInvoke((Action)(() => {
             if (IsDisposed) return;
             chatHistoryPending = false;
-            if (busy) return;
+            if (busy || chatToken != null) return;
             Send(Request("history"), data => {
                 if (data == null || visualState == null ||
                     scope != Field(visualState, "pr") + "|" + Field(visualState, "branch")) return;
@@ -159,8 +168,12 @@ sealed partial class ReviewWindow
         try {
             while (conversation.Controls.Count > 0) conversation.Controls[0].Dispose();
             chatText.Clear();
-            foreach (var item in ArrayField(data, "history").Cast<Dictionary<string, object>>())
-                AppendMessage(Field(item, "role") == "user" ? "You" : "Agent", Field(item, "text"), false, ArrayField(item, "blocks"));
+            foreach (var item in ArrayField(data, "history").Cast<Dictionary<string, object>>()) {
+                string who = Field(item, "role") == "user" ? QuestionTitle(Field(item, "file"),
+                    Value(item, "selection_range") as Dictionary<string, object>,
+                    Value(item, "focused_line") as Dictionary<string, object>) : "Agent";
+                AppendMessage(who, Field(item, "text"), false, ArrayField(item, "blocks"));
+            }
             ShowAutomaticFindings();
         } finally {
             conversation.ResumeLayout(true);
@@ -181,7 +194,7 @@ sealed partial class ReviewWindow
         var card = new ReviewMessage(who, text, blocks);
         card.Width = ChatRowWidth(card);
         conversation.Controls.Add(card);
-        if (reveal) conversation.ScrollControlIntoView(card.Controls[0]);
+        if (reveal) FollowChat();
     }
 
     static string CancelMarker(string token)
@@ -230,35 +243,135 @@ sealed partial class ReviewWindow
         RepaintSidebarLayout();
     }
 
+    void FollowChat()
+    {
+        conversation.PerformLayout();
+        conversation.AutoScrollPosition = new Point(0, conversation.DisplayRectangle.Height);
+    }
+
+    static string QuestionTitle(string file, Dictionary<string, object> range, Dictionary<string, object> focus)
+    {
+        return string.IsNullOrEmpty(file) ? "You" : "You · " + AttachmentLabel(file, range, focus);
+    }
+
+    static string AttachmentLabel(string file, Dictionary<string, object> range, Dictionary<string, object> focus)
+    {
+        var first = range == null ? focus : Value(range, "first") as Dictionary<string, object>;
+        var last = range == null ? null : Value(range, "last") as Dictionary<string, object>;
+        string title = Path.GetFileName(file);
+        if (first != null && Field(first, "line").Length > 0) {
+            title += " · " + Field(first, "side") + " L" + Field(first, "line");
+            if (last != null && Field(last, "line").Length > 0 &&
+                (Field(first, "line") != Field(last, "line") || Field(first, "side") != Field(last, "side")))
+                title += " to " + Field(last, "side") + " L" + Field(last, "line");
+        }
+        return title;
+    }
+
+    void UpdateChatAttachment()
+    {
+        if (visualState == null) return;
+        var selected = codeSurface.Visible ? codeSurface.SelectedFile : null;
+        string file = selected ?? Field(visualState, "path");
+        var range = codeSurface.Visible ? codeSurface.SelectedRange : null;
+        string scope = Field(visualState, "pr").Length == 0 ? Field(visualState, "branch") : "PR #" + Field(visualState, "pr");
+        chatContext.Text = selected == "" ? "Select code from one file." :
+            range == null ? scope + " · " + file : AttachmentLabel(file, range, null);
+    }
+
     void Ask()
     {
         string prompt = question.Text.Trim();
-        if (prompt.Length == 0 || busy) return;
-        var request = Request("ask", "question", prompt);
-        if (codeSurface.Visible && codeSurface.SelectedFile == "") {
-            status.Text = "Select code from one file to ask about it.";
-            return;
-        }
+        if (prompt.Length == 0 || busy || chatToken != null || visualState == null) return;
+        var request = Request("start-chat", "question", prompt);
+        var selected = codeSurface.Visible ? codeSurface.SelectedFile : null;
+        if (selected == "") { UpdateChatAttachment(); return; }
+        var range = codeSurface.Visible ? codeSurface.SelectedRange : null;
         request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
-        if (codeSurface.Visible && codeSurface.SelectedFile != null)
-            request.Add("selection_file", codeSurface.SelectedFile);
+        request.Add("selection_range", range);
+        if (selected != null) request.Add("selection_file", selected);
+        string title = QuestionTitle(selected ?? Field(visualState, "path"), range,
+            Value(visualState, "focused_line") as Dictionary<string, object>);
         chatToken = Guid.NewGuid().ToString("N");
         request["cancel_token"] = chatToken;
-        stopChat.Enabled = true;
-        AppendMessage("You", prompt);
-        question.Clear();
+        ((ReviewButton)sendChat).Primary = false;
+        sendChat.Enabled = false;
+        runtimeName = "";
+        chatRuntime.Text = "Connecting to Codex ACP…";
+        bool started = false;
         Send(request, data => {
-            AppendMessage("Agent", Field(data, "answer"), true, ArrayField(data, "blocks"));
-            var proposal = Field(data, "diff");
-            if (proposal.Length > 0) ShowDraft(Field(data, "target"), proposal);
-        }, true, () => {
-            if (chatToken != null) {
-                try { File.Delete(CancelMarker(chatToken)); }
-                catch (IOException) { }
+            started = true;
+            stopChat.Enabled = true;
+            AppendMessage(title, prompt);
+            if (question.Text.Trim() == prompt) question.Clear();
+            streamedReply = new Label { Name = "streaming-answer", AutoSize = true, Font = ReviewStyle.Body,
+                Padding = new Padding(10), UseMnemonic = false, Tag = "panel", Text = "Waiting for reply…" };
+            streamedReply.MaximumSize = new Size(ChatRowWidth(streamedReply), 0);
+            ReviewStyle.Apply(streamedReply);
+            conversation.Controls.Add(streamedReply);
+            FollowChat();
+            chatTimer.Start();
+        }, true, () => { if (!started) FinishChat(status.Text); });
+    }
+
+    void FinishChat(string error)
+    {
+        chatTimer.Stop();
+        if (streamedReply != null) streamedReply.Dispose();
+        streamedReply = null;
+        if (chatToken != null) {
+            try { File.Delete(CancelMarker(chatToken)); }
+            catch (IOException) { }
+        }
+        chatToken = null;
+        ((ReviewButton)sendChat).Primary = true;
+        sendChat.Enabled = true;
+        stopChat.Enabled = false;
+        chatRuntime.Text = error.Length > 0 ? error : runtimeName.Length > 0 ? runtimeName : "Model / effort unavailable";
+    }
+
+    void PollChat()
+    {
+        if (busy || chatToken == null) return;
+        bool received = false;
+        Send(Request("chat-status", "cancel_token", chatToken), data => {
+            received = true;
+            bool detached = Equals(Value(data, "detached"), true) || streamedReply == null || streamedReply.IsDisposed;
+            bool follow = conversation.DisplayRectangle.Bottom <= conversation.ClientSize.Height + 4;
+            int scroll = -conversation.AutoScrollPosition.Y;
+            if (!detached) {
+                foreach (var item in ArrayField(data, "events").OfType<Dictionary<string, object>>()) {
+                    var runtime = Value(item, "runtime") as Dictionary<string, object>;
+                    if (runtime != null) runtimeName = (Field(runtime, "model").Length == 0 ? "Unknown model" : Field(runtime, "model")) +
+                        " / " + (Field(runtime, "effort").Length == 0 ? "unknown effort" : Field(runtime, "effort"));
+                    var delta = Field(item, "delta");
+                    if (delta.Length > 0) {
+                        if (streamedReply.Text == "Waiting for reply…") streamedReply.Text = "";
+                        streamedReply.Text += delta;
+                        chatRuntime.Text = runtimeName + " · Receiving reply";
+                    } else if (Field(item, "status").Length > 0) chatRuntime.Text = Field(item, "status");
+                }
             }
-            chatToken = null;
-            stopChat.Enabled = false;
-        });
+            if (detached && streamedReply != null) {
+                streamedReply.Dispose();
+                streamedReply = null;
+            }
+            if (!Equals(Value(data, "running"), true)) {
+                string failure = Field(data, "failure");
+                string answer = Field(data, "answer");
+                if (!detached && failure.Length > 0) answer =
+                    (streamedReply.Text == "Waiting for reply…" ? "" : streamedReply.Text + Environment.NewLine) + "[Incomplete] " + failure;
+                FinishChat(failure);
+                if (detached) { displayedChat = null; QueueChatHistory(); return; }
+                AppendMessage("Agent", answer, false, ArrayField(data, "blocks"));
+                var proposal = Field(data, "diff");
+                if (proposal.Length > 0) ShowDraft(Field(data, "target"), proposal);
+            }
+            if (!detached) {
+                if (follow) FollowChat();
+                else conversation.AutoScrollPosition = new Point(0, scroll);
+            }
+        }, false, () => { if (!received) FinishChat("Chat disconnected. Reopen Chat to reload history."); });
     }
 
     void ShowDraft(string destination, string proposal)

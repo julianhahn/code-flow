@@ -78,3 +78,7 @@ ffmpeg -framerate 6 -i target/private-replay/native-saved-frame-%03d.png -vf "pa
 ```
 
 Check the plan and picker order, follow every mapped finding to the expected group, node, source and step, and inspect transitions and sidebar legibility. The video replays sampled frames. Do not infer input latency from playback speed. Keep captures local because they can contain source and review text. Use the offline service tests on all platforms and the corresponding native client's capture harness for its own rendering.
+
+## Streaming Windows Chat
+
+The full-window check runs `python tests/visual/windows_chat.py <payload> <new-output-directory>` with an isolated clone and a local read-only ACP fixture. Replay the `native-chat-frame-*.png` sequence. Check that the selected line stays on the user message through navigation and history reload, Stop retains the partial reply, and scrolling up pauses following until the bottom is reached. The fixture uses explicit gates and measures no live model latency.

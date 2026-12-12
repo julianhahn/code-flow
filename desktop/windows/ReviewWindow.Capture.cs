@@ -59,6 +59,98 @@ sealed partial class ReviewWindow
         timer.Start();
     }
 
+    void CaptureStreamingChat()
+    {
+        var fixture = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(
+            Environment.GetEnvironmentVariable("CODE_FLOW_CHAT_FIXTURE")));
+        string root = Environment.GetEnvironmentVariable("HOME");
+        Action<string> gate = name => File.WriteAllText(Path.Combine(root, name), "");
+        var timer = new Timer { Interval = 120 };
+        int frame = 0, stage = 0, length = 0;
+        var started = DateTime.UtcNow;
+        ToggleChat();
+        Send(Request("history"), data => {
+            DisplayHistory(data);
+            codeSurface.CaptureSelection(3);
+            question.Text = Field(fixture, "question");
+            stage = -2;
+            Ask();
+            timer.Start();
+        });
+        timer.Tick += (sender, e) => {
+            CaptureWindow("chat-frame-" + (frame++).ToString("D3"));
+            if ((DateTime.UtcNow - started).TotalSeconds > 12)
+                throw new TimeoutException("Chat stalled in stage " + stage + " " + status.Text);
+            if (stage == -2 && File.Exists(Path.Combine(root, "chat-prompt")) && busy && frame > 12)
+                throw new InvalidOperationException("The agent turn blocks navigation.");
+            if (busy) return;
+            var stream = conversation.Controls.Find("streaming-answer", true).FirstOrDefault();
+            switch (stage) {
+            case -2:
+                if (stream == null || !stream.Text.Contains(Field(fixture, "first"))) return;
+                stopChat.PerformClick();
+                stage++;
+                break;
+            case -1:
+                if (chatToken != null) return;
+                if (!chatText.Any(t => t.Contains("[Incomplete]")) || !sendChat.Enabled)
+                    throw new InvalidOperationException("Cancellation lost the partial reply or blocked the next turn.");
+                CaptureWindow("chat-stopped");
+                question.Text = Field(fixture, "question");
+                sendChat.PerformClick();
+                stage++;
+                break;
+            case 0:
+                if (stream == null || !stream.Text.Contains(Field(fixture, "first"))) return;
+                CaptureWindow("streaming-chat");
+                Navigate(1, "box");
+                stage++;
+                break;
+            case 1:
+                if (!path.Text.EndsWith("publish.ts") || !codeSurface.SelectedText.Equals(""))
+                    throw new InvalidOperationException("Navigation left stale Chat context.");
+                gate("more");
+                stage++;
+                break;
+            case 2:
+                if (stream == null || stream.Text.Length < 1000) return;
+                if (stream.Bottom > conversation.ClientSize.Height + 4)
+                    throw new InvalidOperationException("The streamed reply did not follow its last line.");
+                CaptureWindow("chat-following");
+                conversation.AutoScrollPosition = Point.Empty;
+                length = stream.Text.Length;
+                gate("bottom");
+                stage++;
+                break;
+            case 3:
+                if (stream == null || stream.Text.Length <= length) return;
+                if (conversation.AutoScrollPosition.Y != 0)
+                    throw new InvalidOperationException("Reading earlier messages was interrupted.");
+                CaptureWindow("chat-scrolled-up");
+                conversation.AutoScrollPosition = new Point(0, conversation.DisplayRectangle.Height);
+                gate("finish");
+                stage++;
+                break;
+            case 4:
+                if (chatToken != null) return;
+                if (!chatText.Any(t => t.Contains(Field(fixture, "last"))))
+                    throw new InvalidOperationException("The final text is missing.");
+                CaptureWindow("chat-final");
+                Send(Request("history"), data => {
+                    DisplayHistory(data);
+                    if (!chatText.Any(t => t.Contains("Review.tsx") && t.Contains("L2")))
+                        throw new InvalidOperationException("History lost the selected attachment.");
+                    conversation.AutoScrollPosition = Point.Empty;
+                    CaptureWindow("chat-restored");
+                    timer.Dispose();
+                    Close();
+                });
+                stage++;
+                break;
+            }
+        };
+    }
+
     void CaptureFixture(bool prOverviewOnly, bool sidebarResize)
     {
         var request = Request("resume");
@@ -71,6 +163,10 @@ sealed partial class ReviewWindow
             }
             Render(data);
             Directory.CreateDirectory(captureDirectory);
+            if (Environment.GetEnvironmentVariable("CODE_FLOW_CHAT_FIXTURE") != null) {
+                CaptureStreamingChat();
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CODE_FLOW_OFFLINE_APPROVAL") == "1") {
                 CaptureApprovalKeys();
                 return;

@@ -6,6 +6,7 @@ use backend::{
 
 #[derive(Default)]
 pub(super) struct Jobs {
+    chat: Option<ChatJob>,
     generation: Option<Generation>,
     overview: Option<OverviewJob>,
     preview: Option<mpsc::Receiver<backend::Result<Value>>>,
@@ -435,5 +436,81 @@ impl Jobs {
             }
         }
         json!({"summaries": ready, "stack_goals": goals, "running": self.summaries.is_some()})
+    }
+}
+
+enum ChatEvent {
+    Update(Value),
+    Done(Result<(Value, Option<backend::review_edit::Draft>)>),
+}
+
+struct ChatJob {
+    token: String,
+    comparison: (String, String, String),
+    updates: mpsc::Receiver<ChatEvent>,
+}
+
+impl Jobs {
+    pub(super) fn start_chat(&mut self, board: &mut Board, request: &Value) -> Result<Value> {
+        if self.chat.is_some() {
+            bail!("A reply is already in progress.");
+        }
+        let token = request["cancel_token"].as_str()
+            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .context("Missing chat turn ID.")?.to_owned();
+        let (question, context) = board.chat_input(request)?;
+        let scope = board.review.scope.clone();
+        let comparison = (scope.clone(), board.review.head.clone(), board.review.merge.clone());
+        let (sender, updates) = mpsc::channel();
+        let cancel_request = json!({"cancel_token":token});
+        std::thread::Builder::new().name("review-chat".into()).spawn(move || {
+            let result = cancellable_operation(&cancel_request, |cancel| {
+                Board::answer(&scope, &context, &question, cancel, |event| {
+                    let _ = sender.send(ChatEvent::Update(event));
+                })
+            });
+            let _ = sender.send(ChatEvent::Done(result));
+        })?;
+        board.draft = None;
+        self.chat = Some(ChatJob { token, comparison, updates });
+        Ok(json!({"running":true}))
+    }
+
+    pub(super) fn chat_status(&mut self, board: &mut Board, request: &Value) -> Result<Value> {
+        let job = self.chat.as_ref().context("No active chat turn.")?;
+        if request["cancel_token"].as_str() != Some(&job.token) {
+            bail!("The active chat turn changed.");
+        }
+        let current = job.comparison.0 == board.review.scope && job.comparison.1 == board.review.head
+            && job.comparison.2 == board.review.merge;
+        let mut events = Vec::new();
+        loop {
+            match job.updates.try_recv() {
+                Ok(ChatEvent::Update(event)) => events.push(event),
+                Ok(ChatEvent::Done(result)) => {
+                    self.chat = None;
+                    if !current {
+                        return Ok(json!({"running":false, "detached":true}));
+                    }
+                    return match result {
+                        Ok((mut response, draft)) => {
+                            board.draft = draft;
+                            response["events"] = json!(events);
+                            response["running"] = json!(false);
+                            Ok(response)
+                        }
+                        Err(error) => Ok(json!({"running":false,"events":events,"failure":error.to_string()})),
+                    };
+                }
+                Err(mpsc::TryRecvError::Empty) => {
+                    return Ok(if current { json!({"running":true,"events":events}) }
+                        else { json!({"running":true,"detached":true}) });
+                }
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.chat = None;
+                    bail!("The chat worker stopped.");
+                }
+            }
+        }
     }
 }

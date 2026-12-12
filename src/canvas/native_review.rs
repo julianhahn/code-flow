@@ -729,6 +729,7 @@ impl Board {
                 .map_or(true, |appearance| appearance.trim() == "light"),
             "head": self.review.head, "base_oid": self.review.base, "merge": self.review.merge, "repo": backend::repo_name(), "items": self.items.iter().map(|&item| self.metadata(item)).collect::<Vec<_>>(),
             "selected": self.selected, "step": self.step, "steps": steps, "path": path,
+            "focused_line":line.map(|n| json!({"line":n,"side":if old { "base" } else { "head" }})),
             "editor_target": (!path.is_empty() && file.is_none_or(|file| !self.review.files[file].status.starts_with('D')))
                 .then(|| json!({"path": path, "line": line.filter(|_| !old)})),
             "reference_summary": (!path.is_empty()).then(|| code_flow_core::review::reference_summary(&path)),
@@ -1011,13 +1012,13 @@ impl Board {
             "head_line": self.patches[file].source_line(hit.row, false)})
     }
 
-    fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
+    fn chat_input(&self, request: &Value) -> Result<(String, Value)> {
         let question = request["question"]
             .as_str()
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .context("Enter a question about this review.")?;
-        let (mut file, mut patch, mut line, old, _, flow) = self.focus();
+        let (mut file, mut patch, mut line, mut old, _, mut flow) = self.focus();
         if let Some(path) = request["selection_file"]
             .as_str()
             .filter(|path| *path != file)
@@ -1031,25 +1032,55 @@ impl Board {
             patch = Some(selected_file);
             file = path.into();
             line = None;
+            old = false;
+            flow = Value::Null;
+        }
+        let range = &request["selection_range"];
+        if request["selection"].as_str().is_some_and(|s| !s.is_empty()) && !range.is_null() {
+            line = range["first"]["line"].as_u64().map(|n| n as usize);
+            old = range["first"]["side"] == "base";
         }
         let context = json!({
+            "selection_range": range,
             "pr": self.selection.pr, "head": self.review.head, "base": self.review.base,
             "merge": self.review.merge, "file": file, "flow": flow, "focused_line": line.map(|line| json!({"line": line, "side": if old { "base" } else { "head" }})),
             "side": if old { "base" } else { "head" },
             "selection": request["selection"].as_str().map(|s| s.chars().take(12000).collect::<String>()),
             "diff": patch.map(|file| self.patches[file].content.chars().take(16000).collect::<String>()),
         });
+        Ok((question.to_owned(), context))
+    }
+
+    fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
+        let (question, context) = self.chat_input(request)?;
+        let (response, draft) = Self::answer(&self.review.scope, &context, &question, cancel, |_| {})?;
+        self.draft = draft;
+        Ok(response)
+    }
+
+    fn answer(
+        scope: &str,
+        context: &Value,
+        question: &str,
+        cancel: &AtomicBool,
+        update: impl Fn(Value),
+    ) -> Result<(Value, Option<backend::review_edit::Draft>)> {
         let answer = RefCell::new(String::new());
         let error = RefCell::new(None);
         let draft = RefCell::new(None);
         backend::pi::ask_acp(
-            &self.review.scope,
+            scope,
             &backend::review_root(),
-            &context,
+            context,
             question,
             cancel,
             |event| match event {
-                backend::pi::Event::Delta(text) => answer.borrow_mut().push_str(&text),
+                backend::pi::Event::Delta(text) => {
+                    answer.borrow_mut().push_str(&text);
+                    update(json!({"delta":text}));
+                }
+                backend::pi::Event::Runtime(runtime) => update(json!({"runtime":runtime})),
+                backend::pi::Event::Status(status) => update(json!({"status":status})),
                 backend::pi::Event::DraftRequested(text) => {
                     draft.replace(Some(text));
                 }
@@ -1064,21 +1095,20 @@ impl Board {
         }
         let answer = answer.into_inner();
         if let Some(request) = draft.into_inner() {
-            self.draft = None;
+
             let draft = match backend::review_edit::prepare(
                 &backend::review_root(),
-                &context,
+                context,
                 &request,
                 cancel,
             ) {
                 Ok(draft) => draft,
-                Err(error) => return Ok(json!({"answer": format!("{answer}\n\n{error}")})),
+                Err(error) => return Ok((json!({"answer": format!("{answer}\n\n{error}")}), None)),
             };
             let response = json!({"answer": answer, "blocks": super::native_markdown::blocks(&answer), "diff": draft.diff, "target": draft.target()});
-            self.draft = Some(draft);
-            return Ok(response);
+            return Ok((response, Some(draft)));
         }
-        Ok(json!({"answer": answer, "blocks": super::native_markdown::blocks(&answer)}))
+        Ok((json!({"answer": answer, "blocks": super::native_markdown::blocks(&answer)}), None))
     }
 
     fn push(&mut self) -> Result<Value> {
@@ -1382,6 +1412,8 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
             let history = backend::pi::history(&board.review.scope).map_err(anyhow::Error::msg)?;
             Ok(json!({"history": history.into_iter().map(|message| json!({
                 "role": message["role"], "text": message["text"],
+                "file": message["context"]["file"], "focused_line":message["context"]["focused_line"],
+                "selection_range": message["context"]["selection_range"], "runtime":message["runtime"],
                 "blocks": super::native_markdown::blocks(message["text"].as_str().unwrap_or_default())
             })).collect::<Vec<_>>()}))
         }
@@ -1435,6 +1467,8 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
                 .map_err(anyhow::Error::msg)?;
             Ok(json!({"version": version}))
         }
+        Some("start-chat") => jobs.start_chat(board.as_mut().context("Open a review first.")?, request),
+        Some("chat-status") => jobs.chat_status(board.as_mut().context("Open a review first.")?, request),
         Some("ask") => {
             let board = board.as_mut().context("Open a review first.")?;
             cancellable_operation(request, |cancel| board.ask(request, cancel))

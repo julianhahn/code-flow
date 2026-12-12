@@ -554,8 +554,7 @@ sealed partial class ReviewWindow : Form
         RenderMap(data);
         status.Text = Field(data, "recent_warning");
         UpdateChrome(data);
-        chatContext.Text = Field(data, "pr").Length == 0 ? Field(data, "branch") : "PR #" + Field(data, "pr");
-        chatContext.Text += " · " + Field(data, "path");
+
         if (!side.Panel2Collapsed && displayedTab == "Files") ShowSidebar("Files");
         map.BeginUpdate();
         map.Nodes.Clear();
@@ -635,7 +634,14 @@ sealed partial class ReviewWindow : Form
                 code, spans, selectedRow == null ? -1 : Convert.ToInt32(selectedRow));
         }
         if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
+        UpdateChatAttachment();
         painting = false;
+        if (newComparison && chatToken != null) {
+            StopChat();
+            displayedChat = null;
+            while (conversation.Controls.Count > 0) conversation.Controls[0].Dispose();
+            chatText.Clear();
+        }
         if (newComparison && searchBar.Visible) ScheduleDiffSearch();
         if (captureDirectory == null && (newComparison || displayedChat == null)) QueueChatHistory();
     }

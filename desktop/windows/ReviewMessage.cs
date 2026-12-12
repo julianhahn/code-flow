@@ -12,7 +12,7 @@ sealed class ReviewMessage : TableLayoutPanel
 
     internal ReviewMessage(string who, string raw, object[] blocks)
     {
-        own = who == "You";
+        own = who == "You" || who.StartsWith("You · ", StringComparison.Ordinal);
         ColumnCount = 1;
         RowCount = 1;
         AutoSize = true;

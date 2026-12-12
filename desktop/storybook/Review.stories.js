@@ -140,3 +140,6 @@ export const WindowFixtureLongReviewPlanDark = story(() => ui.longReviewPlan(tru
 export const WindowFixtureLongExplanationLaptop = story(() => ui.fixtureLinkedFindings(false, true));
 export const WindowFixtureEvidenceFirst = story(() => ui.fixtureEvidenceAdvance(false));
 export const WindowFixtureEvidenceAdvanced = story(() => ui.fixtureEvidenceAdvance(true));
+export const WindowFixtureStreamingChat = story(() => ui.streamingChat());
+export const WindowFixtureChatScrolledUp = story(() => ui.streamingChat(true));
+export const WindowFixtureChatStopped = story(() => ui.streamingChat(false, true));

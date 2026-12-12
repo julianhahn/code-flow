@@ -46,6 +46,8 @@ sealed class DiffSurface : Control
     public bool Available { get; private set; }
     public event Action<string, int, int> DefinitionRequested;
     string revision;
+    int previousFocus = -1;
+    public event Action SelectionChanged;
     int fontSize = 13;
     IList<Line> lines = new List<Line>();
     Hit anchor = new Hit { Row = -1 }, end = new Hit { Row = -1 };
@@ -112,10 +114,14 @@ sealed class DiffSurface : Control
     public void ShowDiff(string key, IList<Line> source, IEnumerable<Token> tokens, int focus)
     {
         if (!IsHandleCreated || !Available) return;
+        if (previousFocus != focus || revision != key) {
+            previousFocus = focus;
+            anchor = end = new Hit { Row = -1 };
+            cf_diff_select(Handle, -1, 0, -1, 0);
+        }
         if (revision != key) {
             revision = key;
             lines = source;
-            anchor = end = new Hit { Row = -1 };
             cf_diff_begin(Handle);
             foreach (var line in lines) {
                 var kind = line.Kind == "inserted" ? 1 : line.Kind == "deleted" ? 2 :
@@ -157,10 +163,35 @@ sealed class DiffSurface : Control
         else cf_diff_match(Handle, row, Utf16Index(lines[row].Text, first), Utf16Index(lines[row].Text, last));
     }
 
+    bool HasSelection {
+        get { return anchor.Row >= 0 && end.Row >= 0 && anchor.Row < lines.Count && end.Row < lines.Count &&
+            (anchor.Row != end.Row || anchor.Column != end.Column); }
+    }
+
+    Dictionary<string, object> Coordinate(int row)
+    {
+        int number;
+        var line = lines[row];
+        return new Dictionary<string, object> {
+            { "row", row + 1 }, { "line", int.TryParse(line.Number, out number) ? (object)number : null },
+            { "side", line.Kind == "deleted" ? "base" : "head" }
+        };
+    }
+
+    public Dictionary<string, object> SelectedRange {
+        get {
+            if (!HasSelection) return null;
+            return new Dictionary<string, object> {
+                { "first", Coordinate(Math.Min(anchor.Row, end.Row)) },
+                { "last", Coordinate(Math.Max(anchor.Row, end.Row)) }
+            };
+        }
+    }
+
     public string SelectedFile
     {
         get {
-            if (anchor.Row < 0 || end.Row < 0) return null;
+            if (!HasSelection) return null;
             var first = lines[anchor.Row].File;
             return first == lines[end.Row].File ? first : "";
         }
@@ -169,7 +200,7 @@ sealed class DiffSurface : Control
     public string SelectedText
     {
         get {
-            if (anchor.Row < 0 || end.Row < 0) return "";
+            if (!HasSelection) return "";
             Hit first, last;
             SortedSelection(out first, out last);
             var text = new StringBuilder();
@@ -191,12 +222,21 @@ sealed class DiffSurface : Control
         last = forward ? end : anchor;
     }
 
+    internal void CaptureSelection(int row)
+    {
+        anchor = new Hit { Row = row, Column = 0 };
+        end = new Hit { Row = row, Column = lines[row].Text.Length };
+        cf_diff_select(Handle, row, 0, row, end.Column);
+        if (SelectionChanged != null) SelectionChanged();
+    }
+
     void Extend(Point point)
     {
         end = cf_diff_hit(Handle, point.X, point.Y);
         Hit first, last;
         SortedSelection(out first, out last);
         cf_diff_select(Handle, first.Row, first.Column, last.Row, last.Column);
+        if (SelectionChanged != null) SelectionChanged();
     }
 
     static float DragOffset(int position, int extent)
