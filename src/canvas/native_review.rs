@@ -44,6 +44,7 @@ struct Board {
     review: Review,
     pr_metadata: Option<Value>,
     review_plan: Option<Vec<Value>>,
+    group_order: Vec<usize>,
     flow: Option<ReviewFlow>,
     view_id: String,
     session: ReviewSession,
@@ -63,7 +64,7 @@ struct Board {
 }
 
 impl Board {
-    fn open(selection: Selection, cancel: Arc<AtomicBool>) -> Result<Self> {
+    fn open(selection: Selection, cancel: Arc<AtomicBool>) -> Result<(Self, Option<backend::review_report::Report>)> {
         let root = backend::review_root();
         if !root.is_dir() {
             anyhow::bail!(
@@ -117,7 +118,13 @@ impl Board {
                 Some(bundle)
             }
         };
-        Self::from_review(selection, review, pr, bundle.as_deref())
+        let report = pr.as_ref().zip(bundle.as_deref()).and_then(|(pr, bytes)| {
+            backend::review_report::restore(pr, bytes).unwrap_or_else(|error| {
+                eprintln!("Could not restore saved review: {error}");
+                None
+            })
+        });
+        Ok((Self::from_review(selection, review, pr, bundle.as_deref())?, report))
     }
 
     fn remember(&self) -> io::Result<()> {
@@ -185,10 +192,29 @@ impl Board {
             &patches,
         )
         .map_err(anyhow::Error::msg)?;
+        let review_plan = bundle.and_then(|bytes| {
+            #[derive(serde::Deserialize)]
+            struct Metadata {
+                review_plan: Option<Vec<Value>>,
+            }
+            serde_json::from_slice::<Metadata>(bytes).ok()?.review_plan
+        });
+        // A retry can append an earlier diagram. Preserve the stored IDs used
+        // by findings, approvals and previews, and order only the traversal.
         let mut items = Vec::new();
+        let mut group_order = Vec::new();
         if let Some(flow) = &flow {
-            for (group, graph) in flow.graphs.iter().enumerate() {
-                if let Some(graph) = graph {
+            group_order.extend(0..flow.graphs.len());
+            if let Some(plan) = &review_plan {
+                let ranks: HashMap<_, _> = plan.iter().enumerate()
+                    .filter_map(|(i, entry)| Some((entry["title"].as_str()?, i)))
+                    .collect();
+                group_order.sort_by_key(|&group| {
+                    ranks.get(flow.titles[group].as_str()).copied().unwrap_or(usize::MAX)
+                });
+            }
+            for &group in &group_order {
+                if let Some(graph) = &flow.graphs[group] {
                     items.extend(
                         ordered_nodes(graph)
                             .into_iter()
@@ -223,13 +249,8 @@ impl Board {
             review,
             opened: Instant::now(),
             pr_metadata: pr,
-            review_plan: bundle.and_then(|bytes| {
-                #[derive(serde::Deserialize)]
-                struct Metadata {
-                    review_plan: Option<Vec<Value>>,
-                }
-                serde_json::from_slice::<Metadata>(bytes).ok()?.review_plan
-            }),
+            review_plan,
+            group_order,
             flow,
             view_id,
             session,
@@ -722,7 +743,8 @@ impl Board {
         let mut stops = Vec::new();
         if let (Some(_), Some(flow)) = (self.active_flow, &self.flow) {
             let file_start = self.items.len() - self.review.files.len();
-            for (group, graph) in flow.graphs.iter().enumerate() {
+            for &group in &self.group_order {
+                let graph = &flow.graphs[group];
                 stops.extend(self.items.iter().enumerate().filter_map(
                     |(index, item)| match item {
                         Item::Node {
@@ -1141,7 +1163,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
             std::thread::spawn(move || {
                 let _ = send.send(Board::open(selection, flag));
             });
-            let mut next = receive.recv_timeout(code_flow_core::flowgen::FIRST_WAIT)
+            let (mut next, report) = receive.recv_timeout(code_flow_core::flowgen::FIRST_WAIT)
                 .map_err(|error| {
                     cancel.store(true, Ordering::Relaxed);
                     anyhow::Error::msg(match error {
@@ -1164,7 +1186,10 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
             if next.pr_metadata.is_some() {
                 let (interrupted, paused) = jobs::recovery(&next)?;
                 state["generation_paused"] = json!(paused);
-                if interrupted && request["op"] == "resume" {
+                if let Some(report) = report {
+                    state["report"] = json!(report);
+                    jobs.report = Some(report);
+                } else if interrupted && request["op"] == "resume" {
                     state["resuming"] = jobs.start(&next)?["running"].clone();
                 }
             }

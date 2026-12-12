@@ -465,7 +465,9 @@ export function fixtureLinkedFindings(wide = false) {
   const source = view.querySelector(".status-bar .bar");
   source.replaceWith(commands(false, wide, "42"));
   const flow = view.querySelector(".flow-bar");
-  flow.querySelector("select").replaceWith(picker("Flow", "Confirm publication", "Prepare the draft"));
+  const choices = picker("Flow", "Prepare the draft", "Confirm publication");
+  choices.selectedIndex = 1;
+  flow.querySelector("select").replaceWith(choices);
   flow.prepend(node("strong", "", "Flow 2 of 2"));
   view.querySelector(".publish-first").replaceChildren(mapCard({
     title: "Confirm publication", path: "publish.ts", activeStep: 0, steps: ["Apply the change"],
@@ -662,6 +664,24 @@ export function reviewGoals(expanded = false) {
       ...flow.paths.map(path => body(path)));
     group.open = expanded && flow === goalFlows[0];
     view.append(group);
+  }
+  return view;
+}
+
+// The second diagram finished first. Keep its saved source selected and its planned number.
+export function fixtureRecoveredOrder(first = false) {
+  const view = fixtureLinkedFindings();
+  if (first) {
+    const bar = view.querySelector(".flow-bar");
+    bar.querySelector("select").selectedIndex = 0;
+    bar.querySelector("strong").textContent = "Flow 1 of 2";
+    view.querySelector(".publish-first").replaceChildren(mapCard({
+      title: "Prepare the draft", path: "Review.tsx", activeStep: 0, steps: ["Apply the change"],
+    }, true));
+    view.querySelector(".step-header strong").textContent = "Prepare the draft";
+    view.querySelector(".diff-toolbar code").textContent = "apps/docs-frontend/src/Review.tsx";
+    view.querySelector(".chat-reference code").textContent = "PR #42 \u00b7 apps/docs-frontend/src/Review.tsx";
+    view.querySelector(".flow-notice").textContent = "The reviewer checks the draft.";
   }
   return view;
 }

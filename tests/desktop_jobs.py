@@ -95,6 +95,24 @@ def exercise(binary, workspace):
                 "The reviewer checks the draft.", "The worker records publication.",
             ]
             assert all(flow["ready"] for flow in flows)
+            marker = workspace / "native-review-started"
+            marker.unlink()
+            restored = call("resume")
+            assert restored.get("report") == finished["report"], "saved findings missing after restart"
+            assert not restored.get("resuming") and not marker.exists()
+            assert call("open-review-finding", finding=0)["path"].endswith("publish.ts")
+            # Simulate the first flow getting retried after the second was published.
+            cache = Path(env["XDG_STATE_HOME"]) / "code-flow" / "authored-flows-v15"
+            bundle = json.loads(next(cache.glob("*.json")).read_text(encoding="utf-8"))
+            bundle["flows"].reverse()
+            path = workspace / "second-finished-first.json"
+            path.write_text(json.dumps(bundle), encoding="utf-8")
+            reordered = call("import-flow", path=str(path))
+            boxes = [item for item in reordered["items"] if item["kind"] == "box"]
+            assert [item["flow"] for item in boxes] == ["Prepare the draft", "Confirm publication"], "picker follows completion order"
+            assert reordered["active_flow_title"] == "Confirm publication"
+            assert call("navigate", unit="flow", direction=-1)["path"].endswith("Review.tsx")
+            assert call("navigate", unit="flow", direction=1)["path"].endswith("publish.ts")
         finally:
             gate.unlink(missing_ok=True)
             process.stdin.close()

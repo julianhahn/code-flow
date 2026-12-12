@@ -74,6 +74,67 @@ sealed partial class ReviewWindow
         });
     }
 
+    // Run only with an isolated state copy. Navigation updates the review position.
+    void CaptureSavedReview()
+    {
+        if (Environment.GetEnvironmentVariable("CODE_FLOW_CAPTURE_ISOLATED") != "1")
+            throw new InvalidOperationException("Run the saved review capture through windows_saved_review.py.");
+        Directory.CreateDirectory(captureDirectory);
+        SendReview(Request("resume"), () => {
+            if (visualState == null || reviewReport == null || generationTimer.Enabled)
+                throw new InvalidOperationException("A completed comparison with a saved report is required.");
+            var overview = (Dictionary<string, object>)Value(visualState, "overview");
+            var titles = ArrayField(overview, "flows").Cast<Dictionary<string, object>>()
+                .Select(f => Field(f, "title")).ToArray();
+            if (!flowPicker.Items.Cast<string>().SequenceEqual(titles))
+                throw new InvalidOperationException("The saved plan and picker disagree.");
+            var checks = new Queue<Action>();
+            checks.Enqueue(() => ShowOverview(false));
+            checks.Enqueue(() => { CaptureWindow("saved-overview"); OpenFlowReview(); });
+            checks.Enqueue(() => { CaptureWindow("saved-first"); if (side.Panel2Collapsed) ToggleChat(); });
+            checks.Enqueue(() => CaptureWindow("saved-sidebar"));
+            foreach (var button in reviewFindings.Controls.OfType<Button>().ToArray()) {
+                int number = (int)button.Tag;
+                var finding = (Dictionary<string, object>)ArrayField(reviewReport, "findings")[number];
+                var target = (Dictionary<string, object>)Value(finding, "target");
+                checks.Enqueue(() => {
+                    var link = reviewFindings.Controls.OfType<Button>().Single(b => Equals(b.Tag, number));
+                    link.PerformClick();
+                });
+                checks.Enqueue(() => {
+                    if (!Equals(Value(items[index], "group"), Value(target, "flow")) ||
+                        !Equals(Value(items[index], "node"), Value(target, "node")) ||
+                        (Value(target, "step") != null && !Equals(Value(visualState, "step"), Value(target, "step"))) ||
+                        Field(visualState, "path") != Field(items[index], "path"))
+                        throw new InvalidOperationException("Saved finding missed its source: " + number);
+                    CaptureWindow("saved-finding-" + number);
+                });
+            }
+            checks.Enqueue(() => { if (!side.Panel2Collapsed) ToggleChat(); });
+            for (int i = 0; i < titles.Length; ++i) {
+                int slot = i;
+                checks.Enqueue(() => SelectItem(flowStarts[titles[slot]]));
+                checks.Enqueue(() => {
+                    if (flowPicker.SelectedIndex != slot || Field(visualState, "active_flow_title") != titles[slot])
+                        throw new InvalidOperationException("The picker skipped a saved diagram.");
+                    CaptureWindow("saved-flow-" + slot);
+                });
+            }
+            var timer = new Timer { Interval = 115 };
+            var deadline = DateTime.UtcNow.AddSeconds(55);
+            int frame = 0;
+            timer.Tick += (sender, e) => {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("Saved review replay stalled.");
+                CaptureWindow("saved-frame-" + (frame++).ToString("D3"));
+                if (busy || frame % 2 == 0) return;
+                if (checks.Count > 0) { checks.Dequeue()(); return; }
+                timer.Dispose();
+                Close();
+            };
+            timer.Start();
+        });
+    }
+
     void CaptureProgressiveReview()
     {
         Directory.CreateDirectory(captureDirectory);
@@ -331,6 +392,52 @@ sealed partial class ReviewWindow
                     CaptureWindow("widened-findings-sidebar-dark");
                 }
                 if (tick < 15) return;
+                lightMode.Checked = true;
+                side.SplitterDistance = (int)(side.Width * .775);
+                ClearProgressiveReview();
+                SendReview(Request("resume"));
+                stage = 10;
+                break;
+            case 10:
+                if (reviewReport == null || reviewFindings == null || generationTimer.Enabled)
+                    throw new InvalidOperationException("Reopening a complete comparison must restore the review.");
+                CaptureWindow("restored-findings");
+                if (!surface.ClickFinding(0))
+                    throw new InvalidOperationException("The saved map finding is missing after resume.");
+                stage = 11;
+                break;
+            case 11:
+                if (!path.Text.EndsWith("publish.ts"))
+                    throw new InvalidOperationException("A saved finding opened the wrong file.");
+                var stateRoot = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+                var cache = Path.Combine(stateRoot, "code-flow", "authored-flows-v15");
+                var bundleFile = Directory.GetFiles(cache, "*.json").Single();
+                var bundle = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(bundleFile));
+                bundle["flows"] = ArrayField(bundle, "flows").Reverse().ToArray();
+                var reversed = Path.Combine(captureDirectory, "second-finished-first.json");
+                File.WriteAllText(reversed, json.Serialize(bundle));
+                SendReview(Request("import-flow", "path", reversed));
+                stage = 7;
+                break;
+            case 7:
+                CaptureWindow("recovered-order");
+                if (flowPicker.SelectedIndex != 1 || !path.Text.EndsWith("publish.ts") ||
+                    Convert.ToString(flowPicker.Items[0]) != "Prepare the draft")
+                    throw new InvalidOperationException("Recovery reordered the picker or lost the selected source.");
+                Navigate(-1, "flow");
+                stage++;
+                break;
+            case 8:
+                CaptureWindow("recovered-order-previous");
+                if (flowPicker.SelectedIndex != 0 || !path.Text.EndsWith("Review.tsx"))
+                    throw new InvalidOperationException("Backward navigation skipped the retried first diagram.");
+                Navigate(1, "flow");
+                stage++;
+                break;
+            case 9:
+                CaptureWindow("recovered-order-forward");
+                if (flowPicker.SelectedIndex != 1 || !path.Text.EndsWith("publish.ts"))
+                    throw new InvalidOperationException("Forward navigation lost the second diagram.");
                 clock.Dispose();
                 Close();
                 break;

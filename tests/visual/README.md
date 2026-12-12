@@ -67,3 +67,14 @@ On macOS, Linux or Windows, replay a copied capture directory with the original 
 ```sh
 python tests/visual/return_lanes.py target/lanes/replay --native target/lanes/before --storybook target/lanes/before/storybook
 ```
+
+## Saved Windows review replay
+
+Use this additional local check when a realistic comparison with a completed automatic review is available. The first directory is the normal installation with its launcher settings. The second contains the Windows client, map DLL and service under test. Choose a new private output directory. The script copies the review caches into temporary state and omits the original positions, approvals, credentials and chat history. It uses the configured local checkout and GitHub identity to resume the last PR. The checkout needs to match the saved comparison.
+
+```sh
+python tests/visual/windows_saved_review.py path/to/install path/to/payload target/private-replay
+ffmpeg -framerate 6 -i target/private-replay/native-saved-frame-%03d.png -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p target/private-replay/review.mp4
+```
+
+Check the plan and picker order, follow every mapped finding to the expected group, node, source and step, and inspect transitions and sidebar legibility. The video replays sampled frames. Do not infer input latency from playback speed. Keep captures local because they can contain source and review text. Use the offline service tests on all platforms and the corresponding native client's capture harness for its own rendering.

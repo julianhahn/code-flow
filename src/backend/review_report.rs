@@ -57,6 +57,18 @@ pub fn key(pr: &Value, bundle: &Value) -> String {
     )
 }
 
+pub(crate) fn restore(pr: &Value, bytes: &[u8]) -> Result<Option<Report>> {
+    let bundle: Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    let Some(plan) = bundle["review_plan"].as_array() else { return Ok(None) };
+    if plan.is_empty() || plan.iter().any(|entry| entry["ready"] != true) {
+        return Ok(None);
+    }
+    let path = state_dir().join("pr-review-reports").join(format!("{}.json", key(pr, &bundle)));
+    let Some(mut report) = saved(&path)? else { return Ok(None) };
+    validate_targets(&mut report, &targets(&bundle));
+    Ok(Some(report))
+}
+
 pub fn generate(root: PathBuf, pr: &Value, bundle: &Value, cancel: &AtomicBool) -> Result<Report> {
     let merge = str_field(bundle, "merge");
     let head = str_field(bundle, "head");

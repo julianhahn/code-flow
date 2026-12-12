@@ -129,3 +129,7 @@ export const ReviewGoalsExpanded = story(() => ui.reviewGoals(true), true);
 
 export const WindowFixtureSourceFallback = story(() => ui.fixtureFlowGenerationState("fallback"));
 export const WindowFixtureResumingFlows = story(() => ui.fixtureFlowGenerationState("resume"));
+
+export const WindowFixtureRecoveredOrder = story(() => ui.fixtureRecoveredOrder());
+export const WindowFixtureRecoveredOrderPrevious = story(() => ui.fixtureRecoveredOrder(true));
+export const WindowFixtureRestoredFindings = story(() => ui.fixtureLinkedFindings());

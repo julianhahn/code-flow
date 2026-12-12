@@ -24,6 +24,8 @@ On entry to a box or its first step, bring the box title into view. If the box i
 
 Open detailed flow diagrams at 85% zoom to leave room for nearby boxes. Keep the chosen scale while stepping through the review.
 
+Use the overview plan order for the picker, first entry, review traversal and flow shortcuts, even when later diagrams finish first. Skip pending entries while navigating. Keep unplanned file groups at the end in their original relative order. On resume, a valid saved selection takes precedence over first entry. Order is independent of the stored diagram IDs used by findings, progress and preview evidence.
+
 ## Verification
 
 The [service tests](../../tests/desktop_service.py) check item and step order. The [folder navigation fixture](../../tests/visual/navigation.py) covers folder movement. Verify real key bindings, Chat input focus and tall-box camera positioning separately in the client.

@@ -330,6 +330,7 @@ sealed partial class ReviewWindow : Form
                 update.Click += (s, a) => Send(Request("install-update", "version", version), ignored => Close());
             }, false, () => {
                 if (args.Contains("--desktop-smoke")) Send(Request("ping"), ignored => Close(), false);
+                else if (captureDirectory != null && args.Contains("--capture-saved-review")) CaptureSavedReview();
                 else if (captureDirectory != null && args.Contains("--capture-progressive-review")) CaptureProgressiveReview();
                 else if (captureDirectory != null) CaptureFixture(args.Contains("--capture-pr-overview"), args.Contains("--capture-sidebar-resize") || capturePresentedResize);
                 else SendReview(Request("resume"), () => LoadStartupPullRequests());
@@ -472,6 +473,12 @@ sealed partial class ReviewWindow : Form
         if (Field(request, "op") != "open" && Field(request, "op") != "resume") request["known_flow"] = codeKey;
         Send(request, data => {
             if (data != null) {
+                string operation = Field(request, "op");
+                if (operation == "resume" || operation == "open" || operation == "import-flow") {
+                    ClearProgressiveReview();
+                    reviewReport = Value(data, "report") as Dictionary<string, object>;
+                    ShowAutomaticFindings();
+                }
                 Render(data);
                 if (Equals(Value(data, "resuming"), true)) {
                     ShowOverview(false);
@@ -485,7 +492,7 @@ sealed partial class ReviewWindow : Form
                         generateDiagrams.Text = "Resume generation";
                         generateDiagrams.Show();
                     }
-                    else if (captureDirectory == null || Environment.GetEnvironmentVariable("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE") == "1")
+                    else if (reviewReport == null && (captureDirectory == null || Environment.GetEnvironmentVariable("CODE_FLOW_NATIVE_PROGRESSIVE_FIXTURE") == "1"))
                         BeginFlowGeneration(false);
                 }
             } else ShowOverview(true);
