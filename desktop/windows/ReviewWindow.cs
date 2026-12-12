@@ -100,13 +100,20 @@ sealed partial class ReviewWindow : Form
         Text = Environment.GetEnvironmentVariable("CODE_FLOW_WINDOW_TITLE") ?? "Code Flow — Review";
         using (var icon = typeof(ReviewWindow).Assembly.GetManifestResourceStream("CodeFlow.ApplicationIcon.ico"))
             Icon = new Icon(icon);
+        bool leftOnly = Environment.GetEnvironmentVariable("CODE_FLOW_LEFT_MONITOR") == "1";
+        if (leftOnly) {
+            var left = Screen.AllScreens.OrderBy(display => display.Bounds.Left).First().WorkingArea;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = new Rectangle(left.Left + 8, left.Top + 8, left.Width - 16, left.Height - 16);
+            if (captureDirectory != null && !capturePresentedResize) Opacity = 0;
+        }
         WindowState = captureDirectory == null ? FormWindowState.Maximized : FormWindowState.Normal;
         if (captureDirectory != null) {
             ShowInTaskbar = false;
             MaximumSize = new Size(4200, 2600);
             ClientSize = captureWideSidebar ? new Size(3840, 2160) : new Size(1920, 1009);
             if (capturePresentedResize) {
-                var screen = Screen.PrimaryScreen.WorkingArea;
+                var screen = leftOnly ? Screen.FromControl(this).WorkingArea : Screen.PrimaryScreen.WorkingArea;
                 Location = new Point(screen.Left + 12, screen.Top + 12);
                 ClientSize = new Size(Math.Min(1390, screen.Width - 48), Math.Min(810, screen.Height - 86));
                 TopMost = true;
@@ -397,21 +404,30 @@ sealed partial class ReviewWindow : Form
         return envelope["ok"] as Dictionary<string, object>;
     }
 
+    // A status read must not consume the next navigation key. Keep the request
+    // and its matching response together on the single service pipe.
+    readonly object servicePipe = new object();
+    bool readingChat;
+
     async void Send(Dictionary<string, object> request, Action<Dictionary<string, object>> done,
         bool showStatus = true, Action finished = null)
     {
-        if (busy) return;
-        busy = true;
+        bool poll = Field(request, "op") == "chat-status";
+        if (busy || (poll && readingChat)) return;
+        if (poll) readingChat = true;
+        else busy = true;
         if (showStatus) status.Text = "Working…";
         try {
-            var response = await Task.Run(() => Call(request));
-            busy = false;
+            var response = await Task.Run(() => {
+                lock (servicePipe) return Call(request);
+            });
+            if (poll) readingChat = false; else busy = false;
             if (IsDisposed) return;
             if (showStatus) status.Text = "";
             done(response);
         }
         catch (Exception error) {
-            busy = false;
+            if (poll) readingChat = false; else busy = false;
             if (!IsDisposed && showStatus) {
                 status.Text = error.Message;
                 if (captureDirectory == null && Field(request, "op") == "open") {

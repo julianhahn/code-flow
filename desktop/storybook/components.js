@@ -232,7 +232,7 @@ function fixtureDiff(rows, syntax, selected, match) {
   });
 }
 
-export function fixtureFolders(filtered = false, dark = false, search = false) {
+export function fixtureFolders(filtered = false, dark = false, search = false, selected = folderFixture.selected) {
   const files = folderFixture.current.filter(file => !filtered || folderFixture.filtered.includes(file.index));
   const world = node("div", "publish-world folder-world");
   function place(element, x, y) {
@@ -267,9 +267,13 @@ export function fixtureFolders(filtered = false, dark = false, search = false) {
         parent = folders.get(prefix);
       }
       const x = left + (parts.length - 1) * 28;
+      if (file.index === selected) {
+        const rightEdge = (x + 390) * 0.9 + 8;
+        world.style.transform = `translateX(min(0px, calc(100% - ${rightEdge}px))) scale(.9)`;
+      }
       connect(parent, x, top, file.status[0]);
       place(node("article", "folder-file status-" + file.status[0] +
-        (file.index === folderFixture.selected ? " selected" : ""),
+        (file.index === selected ? " selected" : ""),
         bar(node("code", "grow", file.status + "  " + file.title),
           Object.assign(node("input", "check"), {type: "checkbox", checked: file.approved, ariaLabel: "Mark " + file.path + " viewed"})),
         node("div", "evidence-preview", file.rows.map(row => node("pre", row.startsWith("+") ? "inserted"
@@ -283,21 +287,25 @@ export function fixtureFolders(filtered = false, dark = false, search = false) {
     node("header", "bar map-toolbar",
       node("strong", "grow", "Folder map · " + files.filter(file => file.approved).length + " / " + files.length + " viewed"),
       button("← Back"), button("Next →"), button("−"), button("90%"), button("+"), button("Fit"), button("List"),
-      button(filtered ? "Show specs" : "Hide specs"), button("Options")),
+      button(filtered ? "Show specs" : "Hide specs")),
     node("section", "board publish-map", world));
-  const focused = files.find(file => file.index === folderFixture.selected);
+  const focused = files.find(file => file.index === selected);
+  const added = focused.status === "A";
+  const rows = added ? focused.rows.map((line, i) => ({
+    kind: "inserted", sign: "+", number: i + 1, text: line.slice(2)
+  })) : folderFixture.code_rows;
   const inspector = node("section", "code-pane",
     node("header", "step-header", node("strong", "accent", focused.path.slice(0, focused.path.lastIndexOf("/"))), heading(focused.title)),
     node("div", "bar diff-toolbar", node("code", "grow", focused.path),
-      code("+" + folderFixture.additions + " / −" + folderFixture.deletions), button("Copy path"), button("Open in Zed"), button("Find"), button("Code")),
+      code("+" + (added ? rows.length : folderFixture.additions) + " / −" + (added ? 0 : folderFixture.deletions)), button("Copy path"), button("Open in Zed"), button("Find"), button("Code")),
     search ? node("div", "bar diff-search",
       input("Search changed text", search === "empty" ? "no matching text" : "published"),
       label(search === "empty" ? "0 matches" : "1 / 2"),
       Object.assign(button("Previous"), {disabled: search === "empty"}),
       Object.assign(button("Next"), {disabled: search === "empty"}), button("Close")) : [],
-    node("section", "diff", fixtureDiff(folderFixture.code_rows, folderFixture.syntax, undefined,
+    node("section", "diff", fixtureDiff(rows, added ? [] : folderFixture.syntax, undefined,
       search === true ? {row: 2, first: 21, last: 30} : undefined)),
-    node("footer", "bar review-footer", grow(), button("Mark viewed", "primary")));
+    node("footer", "bar review-footer", grow(), button(focused.approved ? "Viewed" : "Mark viewed", focused.approved ? "" : "primary")));
   const toolbar = node("div", "bar flow-bar", picker("Review", "Changed files"), button("7 files"),
     grow(), button("Back to flow"), node("span", "folder-toolbar-end"));
   return node("main", "full-review publish-review folder-review", statusBar(true, dark, true), toolbar,
@@ -748,6 +756,8 @@ export function fixtureEvidenceAdvance(advanced) {
 
 export function streamingChat(scrolled = false, stopped = false) {
   const view = fixtureReview(true);
+  if (!view.querySelector(".publish-second").textContent.includes(chatTurn.nextFile))
+    throw new Error("Streaming Chat requires the next review file");
   view.querySelector(".publish-first .check").checked = false;
   view.querySelector(".publish-first .card").classList.remove("checked");
   view.querySelector(".progress").replaceWith(progress(0, 2));

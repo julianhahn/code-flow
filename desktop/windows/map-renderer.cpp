@@ -153,8 +153,10 @@ struct Renderer {
 
     HRESULT setup() {
         const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-        hardware = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-            flags, nullptr, 0, D3D11_SDK_VERSION, &graphics, nullptr, &immediate);
+        wchar_t warp[2]{};
+        if (GetEnvironmentVariableW(L"CODE_FLOW_TEST_WARP", warp, 2) != 1 || warp[0] != L'1')
+            hardware = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
+                flags, nullptr, 0, D3D11_SDK_VERSION, &graphics, nullptr, &immediate);
         if (FAILED(hardware)) {
             HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
                 flags, nullptr, 0, D3D11_SDK_VERSION, &graphics, nullptr, &immediate);

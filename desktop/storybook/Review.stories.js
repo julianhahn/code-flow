@@ -62,6 +62,8 @@ export const WindowFixtureDark = story(() => ui.fixtureReview(true, true), true)
 export const WindowFixtureDashboard = story(() => ui.fixtureScreen("dashboard"));
 export const WindowFixtureOverview = story(() => ui.fixtureScreen("overview"));
 export const WindowFixtureFolders = story(() => ui.fixtureFolders());
+export const WindowFixtureFoldersDown = story(() => ui.fixtureFolders(false, false, false, 5));
+export const WindowFixtureFoldersRight = story(() => ui.fixtureFolders(false, false, false, 3));
 export const WindowFixtureFoldersFiltered = story(() => ui.fixtureFolders(true));
 export const WindowFixtureFoldersDark = story(() => ui.fixtureFolders(false, true), true);
 export const WindowFixtureGenerating = story(ui.fixtureGenerating);

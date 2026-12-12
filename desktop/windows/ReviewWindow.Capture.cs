@@ -103,11 +103,13 @@ sealed partial class ReviewWindow
             case 0:
                 if (stream == null || !stream.Text.Contains(Field(fixture, "first"))) return;
                 CaptureWindow("streaming-chat");
-                Navigate(1, "box");
+                // Exercise navigation before the status request can complete on the UI thread.
+                PollChat();
+                OnKeyDown(new KeyEventArgs(Keys.Right));
                 stage++;
                 break;
             case 1:
-                if (!path.Text.EndsWith("publish.ts") || !codeSurface.SelectedText.Equals(""))
+                if (!path.Text.EndsWith(Field(fixture, "nextFile")) || !codeSurface.SelectedText.Equals(""))
                     throw new InvalidOperationException("Navigation left stale Chat context.");
                 gate("more");
                 stage++;
@@ -813,6 +815,44 @@ sealed partial class ReviewWindow
         if (!side.Panel2Collapsed) ToggleChat();
         OpenFolders(() => {
             CaptureWindow("folders");
+            CaptureFolderMoves();
+        });
+    }
+
+    void CaptureFolderMoves()
+    {
+        var moves = new Queue<Tuple<Keys, string, string>>();
+        moves.Enqueue(Tuple.Create(Keys.Down, "model.spec.ts", "folders-down"));
+        moves.Enqueue(Tuple.Create(Keys.Right, "Review.tsx", "folders-right"));
+        moves.Enqueue(Tuple.Create(Keys.Down, "Review.tsx", "folders-boundary"));
+        moves.Enqueue(Tuple.Create(Keys.Left, "document.ts", "folders-left"));
+        moves.Enqueue(Tuple.Create(Keys.V, "model.spec.ts", "folders-advanced"));
+        moves.Enqueue(Tuple.Create(Keys.Up, "document.ts", "folders-up"));
+        moves.Enqueue(Tuple.Create(Keys.Space, "document.ts", "folders-undone"));
+        var timer = new Timer { Interval = 90 };
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        int frame = 0;
+        Tuple<Keys, string, string> expected = null;
+        timer.Tick += (sender, e) => {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Folder navigation stalled.");
+            CaptureWindow("folder-frame-" + (frame++).ToString("D3"));
+            if (busy || frame % 3 != 0) return;
+            if (expected != null) {
+                if (!Field(visualState, "path").EndsWith("/" + expected.Item2))
+                    throw new InvalidOperationException("Wrong folder destination in " + expected.Item3);
+                if ((expected.Item1 == Keys.Up || expected.Item1 == Keys.Space) &&
+                    Equals(Value(items[index], "approved"), true) != (expected.Item1 == Keys.Up))
+                    throw new InvalidOperationException("Folder approval did not persist correctly.");
+                CaptureWindow(expected.Item3);
+            }
+            if (moves.Count > 0) {
+                expected = moves.Dequeue();
+                var key = new KeyEventArgs(expected.Item1);
+                OnKeyDown(key);
+                if (!key.SuppressKeyPress) throw new InvalidOperationException("Ignored folder key " + expected.Item1);
+                return;
+            }
+            timer.Dispose();
             SendReview(Request("folders", "hide_specs", true), () => {
                 CaptureWindow("folders-filtered");
                 lightMode.Checked = false;
@@ -836,7 +876,8 @@ sealed partial class ReviewWindow
                     });
                 });
             });
-        });
+        };
+        timer.Start();
     }
 
     void CaptureWindow(string name, Form dialog = null)

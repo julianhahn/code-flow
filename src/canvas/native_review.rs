@@ -759,6 +759,23 @@ impl Board {
 
     fn navigate(&mut self, direction: i64, unit: &str) {
         let backward = direction < 0;
+        if self.active_flow.is_none() {
+            use code_flow_core::review::{folder_destination, FolderMove};
+            let movement = match unit {
+                "box" => FolderMove::Horizontal,
+                "step" => FolderMove::Vertical,
+                "unviewed" => FolderMove::NextUnviewed,
+                _ => return,
+            };
+            let Some(Item::File { file }) = self.items.get(self.selected) else { return };
+            let next = folder_destination(&self.folder_order(), *file, movement, backward, |id| {
+                self.session.viewed.borrow().contains(&id)
+            });
+            if let Some(file) = next {
+                self.set_position(self.items.len() - self.review.files.len() + file, 0);
+            }
+            return;
+        }
         if unit == "step" {
             let count = self.step_count(self.selected);
             if backward && self.step > 0 {
@@ -799,13 +816,6 @@ impl Board {
                     }));
                 }
             }
-        } else {
-            let file_start = self.items.len() - self.review.files.len();
-            stops.extend(
-                self.folder_order()
-                    .into_iter()
-                    .map(|(_, file)| (None, file_start + file, false)),
-            );
         }
         let current = if unit == "flow" {
             stops
@@ -962,7 +972,8 @@ impl Board {
                         self.set_position(selected, 0);
                     }
                     if value {
-                        self.navigate(1, "box");
+                        let unit = if self.active_flow.is_none() { "unviewed" } else { "box" };
+                        self.navigate(1, unit);
                     }
                 }
             }

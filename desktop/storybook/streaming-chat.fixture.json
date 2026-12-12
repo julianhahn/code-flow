@@ -1,5 +1,6 @@
 {
   "question": "When does the publish button appear?",
+  "nextFile": "publish.ts",
   "first": "The reviewer sees the publish button when the publishing controls open.",
   "detail": "Opening the controls lets a reviewer check the prepared draft. Confirming publication is a separate step.",
   "last": "The worker then records publication.",

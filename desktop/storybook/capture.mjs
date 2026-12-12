@@ -40,6 +40,15 @@ try {
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
+    if (story.id.includes("--window-fixture-folders")) {
+      const visible = await component.locator(".folder-file.selected").evaluate(card => {
+        const view = card.closest(".board").getBoundingClientRect();
+        const bounds = card.getBoundingClientRect();
+        return bounds.left >= view.left && bounds.right <= view.right &&
+          bounds.top >= view.top && bounds.bottom <= view.bottom;
+      });
+      if (!visible) throw new Error("Clipped folder selection in " + story.id);
+    }
     if (story.id.endsWith("long-explanation-laptop") || story.id.includes("--window-fixture-long-finding")) {
       const clipped = await component.locator(".sidebar").evaluate(sidebar => {
         const input = sidebar.querySelector(".composer").getBoundingClientRect();

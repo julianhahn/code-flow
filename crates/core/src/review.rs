@@ -105,6 +105,58 @@ pub fn folder_order(files: &[FilePatch], hide_specs: bool) -> Vec<(usize, usize)
     order
 }
 
+#[derive(Clone, Copy)]
+pub enum FolderMove {
+    Horizontal,
+    Vertical,
+    NextUnviewed,
+}
+
+/// Entries are sorted by column, then by path, with hidden files removed.
+pub fn folder_destination(
+    order: &[(usize, usize)],
+    file: usize,
+    movement: FolderMove,
+    backward: bool,
+    viewed: impl Fn(usize) -> bool,
+) -> Option<usize> {
+    let index = order.iter().position(|&(_, id)| id == file)?;
+    let column = order[index].0;
+    let first = order.partition_point(|&(col, _)| col < column);
+    let end = order.partition_point(|&(col, _)| col <= column);
+    match movement {
+        FolderMove::Horizontal => {
+            let neighbor = if backward { first.checked_sub(1)? } else { end };
+            let target = order.get(neighbor)?.0;
+            let start = order.partition_point(|&(col, _)| col < target);
+            let stop = order.partition_point(|&(col, _)| col <= target);
+            Some(order[(start + (index - first)).min(stop - 1)].1)
+        }
+        FolderMove::Vertical if backward => order[first..index].last().map(|entry| entry.1),
+        FolderMove::Vertical => order[index + 1..end].first().map(|entry| entry.1),
+        FolderMove::NextUnviewed => order[index + 1..end]
+            .iter()
+            .find_map(|&(_, id)| (!viewed(id)).then_some(id)),
+    }
+}
+
+#[test]
+fn folder_moves_respect_columns_and_visible_rows() {
+    use FolderMove::*;
+    let files = [(0, 3), (0, 9), (0, 5), (2, 6), (2, 7), (4, 8)];
+    let go = |id, action, back| folder_destination(&files, id, action, back, |i| i == 9);
+    assert_eq!(go(3, NextUnviewed, false), Some(5));
+    assert_eq!(go(5, NextUnviewed, false), None);
+    assert_eq!(go(5, Vertical, false), None);
+    assert_eq!(go(6, Vertical, true), None);
+    assert_eq!(go(5, Horizontal, false), Some(7));
+    assert_eq!(go(7, Horizontal, true), Some(9));
+    assert_eq!(go(7, Horizontal, false), Some(8));
+    assert_eq!(go(8, Horizontal, false), None);
+    assert_eq!(go(3, Horizontal, true), None);
+    assert_eq!(go(99, Horizontal, true), None);
+}
+
 pub fn reference_summary(path: &str) -> String {
     format!("Reference links for {path}\nFile dependencies are not analyzed for this review.")
 }

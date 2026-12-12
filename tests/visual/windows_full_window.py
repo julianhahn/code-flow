@@ -9,7 +9,7 @@ from window_capture import window_workspace
 from pathlib import Path
 from zipfile import ZipFile
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops, ImageColor, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop_service import prepare, seed_diagram
@@ -154,8 +154,32 @@ def check_review_colors(storybook, native):
         raise SystemExit("Missing review styling: " + ", ".join(failures))
 
 
+def check_folder_selection(storybook, native):
+    # At the fixed 1920 x 1009 viewport only the selected file uses the accent
+    # outline below the toolbar. Whole-window drift misses a one-card shift.
+    tokens = json.loads((Path(__file__).resolve().parents[2] / "desktop/storybook/tokens.json").read_text())
+    accent = ImageColor.getrgb(tokens["accent"])
+
+    def outline(path):
+        with Image.open(path) as frame:
+            area = frame.convert("RGB").crop((0, 245, 922, 800))
+        red, green, blue = ImageChops.difference(area, Image.new("RGB", area.size, accent)).split()
+        distance = ImageChops.lighter(red, ImageChops.lighter(green, blue))
+        bounds = distance.point(lambda value: 255 if value < 6 else 0).getbbox()
+        if not bounds or bounds[2] - bounds[0] < 330:
+            raise AssertionError(f"Missing or clipped folder selection in {path}")
+        return bounds
+
+    for case in ("folders", "folders-down", "folders-right"):
+        expected = outline(storybook / f"code-flow-review--window-fixture-{case}.png")
+        actual = outline(native / f"native-{case}.png")
+        if any(abs(a - b) > 5 for a, b in zip(expected, actual)):
+            raise AssertionError(f"{case} selection moved from {expected} to {actual}")
+
+
 def compare(storybook, native, output):
     check_review_colors(storybook, native)
+    check_folder_selection(storybook, native)
     for state in ("first-frame", "loading", "partial"):
         with Image.open(native / "progressive" / f"native-inbox-{state}.png") as image:
             region = image.convert("RGB").crop((450, 320, 1400, 545))
@@ -172,7 +196,7 @@ def compare(storybook, native, output):
         pair.paste(actual.crop(area), (0, area[3] - area[1]))
         pair.save(output / "author-inbox-comparison.png")
     case_heights = {"review": 178, "sidebar": 178, "dark": 178, "dashboard": 77, "overview": 119, "folders": 178,
-                    "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
+                    "folders-down": 178, "folders-right": 178, "folders-filtered": 178, "folders-dark": 178, "diff-search": 178,
                     "diff-search-empty": 178, "diff-scrollbars": 178, "diff-large-font": 178, "code-options": 178,
                     "full-connections": 178, "branch-picker": 178, "generating": 178,
                     "pull-request-overview": 119, "pull-request-overview-dark": 119}

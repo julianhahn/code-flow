@@ -20,4 +20,4 @@ The diagram and source inspector maintain separate selections. Reading only the 
 
 ## Verification
 
-Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client.
+Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client. Force a reply poll and a Right Arrow press in the same event loop turn. Verify navigation still changes the inspector while the sent message retains its original source.

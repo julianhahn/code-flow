@@ -88,7 +88,19 @@ def exercise(binary, workspace):
     assert "Publish" in focused["diff"]
     assert any(span[0] == "definition" for span in focused["syntax"]), focused["syntax"]
     ordered_files = [entry["index"] for entry in board["folder_map"]["files"]]
-    assert advanced["selected"] == ordered_files[ordered_files.index(file) + 1]
+    # Frontend has one file. Approval must not jump to Shared.
+    assert advanced["selected"] == file
+    _, _, marked, _, skipped, _, _, _ = exchange(
+        {"op": "resume"},
+        {"op": "select", "index": ordered_files[1]},
+        {"op": "approve", "value": True},
+        {"op": "select", "index": ordered_files[0]},
+        {"op": "approve", "value": True},
+        {"op": "approve", "index": ordered_files[0], "value": False},
+        {"op": "approve", "index": ordered_files[1], "value": False},
+        {"op": "select", "index": file},
+    )
+    assert marked["selected"] == skipped["selected"] == ordered_files[2]
     assert again["items"][file]["approved"] is True
     assert undone["items"][file]["approved"] is False
     (resumed,) = exchange({"op": "resume"})
@@ -157,7 +169,22 @@ def exercise(binary, workspace):
         {"op": "navigate", "unit": "box", "direction": 1, "known_folder": folder["folder_map"]["key"]},
     )
     assert "files" not in cached_folder["folder_map"]
-    assert cached_folder["path"].endswith("model.spec.ts")
+    assert cached_folder["path"].endswith("Review.tsx")
+    _, _, down, right, boundary, left, up, hidden, skip, last = exchange(
+        {"op": "resume"}, {"op": "folders"},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "box", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "box", "direction": -1},
+        {"op": "navigate", "unit": "step", "direction": -1},
+        {"op": "folders", "hide_specs": True},
+        {"op": "navigate", "unit": "step", "direction": 1},
+        {"op": "navigate", "unit": "step", "direction": 1},
+    )
+    assert down["path"].endswith("model.spec.ts")
+    assert right["path"].endswith("Review.tsx") and boundary["path"] == right["path"]
+    assert left["path"].endswith("document.ts") and up["path"] == hidden["path"] == left["path"]
+    assert skip["path"].endswith("model.ts") and last["path"] == skip["path"]
     _, first_hit, next_hit, previous_hit, absent = exchange(
         {"op": "resume"},
         {"op": "search", "query": "PUBLISHED"},

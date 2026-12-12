@@ -82,3 +82,7 @@ Check the plan and picker order, follow every mapped finding to the expected gro
 ## Streaming Windows Chat
 
 The full-window check runs `python tests/visual/windows_chat.py <payload> <new-output-directory>` with an isolated clone and a local read-only ACP fixture. Replay the `native-chat-frame-*.png` sequence. Check that the selected line stays on the user message through navigation and history reload, Stop retains the partial reply, and scrolling up pauses following until the bottom is reached. The fixture uses explicit gates and measures no live model latency.
+
+For Windows software-only captures set `CODE_FLOW_TEST_WARP=1` in the test process. This skips the hardware device attempt. Check folder navigation through Down, Right, the bottom boundary and Left in the folder-frame recording.
+
+Set `CODE_FLOW_LEFT_MONITOR=1` for a Windows launch on the leftmost monitor. Normal capture windows are transparent in that mode. Presented resize tests require an interactive display.
