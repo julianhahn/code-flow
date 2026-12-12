@@ -12,6 +12,7 @@ Apply this workflow at the start of every change, in every session.
 2. For a decision change, review the [architecture decision records](docs/adr/README.md) first. Update the relevant ADR or add one, then check the other ADRs for conflicting guidance and reconcile it.
 3. Start native client implementation only after completing the applicable Storybook and ADR updates. Open the updated client, exercise the affected interactions, capture a short video, and watch it back against the Storybook reference and ADRs. Fix gaps and repeat the loop until the result meets both.
 4. For every native UI change, check the visual harness covers the reported screen, its realistic data, and the interaction that exposes the issue. If coverage is missing, add a regression case before changing native code and confirm it detects the original problem when the old build is available. Use the same fixture, viewport, theme, and selection in Storybook and the native client. Check the full screen and the affected region, and inspect the recording during the transition as well as after it settles. A passing harness run only verifies the states it exercises.
+5. Keep each reproduced visual failure as a shared Storybook case and a targeted regression check. After troubleshooting, reconcile its component and ADR, rerun the failing case and the surrounding workflow, and inspect both recordings. For map routing run the [return lanes check](tests/visual/README.md#return-lanes). Never count skipped or missing captures as a pass.
 
 ## Shared Rust core
 

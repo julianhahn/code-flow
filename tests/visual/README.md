@@ -48,3 +48,22 @@ The offline desktop fixture checks that the code pane stays wider than the map w
 XDG_STATE_HOME="$(mktemp -d)" CODE_FLOW_BENCH_OUTPUT="$PWD/target/map-and-code" \
   cargo test --release --locked --bin code-flow app::live::map_and_code_keeps_the_action_with_its_diff -- --exact --ignored
 ```
+
+## Return lanes
+
+Run the focused check before and after touching map routing. Install the Storybook dependencies and Playwright Chromium as for the other visual checks. Use Python 3 with Pillow, Node.js and FFmpeg with libx264 on the command path. From the repository root, give each run a fresh output directory and the Windows x64 DLL under test.
+
+```sh
+python tests/visual/return_lanes.py target/lanes/before --dll path/to/current/code-flow-map.dll
+python tests/visual/return_lanes.py target/lanes/after --dll path/to/candidate/code-flow-map.dll
+```
+
+The runner rebuilds four Storybook references from the shared fixture and loads the renderer into a hidden test window. It records both themes at every integer zoom from 100% down to 85%. These videos replay sampled renderer output. They cannot establish live animation timing. Check the actual window and the progressive review recording separately.
+
+Inspect the side-by-side PNGs, local crops and both MP4s. The report records the DLL hash and measured pixel bands. Each sampled frame must show three separate return captions, rails and arrow ports in the reserved areas. An incomplete run or any nonzero exit blocks sign-off. On failure, identify which measurement changed, correct the implementation and rerun in a new directory. Preserve the regression, component and agreed ADR. Never adjust thresholds merely to match the output.
+
+On macOS, Linux or Windows, replay a copied capture directory with the original references. The replay verifies the supplied frames only. Native macOS and Linux rendering require their own platform captures.
+
+```sh
+python tests/visual/return_lanes.py target/lanes/replay --native target/lanes/before --storybook target/lanes/before/storybook
+```

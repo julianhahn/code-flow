@@ -24,7 +24,11 @@ try {
   const fixture = JSON.parse(await readFile("publish-review.fixture.json", "utf8"));
   browser = await chromium.launch({executablePath: process.env.CODE_FLOW_CHROMIUM || undefined});
   const page = await browser.newPage({viewport: {width: 1440, height: 900}, deviceScaleFactor: 1});
-  for (const story of Object.values(index.entries).filter(entry => entry.type === "story")) {
+  const filter = process.env.CODE_FLOW_STORY_FILTER;
+  const stories = Object.values(index.entries).filter(entry =>
+    entry.type === "story" && (!filter || entry.id.includes(filter)));
+  if (!stories.length) throw new Error("No matching Storybook references");
+  for (const story of stories) {
     const fullWindow = story.id.startsWith("code-flow-review--window-") ||
       ["code-flow-review--review", "code-flow-review--review-with-sidebar", "code-flow-review--review-dark"].includes(story.id);
     const wide = story.id.endsWith("sidebar-4-k");
@@ -56,7 +60,7 @@ try {
         if (problem) throw new Error(story.id + " has clipped sidebar tabs at " + width + "px");
       }
     }
-    const selector = (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
+    const selector = story.id.includes("--return-lanes") ? ".lane-frame" : (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : story.id.endsWith("connected-map") ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
     const target = selector ? component.locator(selector) : component;
     const name = wide ? story.id.replace(/-4-k$/, "-4k") : story.id;
     await target.screenshot({path: resolve(destination, name + ".png"), animations: "disabled"});

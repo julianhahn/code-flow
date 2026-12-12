@@ -16,3 +16,9 @@
 - Use the existing GPU renderer on Windows. Keep selected content visible while panning and zooming. Keep detailed text visible on sparse maps. In dense maps, fade secondary text only when zoomed far out.
 
 [Screen and transition inventory](../review-design-reference.md)
+
+## Regression loop
+
+Keep a minimized, offline version of each reproduced defect with its Storybook component and an executable check. Use the same input for the native renderer. Run the check on the failing build, inspect the failing region, then repeat against the candidate. Keep both sets of evidence outside Git. Record the final rule here or in the relevant behavior ADR and keep the case after the fix. Never refresh the reference from a failing client.
+
+For shared returns, reserve a distinct port, rail and readable caption row per return. Keep labels clear of cards and one another. The [return lanes check](../../tests/visual/README.md#return-lanes) measures the specific area in both themes at default and full zoom. A whole-window similarity score cannot waive a local failure. Missing evidence is unverified. Check the surrounding workspace and the transition separately.

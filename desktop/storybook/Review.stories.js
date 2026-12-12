@@ -118,3 +118,8 @@ export const WindowFixtureFlowPreviewSetupDark = darkWindow(() => ui.fixtureFlow
 
 export const WindowFixtureDarkStack = darkWindow(ui.fixtureDarkStack);
 export const WindowFixtureOpenError = story(() => ui.fixtureDialog("open-error"));
+
+export const ReturnLanes = story(ui.returnLanes, false, true);
+export const ReturnLanesDark = story(ui.returnLanes, true, true);
+export const ReturnLanesDefault = story(() => ui.returnLanes(.85), false, true);
+export const ReturnLanesDefaultDark = story(() => ui.returnLanes(.85), true, true);

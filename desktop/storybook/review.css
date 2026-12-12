@@ -465,3 +465,9 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .dark .inbox-stack .inbox-card:hover { border-color:var(--cf-accent); }
 .dark .inbox-stack .inbox-summary { color:var(--cf-stackCopy); }
 .dark .inbox-stack :is(.inbox-meta,.inbox-dates dt,.inbox-number) { color:var(--cf-stackMuted); }
+
+.return-lanes { position:relative; background:var(--cf-canvas); }
+.return-wire { left:calc(20px + var(--cf-cardWidth)); border:2px dashed var(--cf-returnEdge); border-left:none; }
+.return-wire::before { content:""; position:absolute; top:-5px; width:7px; height:7px;
+  transform:rotate(45deg); border:solid currentColor; border-width:0 0 2px 2px; color:var(--cf-returnEdge); }
+.return-wire span { position:absolute; left:54px; top:-10px; white-space:nowrap; color:var(--cf-returnEdge); font:13px/18px "Segoe UI",sans-serif; }

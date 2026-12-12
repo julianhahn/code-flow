@@ -1,0 +1,10 @@
+{
+  "width": 720, "height": 690,
+  "cards": [
+    {"title": "Set the document rules", "path": "document.ts", "steps": ["Check the document type.", "Read the saved terms.", "Apply the rules."]},
+    {"title": "Check eligibility", "path": "eligibility.ts", "steps": ["Check which deductions are allowed."], "caption": "Return eligible deductions"},
+    {"title": "Read the previous invoice", "path": "terms.ts", "steps": ["Use the original percentages."], "caption": "Return the saved percentages"},
+    {"title": "Calculate the total", "path": "totals.ts", "steps": ["Apply deductions before tax."], "caption": "Return the taxable amount"}
+  ],
+  "tops": [20, 230, 385, 540]
+}

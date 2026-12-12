@@ -1,3 +1,4 @@
+import lanes from "./return-lanes.fixture.json";
 import stackEntries from "./review-stack.fixture.json";
 import inboxEntries from "./review-inbox.fixture.json";
 import tokens from "./tokens.json";
@@ -625,4 +626,25 @@ export function fixtureFlowPreview(state = "setup") {
       : body("Use the configured preview session or sign in to capture this flow."),
     bar(grow(), button("Close"), state === "ready" ? [] : button("Capture preview", "primary")));
   return reviewOverlay(content);
+}
+
+export function returnLanes(zoom = 1) {
+  const view = node("div", "return-lanes");
+  Object.assign(view.style, {width: lanes.width + "px", height: lanes.height + "px"});
+  lanes.cards.forEach((card, i) => {
+    const placed = node("div", "placed", mapCard({...card, activeStep: 0}, !i));
+    Object.assign(placed.style, {left: "20px", top: lanes.tops[i] + "px"});
+    view.append(placed);
+    if (!i) return;
+    const top = lanes.tops[0] + 30 + (lanes.cards.length - 1 - i) * 36;
+    const wire = node("div", "placed return-wire", node("span", "", card.caption));
+    Object.assign(wire.style, {top: top + "px", width: 10 + i * 10 + "px",
+      height: lanes.tops[i] + 32 - top + "px"});
+    view.append(wire);
+  });
+  view.style.transformOrigin = "top left";
+  view.style.transform = "scale(" + zoom + ")";
+  const frame = node("div", "lane-frame", view);
+  Object.assign(frame.style, {width: lanes.width + "px", height: lanes.height + "px"});
+  return frame;
 }
