@@ -142,6 +142,11 @@ def check_review_colors(storybook, native):
         ("dark", "native-dark", (10, 200, 425, 370), tokens["action"]),
         ("sidebar", "native-sidebar", (10, 200, 425, 370), tokens["marker"]),
     ]
+    for story, capture, palette in (("dark-stack", "dark-stack", tokens["dark"]),
+                                    ("stack-updated", "stack-light", tokens)):
+        for state in ("Approved", "Merged", "Review", "Changed"):
+            checks.append((story, "progressive/native-" + capture, (410, 290, 1500, 980),
+                           palette["inbox" + state]))
     failures = []
     for case, capture_name, region, color in checks:
         rgb = tuple(bytes.fromhex(color[1:]))

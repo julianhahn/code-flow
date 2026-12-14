@@ -90,6 +90,18 @@ try {
     const target = selector ? component.locator(selector) : component;
     const name = wide ? story.id.replace(/-4-k$/, "-4k") : story.id;
     await target.screenshot({path: resolve(destination, name + ".png"), animations: "disabled"});
+    if (story.id.endsWith("--window-fixture-inbox-open-actions")) {
+      for (const action of ["title", "body", "keyboard"]) {
+        await page.reload();
+        const card = component.locator(".inbox-card");
+        await component.locator(".inbox-stack header").dblclick();
+        await card.locator(".inbox-meta").click();
+        if (action === "title") await card.locator("h2 button").click();
+        if (action === "body") await card.locator(".inbox-meta").dblclick();
+        if (action === "keyboard") await card.press("Enter");
+        await component.locator(".pr-eyebrow").filter({hasText: "#42"}).waitFor({timeout: 3000});
+      }
+    }
   }
 } finally {
   await browser?.close();

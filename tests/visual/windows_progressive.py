@@ -58,6 +58,14 @@ def capture(payload, output):
                         str(output), "--capture-progressive-review"], env=env, check=True, timeout=46)
         for state in ("long-explanation-laptop", "long-description-end", "long-overview", "long-overview-dark", "review-goals", "review-goals-open", "author-inbox", "dark-stack", "dark-stack-filtered", "dark-stack-restored", "filtered-stack-goal", "inbox-filtered", "inbox-first-frame", "inbox-loading", "inbox-partial", "personal-prs", "pr-flow-plan", "pr-flow-plan-complete", "first-flow-while-generating", "automatic-findings", "linked-finding", "widened-findings-sidebar-dark"):
             assert (output / f"native-{state}.png").is_file(), state
+        # Each route gets a fresh window so the previous selection cannot satisfy the assertion.
+        env.pop("CODE_FLOW_INBOX_FIXTURE")
+        for action in ("title", "enter", "double-click"):
+            folder = output / action
+            env["CODE_FLOW_OPEN_ACTION"] = action
+            subprocess.run([str(workspace / "code-flow-winforms.exe"), "--capture-review",
+                            str(folder), "--capture-progressive-review"], env=env, check=True, timeout=46)
+            assert (folder / f"native-opened-{action}.png").exists(), action
 
 
 if __name__ == "__main__":

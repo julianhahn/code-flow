@@ -130,15 +130,23 @@ sealed partial class ReviewWindow
         pullRequestGrid.Margin = Padding.Empty;
         pullRequestGrid.Paint += PaintInboxLoading;
         pullRequestGrid.CellPainting += PaintPullRequest;
-        pullRequestGrid.CellMouseClick += (sender, e) => {
-            if (e.Button != MouseButtons.Left || e.RowIndex < 0) return;
-            int titleTop = StackHeaderHeight(e.RowIndex) + 13;
-            int titleLeft = StackNumber(e.RowIndex).Length == 0 ? 15 : lightMode.Checked ? 56 : 61;
-            if (e.X >= titleLeft && e.Y >= titleTop && e.Y < titleTop + 22)
-                OpenListedPullRequest(e.RowIndex);
+        string pressedPr = null;
+        bool doublePress = false;
+        pullRequestGrid.MouseDown += (sender, e) => {
+            int row = InboxCardAt(e.Location);
+            pressedPr = e.Button == MouseButtons.Left && row >= 0 ? Field(shownPullRequests[row], "number") : null;
+            doublePress = e.Clicks == 2;
         };
-        pullRequestGrid.CellMouseDoubleClick += (sender, e) => {
-            if (!busy && e.Y >= StackHeaderHeight(e.RowIndex)) OpenListedPullRequest(e.RowIndex);
+        pullRequestGrid.MouseUp += (sender, e) => {
+            string pressed = pressedPr;
+            pressedPr = null;
+            if (e.Button != MouseButtons.Left || pressed == null) return;
+            int row = InboxCardAt(e.Location);
+            if (row < 0 || Field(shownPullRequests[row], "number") != pressed) return;
+            var cell = pullRequestGrid.GetCellDisplayRectangle(0, row, false);
+            int titleTop = cell.Top + StackHeaderHeight(row) + 13;
+            if (doublePress || (e.Y >= titleTop && e.Y < titleTop + 22))
+                OpenListedPullRequest(row);
         };
         pullRequestGrid.KeyDown += (sender, e) => {
             if (e.KeyCode == Keys.Enter && pullRequestGrid.CurrentCell != null) {
@@ -328,6 +336,18 @@ sealed partial class ReviewWindow
             TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
+    static Color[] InboxTone(string state)
+    {
+        switch (state) {
+            case "You approved": case "Approved": return ReviewStyle.InboxColors["Approved"];
+            case "Merged": return ReviewStyle.InboxColors["Merged"];
+            case "Review requested": case "Review required": return ReviewStyle.InboxColors["Review"];
+            case "New commits since approval": return ReviewStyle.InboxColors["Changed"];
+            case "Changes requested": case "You requested changes": return ReviewStyle.InboxColors["Blocked"];
+            default: return null;
+        }
+    }
+
     void PaintPullRequest(object sender, DataGridViewCellPaintingEventArgs e)
     {
         if (e.RowIndex < 0 || e.RowIndex >= shownPullRequests.Length) return;
@@ -380,15 +400,21 @@ sealed partial class ReviewWindow
                 TextRenderer.DrawText(e.Graphics, Field(stack, "position"), ReviewStyle.Bold, marker,
                     ReviewStyle.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
-            int inset = stack == null ? 3 : darkStack ? 49 : 44;
-            int right = stack == null ? 6 : darkStack ? 11 : 16;
-            int bottomSpace = EndsStack(e.RowIndex) ? 20 : 8;
-            var card = new Rectangle(bounds.X + inset, bounds.Y + header + 4, bounds.Width - inset - right, bounds.Height - header - bottomSpace);
+            var card = InboxCardBounds(e.RowIndex, bounds, header);
             if (card.Width <= 0) return;
+            string reviewState = Field(pr, "review_status");
+            var tone = InboxTone(reviewState);
+            if (tone != null) background.Color = tone[0];
             using (var shape = ReviewStyle.Outline(card, darkStack ? 6 : 9)) {
                 var smoothing = e.Graphics.SmoothingMode;
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 e.Graphics.FillPath(background, shape);
+                if (tone != null) {
+                    var saved = e.Graphics.Save();
+                    e.Graphics.SetClip(new Rectangle(card.X, card.Y, 4, card.Height), CombineMode.Intersect);
+                    using (var edge = new SolidBrush(tone[1])) e.Graphics.FillPath(edge, shape);
+                    e.Graphics.Restore(saved);
+                }
                 if (selected && pullRequestGrid.Focused) {
                     using (var focus = new Pen(ReviewStyle.Ink)) e.Graphics.DrawPath(focus, shape);
                 } else if (!darkStack) e.Graphics.DrawPath(border, shape);
@@ -412,11 +438,10 @@ sealed partial class ReviewWindow
                     darkStack ? ReviewStyle.StackCopy : ReviewStyle.Ink, InboxSummaryFlags);
             }
             int metaY = y + 34 + summaryHeight;
-            string reviewState = Field(pr, "review_status");
             int stateWidth = reviewState.Length == 0 ? 0 : Math.Min(copyWidth,
                 TextRenderer.MeasureText(reviewState, ReviewStyle.Bold).Width + 10);
             if (stateWidth > 0) TextRenderer.DrawText(e.Graphics, reviewState, ReviewStyle.Bold,
-                new Rectangle(x, metaY, stateWidth, 20), ReviewStyle.Accent, flags);
+                new Rectangle(x, metaY, stateWidth, 20), tone == null ? ReviewStyle.Muted : tone[1], flags);
             TextRenderer.DrawText(e.Graphics, "@" + Field(pr, "author") + (Field(pr, "branch").Length == 0 ? "" : "  ·  " + Field(pr, "branch")),
                 ReviewStyle.Body, new Rectangle(x + stateWidth, metaY, Math.Max(0, copyWidth - stateWidth), 19), darkStack ? ReviewStyle.StackMuted : ReviewStyle.Muted, flags);
             var requested = ShortDate(Field(pr, "requested_at"));
@@ -442,11 +467,45 @@ sealed partial class ReviewWindow
     static string ShortDate(string date)
     { return date.Length >= 10 ? date.Substring(0, 10) : date; }
 
+    Rectangle InboxCardBounds(int row, Rectangle bounds, int header)
+    {
+        bool stacked = StackNumber(row).Length != 0;
+        bool darkStack = stacked && !lightMode.Checked;
+        int inset = !stacked ? 3 : darkStack ? 49 : 44;
+        int right = !stacked ? 6 : darkStack ? 11 : 16;
+        int bottomSpace = EndsStack(row) ? 20 : 8;
+        return new Rectangle(bounds.X + inset, bounds.Y + header + 4, bounds.Width - inset - right, bounds.Height - header - bottomSpace);
+    }
+
+    int InboxCardAt(Point point)
+    {
+        int row = pullRequestGrid.HitTest(point.X, point.Y).RowIndex;
+        if (row < 0 || row >= shownPullRequests.Length) return -1;
+        var cell = pullRequestGrid.GetCellDisplayRectangle(0, row, false);
+        return InboxCardBounds(row, cell, StackHeaderHeight(row)).Contains(point) ? row : -1;
+    }
+
+    string pendingInboxNumber;
+    bool openingInboxPr;
+
     void OpenListedPullRequest(int row)
     {
         if (row < 0 || row >= shownPullRequests.Length) return;
+        if (openingInboxPr || pendingInboxNumber != null) return;
+        // A refresh may reorder the grid before the service is free.
+        pendingInboxNumber = Field(shownPullRequests[row], "number");
+        DispatchInboxOpen();
+    }
+
+    void DispatchInboxOpen()
+    {
+        if (busy || pendingInboxNumber == null) return;
+        string number = pendingInboxNumber;
+        pendingInboxNumber = null;
+        if (!pullRequestList.Visible) return;
+        openingInboxPr = true;
         mode.SelectedIndex = 0;
-        target.Text = Field(shownPullRequests[row], "number");
+        target.Text = number;
         OpenReview();
     }
 

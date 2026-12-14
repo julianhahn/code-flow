@@ -21,3 +21,5 @@ For recovery and findings, also replay a completed comparison when available usi
 ### Regression coverage for the review workspace
 
 Run [windows_source.py](../../tests/visual/windows_source.py) for identifier selection and definition jumps. In a disposable clipboard environment set `CODE_FLOW_TEST_CLIPBOARD=1` and check for the identifier-paste capture. A skipped clipboard check is not a pass. Run [windows_chat.py](../../tests/visual/windows_chat.py) for Find and return, and [windows_progressive.py](../../tests/visual/windows_progressive.py) for refresh, stack status and finding thread switches. Pair those captures with [desktop_jobs.py](../../tests/desktop_jobs.py) to check the actual report context, separate saved transcripts and approval-to-merge transitions.
+
+For every changed action, cover each supported input route and its observable outcome. Exercise the original controls, including mouse release and keyboard handling. Calling a command handler directly cannot verify the input path. Include a negative case, repeat activation, and a pending background request where applicable. Keep adjacent actions in the same regression suite.

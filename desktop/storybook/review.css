@@ -523,3 +523,15 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .route-definition { margin-left:14px; color:var(--cf-muted); font-size:12px; }
 
 .inbox-meta .inbox-state { color: var(--cf-accent); }
+.tone-Approved { --state-paper: var(--cf-inboxApproved); --state-ink: var(--cf-inboxApprovedInk); }
+.tone-Review { --state-paper: var(--cf-inboxReview); --state-ink: var(--cf-inboxReviewInk); }
+.tone-Merged { --state-paper: var(--cf-inboxMerged); --state-ink: var(--cf-inboxMergedInk); }
+.tone-Changed { --state-paper: var(--cf-inboxChanged); --state-ink: var(--cf-inboxChangedInk); }
+.tone-Blocked { --state-paper: var(--cf-inboxBlocked); --state-ink: var(--cf-inboxBlockedInk); }
+
+.scene .personal-prs .inbox-card:not(.tone-) {
+  background: var(--state-paper);
+  box-shadow: inset 4px 0 var(--state-ink);
+}
+.inbox-meta .inbox-state { color: var(--state-ink, var(--cf-muted)); }
+.inbox-card:focus-visible { outline: 2px solid var(--cf-ink); }

@@ -446,7 +446,9 @@ sealed partial class ReviewWindow : Form
                 Close();
             }
         }
+        if (Field(request, "op") == "open") openingInboxPr = false;
         if (!IsDisposed && finished != null) finished();
+        if (!IsDisposed) DispatchInboxOpen();
         if (!IsDisposed && returningFromSearch && !busy) RestoreSearchOrigin();
         if (!IsDisposed && !busy && pendingDefinition != null) {
             var lookup = pendingDefinition;

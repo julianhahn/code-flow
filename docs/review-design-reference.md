@@ -15,6 +15,7 @@ Use the [ADRs](adr/README.md) for workflow behavior and the [Storybook inventory
 
 | Screen or state | Reference | Native verification |
 | --- | --- | --- |
+| Open a PR | Window Fixture Inbox Open Actions | Exercise title click, body double-click and Enter. Ignore the stack header. While polling, open the originally selected PR once, even if rows move. |
 | Approval and merge lifecycle | Window Fixture Stack Refreshing, Stack Updated and Dark Stack | Keep cached cards during refresh. Check the last successful update, viewer approval, a newer head and a merged sibling. Refresh with no personal search hits and remove the stack only on full merge. See [0006](adr/0006-personal-review-inbox.md). |
 | Personal inbox with stacks, dates, and background summaries | Window Fixture Review Inbox With Stacks and Window Fixture Alex Oldest First | Start signed in, search for an author, sort oldest-first, and keep the stack in base-to-tip order without another fetch. |
 | Incomplete background summary | Window Fixture Personal Pull Requests Summarizing | Open and search the list before summaries arrive. |

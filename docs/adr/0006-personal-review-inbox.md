@@ -6,6 +6,9 @@
 
 ## Decision
 
+- Tint the entire PR card, with a matching leading edge and explicit status text in both themes. Use green for approvals, blue for review required, violet for merged, amber for new commits since approval and coral for changes requested. Keep open, closed and draft neutral. The stack rail and keyboard focus are independent of status.
+- A title click, a left double-click on the card body and Enter on the selected row each open the intended PR once. Headers and stack goals are inert. If Home is polling, retain the PR number captured at activation through any row replacement. See Inbox Open Actions.
+
 - Discover the GitHub identity from the existing authenticated CLI. If credentials are unavailable, show how to sign in and retry from Home.
 - Fetch the personalized list once at startup and refresh it on demand. Search and sorting use the loaded results. The personal list includes open PRs authored by, assigned to, requesting review from or reviewed by the signed-in user. An approval does not remove a PR from the inbox.
 - Show the viewer's own approval separately from an overall approval. Flag commits after that approval. A merged state takes precedence. Expand matching personal stacks using GitHub membership, including merged siblings and members no longer requesting review. Preserve position and status until all members merge. Remember active stack member IDs per repository and GitHub viewer across restarts. Recheck their current state even if the personal search returns no member. Keep explicit author and local search filters in effect.

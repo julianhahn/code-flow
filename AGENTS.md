@@ -6,7 +6,7 @@ Before making changes, run `git fetch origin main` and check how the active bran
 
 ## Required workflow for every change
 
-Apply this workflow at the start of every change, in every session.
+Apply this workflow at the start of every change, in every session. Cover each affected action and each supported input route with a regression test that exercises the control and checks the outcome. Include adjacent actions and background activity that could interfere. See [ADR 0013](docs/adr/0013-verification-loop.md).
 
 1. For a UI change, create or update the [Storybook reference](desktop/storybook) first. Check related pages, shared components, and interaction states for changes they also need.
 2. For a decision change, review the [architecture decision records](docs/adr/README.md) first. Update the relevant ADR or add one, then check the other ADRs for conflicting guidance and reconcile it.

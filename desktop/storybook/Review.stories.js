@@ -181,3 +181,5 @@ export const WindowFixtureIdentifierDefinition = story(() => ui.identifierReview
 export const WindowFixtureFindingThread = story(ui.findingThread);
 export const WindowFixtureStackRefreshing = darkWindow(() => ui.fixtureDarkStack(true));
 export const WindowFixtureStackUpdated = story(() => ui.fixtureDarkStack());
+
+export const WindowFixtureInboxOpenActions = story(ui.inboxOpenActions);

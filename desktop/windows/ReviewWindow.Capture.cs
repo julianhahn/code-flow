@@ -678,11 +678,41 @@ sealed partial class ReviewWindow
         });
     }
 
+    void ActivateInboxCard(string action)
+    {
+        pullRequestGrid.Focus();
+        pullRequestGrid.CurrentCell = pullRequestGrid[0, 0];
+        var cell = pullRequestGrid.GetCellDisplayRectangle(0, 0, false);
+        Action<int, bool> click = (offset, twice) => {
+            var xy = new IntPtr(((cell.Top + offset) << 16) | (cell.Left + 145));
+            foreach (int msg in twice ? new[] { 0x201, 0x202, 0x203, 0x202 } : new[] { 0x201, 0x202 })
+                SendMessage(pullRequestGrid.Handle, msg, new IntPtr(msg == 0x202 ? 0 : 1), xy);
+        };
+        int top = StackHeaderHeight(0);
+        click(10, true);
+        click(top + 50, false);
+        if (busy) throw new InvalidOperationException("Header or single body click opened a PR.");
+        if (action == "enter") {
+            var msg = Message.Create(pullRequestGrid.Handle, 0x100, (IntPtr)Keys.Enter, IntPtr.Zero);
+            if (!pullRequestGrid.PreProcessMessage(ref msg))
+                SendMessage(pullRequestGrid.Handle, 0x100, (IntPtr)Keys.Enter, IntPtr.Zero);
+        } else {
+            if (action == "poll") Send(Request("ping"), ignored => {}, false);
+            click(top + (action == "title" ? 22 : 50), action != "title");
+            if (action == "poll") {
+                // Simulate a refreshed list putting another PR in the clicked row.
+                shownPullRequests[0] = new Dictionary<string, object>(shownPullRequests[0]);
+                shownPullRequests[0]["number"] = 777;
+            }
+        }
+    }
+
     void CaptureProgressiveReview()
     {
         Directory.CreateDirectory(captureDirectory);
         ShowOverview(true);
         ShowPullRequestList();
+        var openAction = Environment.GetEnvironmentVariable("CODE_FLOW_OPEN_ACTION");
         var inboxFixture = Environment.GetEnvironmentVariable("CODE_FLOW_INBOX_FIXTURE");
         if (!string.IsNullOrEmpty(inboxFixture)) {
             var entries = json.Deserialize<Dictionary<string, object>[]>(File.ReadAllText(inboxFixture));
@@ -850,10 +880,19 @@ sealed partial class ReviewWindow
                 }
                 if (!stackGoals.ContainsKey("7") || !pullRequestSummaries.ContainsKey("42") || shownPullRequests.Length == 0) return;
                 CaptureWindow("personal-prs");
-                OpenListedPullRequest(0);
+                ActivateInboxCard(openAction ?? "poll");
                 stage++;
                 break;
             case 1:
+                if (visualState == null || Field(visualState, "pr") != "42") {
+                    throw new InvalidOperationException("Inbox failed to open PR 42 via " + (openAction ?? "double-click while polling"));
+                }
+                if (openAction != null) {
+                    CaptureWindow("opened-" + openAction);
+                    clock.Dispose();
+                    Close();
+                    return;
+                }
                 if (!generationTimer.Enabled || !items.Any(item => Field(item, "kind") == "box")) return;
                 if (generatedOverview == null || Field(generatedOverview, "what") != "Reviewers can publish a prepared draft.") return;
                 if (reviewReport != null) throw new InvalidOperationException("Review started before the second flow was ready.");

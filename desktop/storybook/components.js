@@ -641,12 +641,32 @@ export function fixtureFlowGenerationState(state) {
   trigger.before(node("div", "flow-notice", notice));
   return view;
 }
+function inboxTone(status) {
+  return ({"You approved": "Approved", Approved: "Approved", Merged: "Merged",
+    "Review requested": "Review", "Review required": "Review",
+    "New commits since approval": "Changed", "Changes requested": "Blocked",
+    "You requested changes": "Blocked"})[status] ?? "";
+}
+
+export function inboxOpenActions() {
+  const view = fixturePersonalPullRequests();
+  const home = view.querySelector(".publish-home");
+  renderInbox(home, inboxEntries.filter(pr => pr.id === 42));
+  const card = home.querySelector(".inbox-card");
+  card.tabIndex = 0;
+  const open = () => view.replaceWith(fixturePullRequestOverview());
+  card.querySelector("button").onclick = open;
+  card.ondblclick = open;
+  card.onkeydown = e => { if (e.key === "Enter") open(); };
+  return view;
+}
+
 function renderInbox(home, entries) {
   home.querySelector(".inbox-count").textContent = entries.length + (entries.length === 1 ? " pull request" : " pull requests");
   const groups = Map.groupBy(entries, pr => pr.stack ?? pr.id);
   const items = Array.from(groups, ([id, group]) => {
     const ordered = [...group].sort((a, b) => a.position - b.position);
-    const cards = ordered.map(pr => node("article", "inbox-card",
+    const cards = ordered.map(pr => node("article", "inbox-card tone-" + inboxTone(pr.review_status),
       node("div", "inbox-copy",
         node("h2", "", button(pr.title), node("span", "inbox-number", "#" + pr.id)),
         node("p", pr.summary ? "inbox-summary" : "inbox-pending", pr.summary || "Summary pending"),
