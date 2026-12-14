@@ -38,6 +38,205 @@ enum Item {
     File { file: usize },
 }
 
+// Keep declarations and readers together even when they are far apart in
+// the diff. Bound the model input independently of the number of files.
+fn overview_evidence(review: &Review) -> Value {
+    use std::collections::HashSet;
+    let field = regex::Regex::new(r"^\s*(?:(?:export|pub|readonly|type|interface|struct|class|enum|const)\s+)*([a-zA-Z_]\w*)\??\s*[:={]").unwrap();
+    let mut names = HashSet::new();
+    let mut files = Vec::new();
+    for file in &review.files {
+        let path = file.path.to_lowercase();
+        let contract = [
+            "type",
+            "schema",
+            "dto",
+            "model",
+            "contract",
+            "migration",
+            ".proto",
+        ]
+        .iter()
+        .any(|key| path.contains(key));
+        let test = path.contains("test") || path.contains("spec.");
+        let mut coordinates = super::flow_patch::HunkCoordinates::default();
+        let mut lines = Vec::new();
+        for row in file.patch.lines() {
+            let Some((old, line)) = coordinates.advance(row).last() else {
+                continue;
+            };
+            let text = row[1..].trim();
+            if text.is_empty() {
+                continue;
+            }
+            let changed = !row.starts_with(' ');
+            let declaration = changed
+                && !test
+                && (contract
+                    || ["interface ", "type ", "struct ", "class ", "enum "]
+                        .iter()
+                        .any(|k| text.contains(k)));
+            if declaration {
+                if let Some(cap) = field.captures(text) {
+                    names.insert(cap[1].to_owned());
+                }
+            }
+            lines.push((line, old, changed, declaration, text));
+        }
+        files.push((&file.path, test, lines));
+    }
+    let mut ranked = Vec::new();
+    for (i, (_, test, lines)) in files.iter().enumerate() {
+        let mut counts = [0; 5];
+        for (j, &(_, _, changed, declaration, text)) in lines.iter().enumerate() {
+            let rank = if *test {
+                4
+            } else if declaration {
+                0
+            } else if text
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .any(|id| names.contains(id))
+            {
+                1
+            } else if changed {
+                2
+            } else {
+                3
+            };
+            if counts[rank] < 120 {
+                ranked.push((rank, counts[rank], i, j));
+                counts[rank] += 1;
+            }
+        }
+    }
+    ranked.sort_unstable();
+    let mut remaining = 72000usize;
+    let mut selected = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+    for (_, _, i, j) in ranked {
+        let cost = files[i].2[j].4.len().min(500)
+            + 12
+            + if selected.contains_key(&i) {
+                0
+            } else {
+                files[i].0.len()
+            };
+        if cost > remaining {
+            break;
+        }
+        remaining -= cost;
+        selected.entry(i).or_default().push(j);
+    }
+    Value::Array(
+        selected
+            .into_iter()
+            .map(|(i, mut ids)| {
+                ids.sort_unstable();
+                let lines: Vec<_> = ids
+                    .into_iter()
+                    .map(|j| {
+                        let (n, old, changed, _, text) = files[i].2[j];
+                        let sign = if old {
+                            "-"
+                        } else if changed {
+                            "+"
+                        } else {
+                            " "
+                        };
+                        format!("{sign}{n} {}", text.chars().take(500).collect::<String>())
+                    })
+                    .collect();
+                json!({"file":files[i].0, "lines":lines})
+            })
+            .collect(),
+    )
+}
+
+struct NativePatch {
+    diff: FlowPatch,
+    context: Vec<Value>,
+    anchors: HashMap<(usize, usize), usize>,
+}
+
+impl NativePatch {
+    fn build(review: &Review, flow: &ReviewFlow, group: usize) -> Self {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let mut diff = FlowPatch::build(&review.files, flow, group);
+        let mut context = Vec::new();
+        let mut anchors = HashMap::new();
+        let mut missing = BTreeMap::<_, BTreeMap<usize, Vec<_>>>::new();
+        for graph in flow.graphs[group].iter() {
+            for (node_id, node) in graph.nodes.iter().enumerate() {
+                let file = flow.box_reviews[group][node_id].file;
+                for (step, anchor) in node.anchors.iter().enumerate() {
+                    let old = anchor.side == "base";
+                    if file.is_some_and(|f| diff.source_lines.contains_key(&(f, old, anchor.line)))
+                    {
+                        continue;
+                    }
+                    let path = match file {
+                        Some(f) if old => &review.files[f].old_path,
+                        Some(f) => &review.files[f].path,
+                        None => &node.file,
+                    };
+                    let oid = if old { &review.merge } else { &review.head };
+                    let key = (format!("{oid}:{path}"), old, node.file.as_str());
+                    missing
+                        .entry(key)
+                        .or_default()
+                        .entry(anchor.line)
+                        .or_default()
+                        .push((node_id, step));
+                }
+            }
+        }
+        // Batch pinned reads once per flow. Append excerpts so the existing diff
+        // row offsets, syntax spans and approval evidence remain unchanged.
+        let specs: BTreeSet<_> = missing.keys().map(|(spec, _, _)| spec.clone()).collect();
+        let sources = backend::pinned_sources::load(specs).unwrap_or_default();
+        let offset = diff.content.lines().count();
+        for ((spec, old, path), wanted) in missing {
+            let Some(source) = sources.get(&spec) else {
+                continue;
+            };
+            let lines: Vec<_> = source.lines().collect();
+            let side = if old { "Base" } else { "Head" };
+            let mut end = 0;
+            let language = super::diff_syntax::Language::from_path(path);
+            let mut excerpt = super::diff_syntax::Hunk::default();
+            for (&number, steps) in &wanted {
+                if number == 0 || number > lines.len() {
+                    continue;
+                }
+                let start = (number - 1).saturating_sub(12);
+                if end == 0 || start > end {
+                    std::mem::take(&mut excerpt).paint(None, language, &mut diff.syntax);
+                    context.push(json!({"text": format!("{path} · {side} source"), "file": path, "kind": "heading"}));
+                    end = start;
+                }
+                let next = (number + 12).min(lines.len());
+                for (i, text) in lines[end..next].iter().enumerate() {
+                    let text = crate::widgets::display_text(text);
+                    excerpt.push((offset + context.len()) as i32, &format!(" {text}"));
+                    context.push(json!({"file": path, "number": end + i + 1, "sign": " ",
+                        "text": text, "kind": "context",
+                        "side": if old { "base" } else { "head" }}));
+                }
+                end = next;
+                for &id in steps {
+                    anchors.insert(id, offset + context.len() - (end - number) - 1);
+                }
+            }
+            excerpt.paint(None, language, &mut diff.syntax);
+        }
+        Self {
+            diff,
+            context,
+            anchors,
+        }
+    }
+}
+
 struct Board {
     opened: Instant,
     selection: Selection,
@@ -60,7 +259,7 @@ struct Board {
     search_matches: Vec<(usize, code_flow_core::review::DiffMatch)>,
     search_index: usize,
     draft: Option<backend::review_edit::Draft>,
-    flow_patches: RefCell<HashMap<usize, FlowPatch>>,
+    flow_patches: RefCell<HashMap<usize, NativePatch>>,
 }
 
 impl Board {
@@ -616,19 +815,27 @@ impl Board {
             return Value::Null;
         };
         let mut patches = self.flow_patches.borrow_mut();
-        let patch = patches
-            .entry(group)
-            .or_insert_with(|| FlowPatch::build(&self.review.files, flow, group));
+        let native = patches.entry(group).or_insert_with(|| NativePatch::build(&self.review, flow, group));
+        let patch = &native.diff;
         let key = format!(
             "{}:{}:{}:{group}",
             self.review.merge, self.review.head, self.view_id
         );
-        let row = file.and_then(|file| {
-            line.and_then(|line| patch.source_lines.get(&(file, old, line)))
-                .or_else(|| patch.file_lines.get(&file))
+        let excerpt = match self.items.get(self.selected) {
+            Some(Item::Node { node, .. }) => native.anchors.get(&(*node, self.step)).copied(),
+            _ => None,
+        };
+        let row = excerpt.or_else(|| {
+            let file = file?;
+            let at = match line {
+                Some(n) => patch.source_lines.get(&(file, old, n)),
+                None => patch.file_lines.get(&file),
+            };
+            at.map(|&r| r as usize)
         });
+        let mut result = json!({"key": key, "row": row, "source_context": excerpt.is_some()});
         if request["known_flow"] == key {
-            return json!({"key": key, "row": row});
+            return result;
         }
         let mut kinds = patch.spans.iter().peekable();
         let headings: HashMap<_, _> = patch
@@ -672,7 +879,9 @@ impl Board {
                 (start >= 1).then(|| json!([kind, row, start, end, start - 1, end - 1]))
             })
             .collect();
-        json!({"key": key, "row": row, "rows": code, "syntax": syntax})
+        result["rows"] = Value::Array(code.into_iter().chain(native.context.iter().cloned()).collect());
+        result["syntax"] = Value::Array(syntax);
+        result
     }
 
     fn snapshot(&self, request: &Value) -> Value {
@@ -1250,10 +1459,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
                 state["recent_warning"] = json!("Could not save recent reviews.");
             }
             if let Some(pr) = next.pr_metadata.as_ref() {
-                let evidence = json!(next.review.files.iter().take(40).map(|file| {
-                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
-                }).collect::<Vec<_>>());
-                jobs.start_overview(pr.clone(), evidence);
+                jobs.start_overview(pr.clone(), overview_evidence(&next.review));
             }
             if next.pr_metadata.is_some() {
                 let (interrupted, paused) = jobs::recovery(&next)?;
@@ -1317,10 +1523,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
             backend::save_review_view(&next.review, ViewKind::Diagrams, Some(&bytes));
             let snapshot = next.snapshot(request);
             if let Some(pr) = next.pr_metadata.as_ref() {
-                let evidence = json!(next.review.files.iter().take(40).map(|file| {
-                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
-                }).collect::<Vec<_>>());
-                jobs.start_overview(pr.clone(), evidence);
+                jobs.start_overview(pr.clone(), overview_evidence(&next.review));
             }
             *board = Some(next);
             Ok(snapshot)
@@ -1355,10 +1558,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
                 .map_err(anyhow::Error::msg)?;
             let snapshot = next.snapshot(request);
             if let Some(pr) = next.pr_metadata.as_ref() {
-                let evidence = json!(next.review.files.iter().take(40).map(|file| {
-                    json!({"path": file.path, "patch": file.patch.chars().take(1600).collect::<String>()})
-                }).collect::<Vec<_>>());
-                jobs.start_overview(pr.clone(), evidence);
+                jobs.start_overview(pr.clone(), overview_evidence(&next.review));
             }
             *board = Some(next);
             Ok(snapshot)

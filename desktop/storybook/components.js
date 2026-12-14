@@ -198,10 +198,18 @@ export function fullScreen(content, showFlow = false) {
 export const fullReview = (side = null) => fullScreen(
   node("div", side ? "review-workspace with-side" : "review-workspace", mapScene(), codePane(), side ? sideBar(side) : []), true);
 
+const zedButton = () => Object.assign(button("Open in Zed"), {
+  title: "Open this file in a new Zed window at the reviewed revision"
+});
+
 export function fixtureReview(side, dark = false, marked = 0, middleDrag = false, detail = "") {
   const first = {title: "Open the review", path: "Review.tsx", approved: true, activeStep: 0,
     steps: ["Open the publishing controls.", "Show the publish button."]};
   const second = {title: "Apply the change", path: "publish.ts", steps: ["Mark the document as published."]};
+  if (detail === "source") {
+    first.steps = ["Check the ready state.", "Prepare the document."];
+    first.approved = false;
+  }
   const files = publishing.evidence ?? [];
   const evidence = node("div", "publish-evidence",
     node("div", "evidence-heading", node("strong", "", "Other changes in this flow"),
@@ -225,7 +233,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     node("header", "step-header",
       bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
       heading(first.steps[0]), body("Publish the document.")),
-    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), button("Open in Zed"), button("Find"), button("Code")),
+    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), zedButton(), button("Find"), button("Code")),
     node("section", "diff", diff),
     node("footer", "bar review-footer",
       node("small", "grow", "Line 1 · Selected step"), button("Mark file viewed"), button("✓ Box approved")));
@@ -329,7 +337,7 @@ export function fixtureFolders(filtered = false, dark = false, search = false, s
   const inspector = node("section", "code-pane",
     node("header", "step-header", node("strong", "accent", focused.path.slice(0, focused.path.lastIndexOf("/"))), heading(focused.title)),
     node("div", "bar diff-toolbar", node("code", "grow", focused.path),
-      code("+" + (added ? rows.length : folderFixture.additions) + " / −" + (added ? 0 : folderFixture.deletions)), button("Copy path"), button("Open in Zed"), button("Find"), button("Code")),
+      code("+" + (added ? rows.length : folderFixture.additions) + " / −" + (added ? 0 : folderFixture.deletions)), button("Copy path"), zedButton(), button("Find"), button("Code")),
     search ? node("div", "bar diff-search",
       input("Search changed text", search === "empty" ? "no matching text" : "published"),
       label(search === "empty" ? "0 matches" : "1 / 2"),
@@ -468,14 +476,14 @@ export function fixtureDialog(kind) {
   const description = edit ? "plancraft/plancraft · #42 · feature/publishing"
     : definition ? "pkgs/docs-worker/src/publish.ts:1"
     : "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition\nCtrl + F   Search changed text";
-  const preview = definition ? node("div", "fixture-edit-diff", node("pre", "", "export const publish = () => true;"))
+  const preview = definition ? node("div", "fixture-edit-diff", node("pre", "focused", "export const publish = () => true;"))
     : node("div", "fixture-edit-diff", node("pre", "", "@@ -1 +1 @@"),
     node("pre", "deleted", "-export const publish = () => false;"),
     node("pre", "inserted", "+export const publish = () => true;"));
   return node("div", "review-overlay-host", underlay, node("div", "screen-modal",
     node("section", edit || definition ? "fixture-dialog fixture-edit" : "fixture-dialog",
       heading(title), body(description), edit || definition ? preview : [],
-      bar(grow(), definition ? button("Open in Zed") : [], button(edit ? "Keep reviewing" : "Close"),
+      bar(grow(), definition ? zedButton() : [], button(edit ? "Keep reviewing" : "Close"),
         edit ? button("Push edit", "primary") : []))));
 }
 export function fixturePersonalPullRequests() {
@@ -742,6 +750,20 @@ export function fixtureRecoveredOrder(first = false) {
   return view;
 }
 
+function overviewJourneys(journeys) {
+  return node("section", "data-routes", node("h2", "", "How the data moves"),
+    ...journeys.map(route => node("section", "data-route",
+      node("strong", "accent", route.name),
+      route.definition ? Object.assign(code(route.definition.file.split("/").pop() + "  " +
+        (route.definition.side === "base" ? "Base " : "") + "L" + route.definition.line),
+        {className:"route-definition", title:route.definition.file}) : [], body(route.change),
+      node("div", "route-stages", ...route.steps.map((step, index) =>
+        node("div", "route-stage", node("strong", "accent", (index ? "\u2192  " : "") + "0" + (index + 1)),
+          node("span", "", step.show),
+          Object.assign(code(step.file.split("/").pop() + "  " + (step.side === "base" ? "Base " : "") + "L" + step.line),
+            {title: step.file})))))));
+}
+
 export function longReviewPlan(dark = false) {
   const view = fixturePullRequestOverview(dark);
   const card = view.querySelector(".pr-overview-card");
@@ -750,6 +772,7 @@ export function longReviewPlan(dark = false) {
     "00:02 \u00b7 Tracing Correct or cancel an invoice \u00b7 Waiting for Pi \u00b7 Pi default model \u00b7 Effort Pi default"));
   card.querySelector("h1").textContent = "Calculate named deductions before VAT on German invoices";
   card.querySelector("p").textContent = longOverview.what;
+  card.querySelector(".primary").before(overviewJourneys(longOverview.journeys));
   card.querySelector(".primary").after(
     ...longOverview.paths.map(path => node("div", "overview-example",
       node("strong", "", path.from), node("span", "", path.to))), reviewGoals(),
@@ -853,5 +876,38 @@ export function searchReturn() {
   back.onclick = restore;
   view.onkeydown = event => { if (event.key === "Escape") restore(); };
   requestAnimationFrame(() => view.querySelector(".diff-search input").focus());
+  return view;
+}
+
+export function sourceOutsideDiff() {
+  const view = fixtureReview(false, true, 0, false, "source");
+  const path = "apps/docs-frontend/src/Review.tsx";
+  const lines = [
+    "export function prepareReview(document) {", "  return prepareModel(document);", "}",
+    "export const reviewStates = [", '  "new",', '  "ready",', '  "done",', "];",
+    "export function confirmReview(document) {", "  return publishRpc(document);", "}",
+    "export const reviewActions = [", '  "prepare",', '  "confirm",', '  "cancel",', "];", "",
+    'export const confirmationLabel = "Publish";'
+  ];
+  const rows = [{kind:"heading", text:path + " · Head source"},
+    ...lines.map((text, i) => ({text, number:i+1, kind:"context", sign:" "}))];
+  const syntax = lines.flatMap((line, i) =>
+    Array.from(line.matchAll(/"[^"]*"|\b(export|const|function|return)\b/g), hit =>
+      [hit[1] ? "keyword" : "string", i + 1, hit.index, hit.index + hit[0].length]));
+  view.querySelector(".code-pane .diff").replaceChildren(...fixtureDiff(rows, syntax, 6));
+  view.querySelector(".review-footer small").textContent = "Head L6 · Source context";
+  view.querySelector(".review-footer button:last-child").textContent = "Approve box";
+  return view;
+}
+
+export function methodDefinition() {
+  const view = fixtureDialog("definition");
+  const dialog = view.querySelector(".fixture-dialog");
+  dialog.children[0].textContent = "prepareModel";
+  dialog.children[1].textContent = "libs/dbtypes/src/model.ts:39";
+  dialog.querySelector(".fixture-edit-diff").replaceChildren(
+    node("pre", "", "// Prepare a preview for the editor"),
+    node("pre", "focused", "export function prepareModel(document) {"),
+    node("pre", "", "  return format(document.name);\n}"));
   return view;
 }

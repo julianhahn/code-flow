@@ -10,13 +10,43 @@ sealed partial class ReviewWindow
             return dialog.ShowDialog(this);
     }
 
+    Action pendingDefinition;
+
+    void TextDefinition(object sender, MouseEventArgs click)
+    {
+        if (click.Button != MouseButtons.Left || ModifierKeys != Keys.Control || visualState == null) return;
+        int offset = diff.GetCharIndexFromPosition(click.Location);
+        int row = diff.GetLineFromCharIndex(offset);
+        var rows = ArrayField(visualState, "code_rows");
+        if (row < 0 || row >= rows.Length) return;
+        var source = rows[row] as System.Collections.Generic.Dictionary<string, object>;
+        if (source == null || Field(source, "kind") == "deleted" || Value(source, "number") == null) return;
+        var text = Field(source, "text");
+        var rendered = diff.Lines[row];
+        if (!rendered.EndsWith(text, StringComparison.Ordinal)) return;
+        int column = offset - diff.GetFirstCharIndexFromLine(row) - (rendered.Length - text.Length);
+        int symbol = DiffSurface.SymbolColumn(text, column);
+        if (symbol >= 0) ShowDefinition(Field(visualState, "path"), Convert.ToInt32(Value(source, "number")), symbol + 1);
+    }
+
     void ShowDefinition(string path, int line, int column)
     {
         if (visualState == null) return;
+        if (busy) {
+            var head = Field(visualState, "head");
+            string file = path ?? Field(visualState, "path");
+            pendingDefinition = () => {
+                if (visualState != null && Field(visualState, "head") == head && !home.Visible)
+                    ShowDefinition(file, line, column);
+            };
+            return;
+        }
         var request = Request("definition", "path", path ?? Field(visualState, "path"));
         request.Add("line", line);
         request.Add("column", column);
+        bool received = false;
         Send(request, data => {
+            received = true;
             if (data == null) {
                 ShowReviewDialog("Go to definition", "No definition was found in the review checkout.", null);
                 return;
@@ -24,7 +54,10 @@ sealed partial class ReviewWindow
             using (var dialog = BuildReviewDialog(Field(data, "name"),
                 Field(data, "path") + ":" + Field(data, "line"), Field(data, "source"), false, data))
                 dialog.ShowDialog(this);
+        }, true, () => {
+            if (!received) ShowReviewDialog("Go to definition", status.Text, null);
         });
+        if (!received) status.Text = "Finding definition with TypeScript...";
     }
 
     Form BuildReviewDialog(string title, string description, string diffText, bool allowPush = true,
@@ -62,6 +95,21 @@ sealed partial class ReviewWindow
                     ? Color.FromArgb(234, 245, 236) : Color.FromArgb(255, 240, 239);
             }
             code.Select(0, 0);
+            if (!edit && editor != null && Value(editor, "line") != null) {
+                int row = Convert.ToInt32(Value(editor, "line")) - 1;
+                if (row >= 0 && row < rows.Length) {
+                    int start = code.GetFirstCharIndexFromLine(row);
+                    code.Select(start, rows[row].Length);
+                    code.SelectionBackColor = ReviewStyle.Selected;
+                    code.Select(start, 0);
+                    dialog.Shown += (sender, e) => {
+                        code.Select(code.GetFirstCharIndexFromLine(Math.Min(rows.Length - 1, row + 8)), 0);
+                        code.ScrollToCaret();
+                        code.Select(start, rows[row].Length);
+                        code.ScrollToCaret();
+                    };
+                }
+            }
         }
         var footer = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false, Padding = new Padding(0, 7, 0, 0) };
@@ -79,6 +127,7 @@ sealed partial class ReviewWindow
                 dialog.Close();
                 OpenInZed(editor);
             });
+            open.AccessibleDescription = "Open this file in a new Zed window at the reviewed revision";
             open.Height = 33;
             footer.Controls.Add(open);
         }

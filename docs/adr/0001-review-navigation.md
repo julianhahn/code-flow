@@ -10,6 +10,10 @@ The folder map is spatial. A flow review is a sequence of behaviors and remainin
 
 ## Decision
 
+Open in Zed from the inspector or definition opens a new Zed workspace rooted at the separate review checkout. Pass the absolute path and source coordinates after verifying the pinned head, clean tree and tracked file. Never reuse an unrelated project window or fall back to the main checkout.
+
+Ctrl+click (Cmd+click on macOS) on an added or unchanged JavaScript or TypeScript identifier in the source pane uses the TypeScript language service at the pinned head. Support both graphics and text views. Keep the clicked file and UTF-16 position through background work. Open a separate definition window scrolled to the highlighted declaration, with its path and line. Closing it returns to the review without changing approval. Report a miss or lookup error explicitly. Check an imported method declared below the fold with the Method Definition fixture.
+
 Find temporarily previews matches across changed files. Back in the search bar and Escape restore the original flow, box and step, including an Other changes file, or the original folder selection if Find began there. Reopening Find, cycling hits and a query with no results must preserve that starting point. Restore keyboard focus to the map. A late search result cannot reopen the preview. Never restore a position from a different review. Verify both exit paths with the Diff Search Return story and the Windows offline review.
 
 | Action | Flow review | Folder map |

@@ -34,7 +34,7 @@ sealed class DiffSurface : Control
 
     public sealed class Line
     {
-        public string Number, Sign, Text, Kind, File;
+        public string Number, Sign, Text, Kind, File, Side;
     }
 
     public sealed class Token
@@ -174,7 +174,7 @@ sealed class DiffSurface : Control
         var line = lines[row];
         return new Dictionary<string, object> {
             { "row", row + 1 }, { "line", int.TryParse(line.Number, out number) ? (object)number : null },
-            { "side", line.Kind == "deleted" ? "base" : "head" }
+            { "side", line.Kind == "deleted" || line.Side == "base" ? "base" : "head" }
         };
     }
 
@@ -222,6 +222,21 @@ sealed class DiffSurface : Control
         last = forward ? end : anchor;
     }
 
+    internal Point CaptureSymbol(string symbol)
+    {
+        for (int y = 6; y < Height; y += 8) {
+            var hit = cf_diff_hit(Handle, 85, y);
+            if (hit.Row < 0 || hit.Row >= lines.Count) continue;
+            var line = lines[hit.Row];
+            if (line.Number != "2" || line.Kind != "inserted") continue;
+            int first = line.Text.IndexOf(symbol, StringComparison.Ordinal);
+            if (first < 0) continue;
+            for (int x = 70; x < Width; x += 2)
+                if (cf_diff_hit(Handle, x, y).Column == first + 2) return new Point(x, y);
+        }
+        throw new InvalidOperationException("Method missing from the visible diff.");
+    }
+
     internal void CaptureSelection(int row)
     {
         anchor = new Hit { Row = row, Column = 0 };
@@ -250,6 +265,16 @@ sealed class DiffSurface : Control
         cf_diff_drag_scrollbar(Handle, scrollbarDrag, scrollbarDrag == VerticalScrollbar ? at.Y : at.X, begin);
     }
 
+    internal static int SymbolColumn(string text, int column)
+    {
+        if (column < 0 || column > text.Length) return -1;
+        // DirectWrite returns the caret after the glyph for its trailing half.
+        if (column > 0 && (column == text.Length || text[column] == '(')) column--;
+        if (column >= text.Length) return -1;
+        char c = text[column];
+        return Char.IsLetterOrDigit(c) || c == '_' || c == '$' ? column : -1;
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
@@ -266,13 +291,10 @@ sealed class DiffSurface : Control
         if (ModifierKeys == Keys.Control && hit.Row >= 0 && hit.Row < lines.Count) {
             var line = lines[hit.Row];
             int number;
-            if (line.Kind != "deleted" && int.TryParse(line.Number, out number) &&
-                hit.Column >= 0 && hit.Column < line.Text.Length) {
-                char character = line.Text[hit.Column];
-                if (Char.IsLetterOrDigit(character) || character == '_' || character == '$') {
-                    if (DefinitionRequested != null) DefinitionRequested(line.File, number, hit.Column + 1);
-                    return;
-                }
+            int column = SymbolColumn(line.Text, hit.Column);
+            if (line.Kind != "deleted" && line.Side != "base" && column >= 0 && int.TryParse(line.Number, out number)) {
+                if (DefinitionRequested != null) DefinitionRequested(line.File, number, column + 1);
+                return;
             }
         }
         Capture = true;

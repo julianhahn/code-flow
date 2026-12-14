@@ -617,9 +617,10 @@ fn zed_receives_absolute_source_coordinates_and_reports_launch_errors_to_the_win
     fs::write(
         &fake,
         r#"#!/bin/sh
-case "$2" in
-    "$1/open me.rs:1:7") exit 0 ;;
-    "$1/failure") echo "first diagnostic" >&2; exit 9 ;;
+[ "$1" = "--new" ] || exit 7
+case "$3" in
+    "$2/open me.rs:1:7") exit 0 ;;
+    "$2/failure") echo "first diagnostic" >&2; exit 9 ;;
     *) exit 8 ;;
 esac
 "#,

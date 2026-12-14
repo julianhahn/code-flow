@@ -168,3 +168,7 @@ export const WindowFixtureChatAfterSend = darkWindow(() => ui.chatSendTransition
 
 export const WindowFixtureDiffSearchReturn = story(ui.searchReturn);
 export const WindowFixtureDiffSearchDark = darkWindow(() => ui.fixtureFolders(false, true, true));
+
+export const WindowFixtureSourceOutsideDiff = darkWindow(ui.sourceOutsideDiff);
+
+export const WindowFixtureMethodDefinition = story(ui.methodDefinition);

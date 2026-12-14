@@ -242,6 +242,75 @@ sealed partial class ReviewWindow
         if (flows.Count > 0) content.Controls.Add(new Panel { Height = 14, Width = 1, Margin = Padding.Empty });
     }
 
+    static Label SourceLocation(Dictionary<string, object> site)
+    {
+        var file = Field(site, "file");
+        var reference = OverviewText(file.Substring(file.LastIndexOf('/') + 1) +
+            (Field(site, "side") == "base" ? "  Base L" : "  L") + Field(site, "line"), ReviewStyle.Mono, "overview-muted", 3);
+        reference.AccessibleDescription = file;
+        return reference;
+    }
+
+    void AddDataJourneys(FlowLayoutPanel content)
+    {
+        if (generatedOverview == null) return;
+        var routes = ArrayField(generatedOverview, "journeys").OfType<Dictionary<string, object>>().ToList();
+        if (routes.Count == 0) return;
+        content.Controls.Add(OverviewText("How the data moves", OverviewSection, "overview-title", 8));
+        foreach (var route in routes) {
+            var title = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+            title.Controls.Add(OverviewText(Field(route, "name"), OverviewLabel, "overview-accent", 4));
+            var site = Value(route, "definition") as Dictionary<string, object>;
+            if (site != null) {
+                var location = SourceLocation(site);
+                location.Name = "data-definition";
+                location.Margin = new Padding(14, 3, 0, 4);
+                title.Controls.Add(location);
+            }
+            content.SizeChanged += (sender, e) => {
+                int limit = Math.Max(100, content.ClientSize.Width - 6);
+                title.MaximumSize = new Size(limit, 0);
+                foreach (Control label in title.Controls) label.MaximumSize = new Size(limit - 16, 0);
+            };
+            content.Controls.Add(title);
+            content.Controls.Add(OverviewText(Field(route, "change"), OverviewCopy, "overview-title", 10));
+            var steps = ArrayField(route, "steps").OfType<Dictionary<string, object>>().ToList();
+            var strip = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+            for (int i = 0; i < steps.Count; ++i) {
+                var step = steps[i];
+                var stage = new TableLayoutPanel { Name = "data-stage", Tag = "panel", ColumnCount = 1,
+                    RowCount = 3, AutoSize = true, Padding = new Padding(12, 12, 12, 6), Margin = new Padding(0, 0, 10, 10) };
+                stage.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                stage.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                stage.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+                stage.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                stage.Controls.Add(OverviewText((i == 0 ? "" : "\u2192  ") + (i + 1).ToString("00"), ReviewStyle.Bold, "overview-accent", 6));
+                stage.Controls.Add(OverviewText(Field(step, "show"), OverviewCopy, "panel", 7));
+                stage.Controls.Add(SourceLocation(step));
+                stage.Paint += (sender, e) => {
+                    using (var brush = new SolidBrush(ReviewStyle.Accent)) e.Graphics.FillRectangle(brush, 0, 0, stage.Width, 3);
+                };
+                strip.Controls.Add(stage);
+            }
+            content.SizeChanged += (sender, e) => {
+                int width = Math.Max(120, content.ClientSize.Width - 6);
+                int cols = Math.Max(1, Math.Min(steps.Count, width / 225));
+                int cell = width / cols - 10;
+                strip.SuspendLayout();
+                strip.MaximumSize = new Size(width, 0);
+                int height = 0;
+                foreach (Control stage in strip.Controls) {
+                    stage.MinimumSize = stage.MaximumSize = new Size(cell, 0);
+                    foreach (Control label in stage.Controls) label.MaximumSize = new Size(cell - 24, 0);
+                    height = Math.Max(height, stage.GetPreferredSize(new Size(cell, 0)).Height);
+                }
+                foreach (Control stage in strip.Controls) stage.MinimumSize = new Size(cell, height);
+                strip.ResumeLayout(true);
+            };
+            content.Controls.Add(strip);
+        }
+    }
+
     void PullRequestCard(Dictionary<string, object> pr)
     {
         while (pullRequestOverview.Controls.Count != 0) pullRequestOverview.Controls[0].Dispose();
@@ -260,6 +329,7 @@ sealed partial class ReviewWindow
             content.Controls.Add(OverviewText(purpose, OverviewBody, "overview-body", 14));
         }
 
+        AddDataJourneys(content);
         var flows = ArrayField(pr, "flows").OfType<Dictionary<string, object>>().ToList();
         if (Convert.ToInt64(Value(pr, "files") ?? 0) > 0 || flows.Count != 0) {
             var review = (ReviewButton)Button("Review by flow", OpenFlowReview);

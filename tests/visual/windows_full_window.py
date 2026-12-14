@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from desktop_service import prepare, seed_diagram
 from windows_progressive import capture as capture_progressive
 from windows_chat import capture as capture_chat
+from windows_source import capture as capture_source
 
 
 def capture(package, output, storybook):
@@ -116,6 +117,7 @@ def capture(package, output, storybook):
 
         capture_progressive(workspace, output / "progressive")
         capture_chat(workspace, output / "chat")
+        capture_source(workspace, output / "source")
         subprocess.run([
             sys.executable, str(Path(__file__).with_name("return_lanes.py")),
             str(output / "return-lanes"), "--storybook", str(storybook),

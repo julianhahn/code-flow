@@ -17,6 +17,10 @@ using System.Linq;
 static class FixtureCommand {
     static int Main(string[] args) {
         string name = Path.GetFileNameWithoutExtension(Environment.GetCommandLineArgs()[0]);
+        if (name == "zed") {
+            File.WriteAllLines(Path.Combine(Environment.GetEnvironmentVariable("HOME"), "zed-args"), args);
+            return 0;
+        }
         Func<string, string> quote = text => "\"" + text.Replace("\"", "\\\"") + "\"";
         string script = Path.Combine(Environment.GetEnvironmentVariable("CODE_FLOW_FIXTURE_COMMANDS"), name);
         var info = new ProcessStartInfo(Environment.GetEnvironmentVariable("CODE_FLOW_FIXTURE_PYTHON"),

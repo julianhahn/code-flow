@@ -869,6 +869,21 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
         .ok()
         .filter(|f| f.starts_with(&root) && f.is_file())
         .ok_or_else(|| format!("File is not available in the review checkout: {path}"))?;
+    // Windows canonical paths use a verbatim prefix. Give the editor ordinary
+    // absolute paths so its file:line:column parser can match the workspace.
+    #[cfg(windows)]
+    fn editor_path(path: PathBuf) -> PathBuf {
+        let Some(text) = path.to_str() else { return path };
+        if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{unc}"));
+        }
+        match text.strip_prefix(r"\\?\") {
+            Some(drive) if drive.as_bytes().get(1) == Some(&b':') => PathBuf::from(drive),
+            _ => path,
+        }
+    }
+    #[cfg(windows)]
+    let (root, file) = (editor_path(root), editor_path(file));
     let mut location = file.into_os_string();
     if let Some(line) = line {
         location.push(format!(":{}:{}", line.max(1), column.unwrap_or(1).max(1)));
@@ -877,6 +892,7 @@ pub fn open_in_zed(root: &Path, path: &str, line: Option<u32>, column: Option<u3
     #[cfg(windows)]
     hide_console(&mut command);
     let output = command
+        .arg("--new")
         .arg(root)
         .arg(location)
         .stdin(Stdio::null())

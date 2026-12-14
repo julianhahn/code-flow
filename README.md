@@ -40,7 +40,7 @@ Point `CODE_FLOW_REVIEW_ROOT` at a separate review clone and set a separate `XDG
 
 ### Go to definition
 
-Ctrl-click a JavaScript or TypeScript symbol in the right-hand diff on Windows or Linux. On macOS, use Cmd-click. Code Flow opens the definition from the checked-out revision in a separate window. The gesture works on added and unchanged lines.
+Ctrl-click a JavaScript or TypeScript symbol in the right-hand diff on Windows or Linux. On macOS, use Cmd-click. Code Flow opens the definition from the checked-out revision in a separate window. The gesture works on added and unchanged lines. Open in Zed launches a new workspace for the separate review checkout at the selected source location.
 
 Install the TypeScript compiler once for Code Flow. This setup uses Node and npm and installs into Code Flow's data directory, outside the review clone.
 

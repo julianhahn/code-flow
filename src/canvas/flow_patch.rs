@@ -179,10 +179,10 @@ fn patch_row_offsets_use_original_bytes() {
 }
 
 #[derive(Default)]
-struct HunkCoordinates(Option<(usize, usize)>);
+pub(super) struct HunkCoordinates(Option<(usize, usize)>);
 
 impl HunkCoordinates {
-    fn advance(&mut self, row: &str) -> impl Iterator<Item = (bool, usize)> {
+    pub(super) fn advance(&mut self, row: &str) -> impl Iterator<Item = (bool, usize)> {
         let mut lines = [None, None];
         if let Some((old, new)) = model::hunk_lines(row) {
             self.0 = Some((old.start, new.start));

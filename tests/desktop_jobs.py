@@ -60,6 +60,10 @@ def exercise(binary, workspace):
 
             call("open", pr=42)
             overview = wait("pr-overview-status", lambda x: not x["running"])
+            journey, = overview["overview"]["journeys"]
+            assert journey["name"] == "Document"
+            assert journey["definition"]["file"] == "libs/dbtypes/src/document.ts"
+            assert [step["line"] for step in journey["steps"]] == [10, 2]
             assert overview["overview"]["paths"] == [{"from": "Check the draft", "to": "Publish the document"}]
             audit = workspace / "native-hold-audit"
             audit.touch()

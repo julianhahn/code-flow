@@ -54,7 +54,8 @@ static class ReviewStyle
                     ? ColorTranslator.FromHtml(light ? "#226338" : "#8AD5A0") :
                 tag == "overview-removed" || tag == "overview-stat-removed"
                     ? ColorTranslator.FromHtml(light ? "#A13636" : "#FFA2A2") : Ink;
-            control.BackColor = tag == "selected" ? Selected :
+            control.BackColor = control.Parent != null && control.Parent.Name == "data-stage" ? Panel :
+                tag == "selected" ? Selected :
                 overview ? Canvas :
                 Equals(control.Tag, "panel") || (control is Label && control.Parent != null && Equals(control.Parent.Tag, "panel")) || control is TextBox || control is RichTextBox || control is ComboBox ||
                 control is TabControl || control is TabPage || control is TreeView ? Panel : Canvas;

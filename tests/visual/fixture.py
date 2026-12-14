@@ -40,7 +40,7 @@ def environment(home, number, title):
     return env
 
 
-def prepare(home, *, trace=False):
+def prepare(home, *, trace=False, definition=False):
     env = environment(home, 42, TITLE)
 
     def git(*args, cwd=home):
@@ -95,6 +95,11 @@ def prepare(home, *, trace=False):
               'export const supportedRevisions = [\n' + versions + '\n];\n'
               'export const latestSupportedRevision = 60;\n'
               'backend.handle("publish", publish);\n')
+    if definition:
+        with (source / PATHS["web"]).open("a") as web:
+            web.write('import { prepareModel } from "../../../libs/dbtypes/src/model";\n')
+        write("model", "// earlier declarations\n" * 37 + "// Prepare a preview for the editor\n"
+              "export function prepareModel(document) {\n  return format(document.name);\n}\n")
     (source / PATHS["other"]).unlink()
     git("add", ".", cwd=source)
     git("commit", "-m", "Implement document publishing", cwd=source)

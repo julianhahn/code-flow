@@ -129,6 +129,7 @@ sealed partial class ReviewWindow : Form
         SetupHeader();
         SetupRevisionNotice();
         codeSurface.DefinitionRequested += ShowDefinition;
+        diff.MouseDown += TextDefinition;
         home.Visible = false;
         home.BackColor = ReviewStyle.Canvas;
         home.Tag = null;
@@ -251,6 +252,7 @@ sealed partial class ReviewWindow : Form
         copyFilePath.Visible = false;
         pathBar.Controls.Add(copyFilePath);
         zedAction = Compact("Open in Zed", 94, OpenSelectedInZed);
+        zedAction.AccessibleDescription = "Open this file in a new Zed window at the reviewed revision";
         zedAction.Enabled = false;
         pathBar.Controls.Add(zedAction);
         pathBar.Controls.Add(Compact("Find", 49, OpenDiffSearch));
@@ -443,6 +445,11 @@ sealed partial class ReviewWindow : Form
         }
         if (!IsDisposed && finished != null) finished();
         if (!IsDisposed && returningFromSearch && !busy) RestoreSearchOrigin();
+        if (!IsDisposed && !busy && pendingDefinition != null) {
+            var lookup = pendingDefinition;
+            pendingDefinition = null;
+            lookup();
+        }
         DispatchPendingChat();
     }
 
@@ -638,7 +645,7 @@ sealed partial class ReviewWindow : Form
             var code = (flowDiff == null ? ArrayField(data, "code_rows") : ArrayField(flowDiff, "rows"))
                 .Cast<Dictionary<string, object>>().Select(row =>
                 new DiffSurface.Line { Number = Field(row, "number"), Sign = Field(row, "sign"),
-                    Kind = Field(row, "kind"), Text = Field(row, "text"), File = Value(row, "file") as string }).ToList();
+                    Kind = Field(row, "kind"), Side = Field(row, "side"), Text = Field(row, "text"), File = Value(row, "file") as string }).ToList();
             var spans = (flowDiff == null ? tokens : ArrayField(flowDiff, "syntax"))
                 .Cast<System.Collections.IEnumerable>().Select(span => {
                 var values = span.Cast<object>().ToArray();
@@ -648,6 +655,12 @@ sealed partial class ReviewWindow : Form
                 };
             });
             var selectedRow = flowDiff == null ? Value(data, "row") : Value(flowDiff, "row");
+            var anchor = Value(data, "focused_line") as Dictionary<string, object>;
+            if (flowDiff != null && anchor != null && (selectedRow == null || Equals(Value(flowDiff, "source_context"), true))) {
+                var sideLabel = Field(anchor, "side") == "base" ? "Base" : "Head";
+                codePosition.Text = sideLabel + " L" + Field(anchor, "line") +
+                    (selectedRow == null ? " \u00b7 Source unavailable" : " \u00b7 Source context");
+            }
             codeSurface.ShowDiff(codeKey ?? (Field(data, "head") + Field(data, "base") + "|" + path.Text),
                 code, spans, selectedRow == null ? -1 : Convert.ToInt32(selectedRow));
         }

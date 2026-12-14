@@ -1,5 +1,32 @@
 {
   "what": "When the new rules are enabled, a German invoice can have a lower VAT amount and a smaller balance to pay.",
+  "journeys": [
+    {
+      "name": "deductionVatTreatment",
+      "change": "Invoices can now record whether deductions apply before VAT or after the gross total. A missing value means after gross.",
+      "definition": {"file":"pkgs/document/document-shared/src/types/documents.ts","line":463,"side":"head"},
+      "steps": [
+        {
+          "show": "The parent invoice supplies the VAT rule.",
+          "file": "apps/app/src/actions/prepareDocumentSet.ts",
+          "line": 388,
+          "side": "head"
+        },
+        {
+          "show": "The new document keeps that rule if supplied.",
+          "file": "pkgs/document/document-shared/src/utils/document/buildDocumentFromBlocks.ts",
+          "line": 160,
+          "side": "head"
+        },
+        {
+          "show": "The calculation checks for beforeVat before applying deductions.",
+          "file": "pkgs/document/document-shared/src/calculation/primitives/deductions.ts",
+          "line": 25,
+          "side": "head"
+        }
+      ]
+    }
+  ],
   "paths": [
     {"from":"Start a new invoice chain","to":"Eligible deductions reduce the amount taxed."},
     {"from":"Add a partial invoice","to":"Keep the deduction terms of the first invoice."},

@@ -26,7 +26,16 @@ for raw in sys.stdin:
             continue
         if request["message"].endswith("Summarize this pull request for its reviewer."):
             send("response", command="prompt", success=True)
+            steps = [
+                {"show":"The reviewer confirms the document.", "file":"apps/docs-frontend/src/Review.tsx","line":10,"side":"head"},
+                {"show":"The worker marks it as published.", "file":"pkgs/docs-worker/src/publish.ts","line":2,"side":"head"},
+            ]
             result = {"overview": {"what": "Reviewers can publish a prepared draft.",
+                                   "journeys": [
+                                       {"name":"Document", "change":"Confirmation marks the document as published.",
+                                        "definition":{"file":"libs/dbtypes/src/document.ts", "line":1, "side":"head"}, "steps":steps},
+                                       {"name":"Invalid", "change":"Must be discarded.", "steps":[steps[0],dict(steps[1], line=9999)]}
+                                   ],
                                    "where_changed": "In the draft review screen.",
                                    "who": "Document reviewers.", "how": "Confirm publication.",
                                    "paths": [{"from": "Check the draft", "to": "Publish the document"}],

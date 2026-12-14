@@ -324,6 +324,80 @@ sealed partial class ReviewWindow
         };
     }
 
+    [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
+    [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
+
+    void CaptureDefinitions()
+    {
+        var timer = new Timer { Interval = 180 };
+        int stage = 0;
+        var started = DateTime.UtcNow;
+        timer.Tick += (sender, e) => {
+            var dialog = OwnedForms.FirstOrDefault(form => form.Visible);
+            try {
+                if ((DateTime.UtcNow - started).TotalSeconds > 12)
+                    throw new TimeoutException("Definition lookup stalled at " + stage + " " + status.Text);
+                if (busy) return;
+                if (stage == 0) {
+                    var request = Request("select", "index", 0);
+                    request["step"] = 1;
+                    stage++;
+                    SendReview(request);
+                    return;
+                }
+                if (stage == 5) { timer.Dispose(); Close(); return; }
+                if (stage == 1 || stage == 3) {
+                    bool text = stage == 3;
+                    var control = text ? (Control)diff : codeSurface;
+                    Point at;
+                    if (text) {
+                        int offset = diff.Text.IndexOf("prepareModel(document)", StringComparison.Ordinal);
+                        if (offset < 0) throw new InvalidOperationException("Text view missing imported call");
+                        at = diff.GetPositionFromCharIndex(offset + 2);
+                    } else at = codeSurface.CaptureSymbol("prepareModel");
+                    CaptureWindow(text ? "text-call" : "gpu-call");
+                    if (!text) Send(Request("ping"), ignored => {}, false);
+                    var state = new byte[256];
+                    GetKeyboardState(state);
+                    var held = (byte[])state.Clone();
+                    held[(int)Keys.ControlKey] = 128;
+                    stage++;
+                    try {
+                        SetKeyboardState(held);
+                        var click = new MouseEventArgs(MouseButtons.Left, 1, at.X, at.Y + 1, 0);
+                        control.GetType().GetMethod("OnMouseDown", System.Reflection.BindingFlags.Instance |
+                            System.Reflection.BindingFlags.NonPublic).Invoke(control, new object[] { click });
+                    } finally { SetKeyboardState(state); }
+                    return;
+                }
+                if (dialog == null) return;
+                var code = dialog.Controls[0].Controls.OfType<RichTextBox>().Single();
+                CaptureWindow(stage == 2 ? "definition-gpu" : "definition-text", dialog);
+                if (!code.SelectedText.Contains("prepareModel") ||
+                    !code.ClientRectangle.Contains(code.GetPositionFromCharIndex(code.SelectionStart)))
+                    throw new InvalidOperationException("Declaration at L39 is not highlighted in view");
+                if (stage == 4) {
+                    stage++;
+                    dialog.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls
+                        .OfType<Button>().Single(button => button.Text == "Open in Zed").PerformClick();
+                    return;
+                }
+                dialog.Close();
+                stage++;
+                codeSurface.Visible = false;
+                diff.Visible = true;
+                Render(visualState);
+            } catch (Exception failure) {
+                timer.Dispose();
+                File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), failure.ToString());
+                Environment.ExitCode = 1;
+                if (dialog != null) dialog.Close();
+                Close();
+            }
+        };
+        timer.Start();
+    }
+
     void CaptureFixture(bool prOverviewOnly, bool sidebarResize)
     {
         var request = Request("resume");
@@ -336,6 +410,35 @@ sealed partial class ReviewWindow
             }
             Render(data);
             Directory.CreateDirectory(captureDirectory);
+            if (Environment.GetEnvironmentVariable("CODE_FLOW_DEFINITION_FIXTURE") == "1") {
+                CaptureDefinitions();
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("CODE_FLOW_SOURCE_FIXTURE") == "1") {
+                lightMode.Checked = false;
+                var timer = new Timer { Interval = 200 };
+                int frame = 0;
+                timer.Tick += (sender, e) => {
+                    if (busy) return;
+                    CaptureWindow("source-frame-" + frame.ToString("D3"));
+                    if (++frame == 3) Navigate(1, "step");
+                    if (frame == 6) Navigate(-1, "step");
+                    if (frame == 9) {
+                        timer.Dispose();
+                        var flow = (Dictionary<string, object>)Value(visualState, "flow_diff");
+                        codeSurface.CaptureSelection(Convert.ToInt32(Value(flow, "row")));
+                        var first = (Dictionary<string, object>)Value(codeSurface.SelectedRange, "first");
+                        if (Field(first, "line") != "6" || Field(first, "side") != "head" ||
+                            !codeSurface.SelectedFile.EndsWith("Review.tsx")) {
+                            File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), "Source attachment lost its line or side.");
+                            Environment.ExitCode = 1;
+                        }
+                        Close();
+                    }
+                };
+                timer.Start();
+                return;
+            }
             if (Environment.GetEnvironmentVariable("CODE_FLOW_CHAT_FIXTURE") != null) {
                 CaptureSearchReturn();
                 return;
@@ -685,6 +788,15 @@ sealed partial class ReviewWindow
                 if (pullRequestOverview.Controls[0].Controls.Find("open-diagram", true).Length != 2)
                     throw new InvalidOperationException("Only the two ready titles should be links.");
                 CaptureWindow("long-overview");
+                var stages = pullRequestOverview.Controls.Find("data-stage", true);
+                if (!pullRequestOverview.Controls.Find("data-definition", true).Any(c => c.Text.Contains("documents.ts") && c.Text.Contains("463")) ||
+                    stages.Length != 3 || stages.Any(c => c.Width < 100 || c.Height < 40 ||
+                    c.Controls.Cast<Control>().Any(item => item.Right > c.Width || item.Bottom > c.Height))) {
+                    File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), "Data journey missing or clipped.");
+                    Environment.ExitCode = 1;
+                    Close();
+                    return;
+                }
                 CheckOverviewAction();
                 lightMode.Checked = false;
                 CaptureWindow("long-overview-dark");
@@ -1068,8 +1180,11 @@ sealed partial class ReviewWindow
             }
             CaptureRichText(bitmap, this, Point.Empty, ClientRectangle);
             if (dialog != null) {
-                dialog.Opacity = 0;
-                dialog.Show(this);
+                bool alreadyShown = dialog.Visible;
+                if (!alreadyShown) {
+                    dialog.Opacity = 0;
+                    dialog.Show(this);
+                }
                 var content = dialog.Controls[0];
                 using (var modal = new Bitmap(content.Width, content.Height))
                 using (var graphics = Graphics.FromImage(bitmap))
@@ -1079,7 +1194,7 @@ sealed partial class ReviewWindow
                     graphics.FillRectangle(shade, 0, 0, bitmap.Width, bitmap.Height);
                     graphics.DrawImageUnscaled(modal, (bitmap.Width - modal.Width) / 2, (bitmap.Height - modal.Height) / 2);
                 }
-                dialog.Hide();
+                if (!alreadyShown) dialog.Hide();
             }
             bitmap.Save(output);
         }
