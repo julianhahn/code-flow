@@ -10,9 +10,28 @@ sealed class ReviewMessage : TableLayoutPanel
 {
     readonly bool own;
     readonly Label heading;
+    internal string Body { get; private set; }
+
+    internal void EnableClipboard(KeyEventHandler handler)
+    {
+        SetStyle(ControlStyles.Selectable, true);
+        TabStop = true;
+        KeyDown += handler;
+        WireChildren(this, handler);
+    }
+
+    void WireChildren(Control parent, KeyEventHandler handler)
+    {
+        parent.MouseDown += (sender, e) => Focus();
+        foreach (Control child in parent.Controls) {
+            if (child is RichTextBox) child.KeyDown += handler;
+            else WireChildren(child, handler);
+        }
+    }
 
     internal ReviewMessage(string who, string raw, object[] blocks)
     {
+        Body = raw;
         own = who == "You" || who.StartsWith("You · ", StringComparison.Ordinal);
         ColumnCount = 1;
         RowCount = 1;

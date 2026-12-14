@@ -9,7 +9,9 @@ using System.Windows.Forms;
 sealed partial class ReviewWindow
 {
     Button stopChat, sendChat;
-    Label chatRuntime, streamedReply;
+    Label chatRuntime;
+    RichTextBox streamedReply;
+    ReviewMessage streamingCard;
     string runtimeName = "";
     readonly Timer chatTimer = new Timer { Interval = 120 };
     string chatToken;
@@ -119,8 +121,7 @@ sealed partial class ReviewWindow
             conversation.SuspendLayout();
             try {
                 foreach (Control row in conversation.Controls) {
-                    if (row == streamedReply) row.MaximumSize = new Size(ChatRowWidth(row), 0);
-                    else if (row is ReviewMessage) ((ReviewMessage)row).FitWidth(ChatRowWidth(row));
+                    if (row is ReviewMessage) ((ReviewMessage)row).FitWidth(ChatRowWidth(row));
                     else if (row != reviewFindings) row.Width = ChatRowWidth(row);
                 }
                 SizeReviewFindings();
@@ -196,10 +197,49 @@ sealed partial class ReviewWindow
     {
         if (text.Length == 0) return;
         chatText.Add(who + "\n" + text + "\n");
-        var card = new ReviewMessage(who, text, blocks);
+        AddChatCard(new ReviewMessage(who, text, blocks));
+        if (reveal) FollowChat();
+    }
+
+    void AddChatCard(ReviewMessage card)
+    {
+        card.EnableClipboard(ChatMessageKeyDown);
         card.FitWidth(ChatRowWidth(card));
         conversation.Controls.Add(card);
-        if (reveal) FollowChat();
+    }
+
+    Func<string> readChatClipboard = Clipboard.GetText;
+    Action<string> writeChatClipboard = Clipboard.SetText;
+
+    void ChatMessageKeyDown(object sender, KeyEventArgs key)
+    {
+        if (key.KeyData != (Keys.Control | Keys.C) && key.KeyData != (Keys.Control | Keys.V)) return;
+        key.SuppressKeyPress = true;
+        try {
+            ChatClipboard((Control)sender, key.KeyData, readChatClipboard, writeChatClipboard);
+        } catch (ExternalException) {
+            status.Text = "Clipboard unavailable. Try again.";
+        }
+    }
+
+    void ChatClipboard(Control source, Keys keys, Func<string> read, Action<string> write)
+    {
+        if (keys == (Keys.Control | Keys.V)) {
+            var value = read();
+            if (value.Length == 0) return;
+            int start = question.SelectionStart, length = question.SelectionLength;
+            question.Focus();
+            question.Select(start, length);
+            question.SelectedText = value;
+            question.ScrollToCaret();
+            return;
+        }
+        var prose = source as RichTextBox;
+        var card = (prose == null ? source : prose.Parent) as ReviewMessage;
+        if (card == null) return;
+        var text = prose != null && prose.SelectionLength > 0 ? prose.SelectedText :
+            card == streamingCard ? streamedReply.Text : card.Body;
+        if (!string.IsNullOrEmpty(text)) write(text);
     }
 
     static string CancelMarker(string token)
@@ -339,11 +379,10 @@ sealed partial class ReviewWindow
                 if (!Equals(Value(data, "running"), true)) return;
                 started = true;
                 chatRuntime.Text = "Connecting to Codex ACP...";
-                streamedReply = new Label { Name = "streaming-answer", AutoSize = true, Font = ReviewStyle.Body,
-                    Padding = new Padding(10), UseMnemonic = false, Tag = "panel", Text = "Waiting for reply…" };
-                streamedReply.MaximumSize = new Size(ChatRowWidth(streamedReply), 0);
-                ReviewStyle.Apply(streamedReply);
-                conversation.Controls.Add(streamedReply);
+                streamingCard = new ReviewMessage("Agent", "Waiting for reply…", null);
+                streamedReply = streamingCard.Controls.OfType<RichTextBox>().Single();
+                streamedReply.Name = "streaming-answer";
+                AddChatCard(streamingCard);
                 FollowChat();
                 chatTimer.Start();
             }, true, () => { if (!started) ChatNotSent(prompt, status.Text); });
@@ -369,7 +408,8 @@ sealed partial class ReviewWindow
     void FinishChat(string error)
     {
         chatTimer.Stop();
-        if (streamedReply != null) streamedReply.Dispose();
+        if (streamingCard != null) streamingCard.Dispose();
+        streamingCard = null;
         streamedReply = null;
         if (chatToken != null) {
             try { File.Delete(CancelMarker(chatToken)); }
@@ -399,13 +439,16 @@ sealed partial class ReviewWindow
                     var delta = Field(item, "delta");
                     if (delta.Length > 0) {
                         if (streamedReply.Text == "Waiting for reply…") streamedReply.Text = "";
-                        streamedReply.Text += delta;
+                        int start = streamedReply.SelectionStart, count = streamedReply.SelectionLength;
+                        streamedReply.AppendText(delta);
+                        streamedReply.Select(start, count);
                         chatRuntime.Text = runtimeName + " · Receiving reply";
                     } else if (Field(item, "status").Length > 0) chatRuntime.Text = Field(item, "status");
                 }
             }
             if (detached && streamedReply != null) {
-                streamedReply.Dispose();
+                streamingCard.Dispose();
+                streamingCard = null;
                 streamedReply = null;
             }
             if (!Equals(Value(data, "running"), true)) {

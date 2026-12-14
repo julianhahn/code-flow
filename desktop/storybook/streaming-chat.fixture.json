@@ -3,6 +3,7 @@
   "longQuestion": "Does the next invoice copy the deductions from the original invoice or start with an empty list? Please explain how these two lines change the document and what happens to the related partial invoice when the user edits its terms.",
   "question": "When does the publish button appear?",
   "nextFile": "publish.ts",
+  "excerpt": "the publish button",
   "first": "The reviewer sees the publish button when the publishing controls open.",
   "detail": "Opening the controls lets a reviewer check the prepared draft. Confirming publication is a separate step.",
   "last": "The worker then records publication.",

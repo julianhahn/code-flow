@@ -120,8 +120,26 @@ export function diffView() {
 export const reviewFooter = () => node("footer", "bar review-footer",
   node("small", "grow", "Line 70 · Selected step"), button("Mark file viewed"), button("Approve box", "primary"));
 export const codePane = () => node("section", "code-pane", stepHeader(), diffToolbar(), diffView(), reviewFooter());
-const message = (role, text, author = false) => node("article", author ? "message author" : "message",
-  node("strong", "accent", role), body(text));
+function message(role, text, author = false) {
+  const item = node("article", author ? "message author" : "message",
+    node("strong", "accent", role), body(text));
+  item.tabIndex = 0;
+  item.addEventListener("copy", event => {
+    if (!window.getSelection().isCollapsed || !event.clipboardData) return;
+    event.clipboardData.setData("text/plain", text);
+    event.preventDefault();
+  });
+  item.addEventListener("paste", event => {
+    const box = item.closest(".sidebar-body")?.querySelector(".composer textarea");
+    const value = event.clipboardData?.getData("text/plain");
+    if (!box || !value) return;
+    event.preventDefault();
+    box.setRangeText(value, box.selectionStart, box.selectionEnd, "end");
+    box.focus();
+  });
+  return item;
+}
+
 function chatComposer() {
   const box = Object.assign(node("textarea", ""), {
     rows: 1, ariaLabel: "Chat message", title: "Enter to send, Shift+Enter for a new line",
@@ -801,5 +819,11 @@ export function longAttachment() {
     message(chatTurn.longTitle, chatTurn.longQuestion, true), message("Agent", chatTurn.first));
   view.querySelector(".chat-reference code").textContent = chatTurn.longTitle.slice(6);
   requestAnimationFrame(() => { history.scrollTop = history.scrollHeight; });
+  return view;
+}
+
+export function pastedChat() {
+  const view = streamingChat();
+  view.querySelector(".composer textarea").value = chatTurn.excerpt;
   return view;
 }

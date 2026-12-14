@@ -23,6 +23,8 @@ The diagram and source inspector maintain separate selections. Reading only the 
 - Keep questions, source ranges and reply prose within the visible Chat width when a scrollbar appears or the sidebar resizes. Wrap long source labels. Code blocks may scroll inside their own area.
 - For Codex ACP, respect the configured model when offered. If the adapter advertises a nonempty model catalog that excludes the configured model, select an advertised session model at the same effort when possible before submitting. Display the effective model and effort. Keep global settings unchanged and never silently replay the question.
 
+- Chat message bodies support text selection during streaming and after completion. The platform copy shortcut copies selected text, or the focused message body when nothing is selected. Paste from a focused message inserts plain text at the draft selection and focuses the composer without sending or approving. Keep native editing shortcuts in the composer.
+
 ## Verification
 
 Use the [Pi fixture](../../tests/visual/commands/pi) and [service tests](../../tests/desktop_service.py) for offline inputs. Separately verify selected source attachment, unchanged context, following a streaming reply, scrolling up and returning to the latest message in the native client. Force a reply poll and a Right Arrow press in the same event loop turn. Verify navigation still changes the inspector while the sent message retains its original source.

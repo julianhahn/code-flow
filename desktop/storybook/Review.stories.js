@@ -160,3 +160,5 @@ export const WindowsTaskbarIcon = story(() => {
   tile.append(Object.assign(new Image(24, 24), {src: appIcon, alt: "Code Flow"}));
   return tile;
 });
+
+export const WindowFixtureChatPasted = story(ui.pastedChat);

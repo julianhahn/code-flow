@@ -146,6 +146,36 @@ sealed partial class ReviewWindow
             case 0:
                 if (stream == null || !stream.Text.Contains(Field(fixture, "first"))) return;
                 CaptureWindow("streaming-chat");
+                if (!(stream is RichTextBox))
+                    throw new InvalidOperationException("The streaming answer cannot be selected for copying.");
+                var prose = (RichTextBox)stream;
+                string excerpt = Field(fixture, "excerpt"), copied = "";
+                readChatClipboard = () => copied;
+                writeChatClipboard = value => copied = value;
+                Action<Control, Keys> shortcut = (control, key) => {
+                    control.Focus();
+                    var args = new KeyEventArgs(Keys.Control | key);
+                    typeof(Control).GetMethod("OnKeyDown", System.Reflection.BindingFlags.Instance |
+                        System.Reflection.BindingFlags.NonPublic).Invoke(control, new object[] { args });
+                    if (!args.SuppressKeyPress) throw new InvalidOperationException("Unhandled chat shortcut " + key);
+                };
+                var sent = conversation.Controls.OfType<ReviewMessage>().First(item => item.Body.Contains("When does"));
+                shortcut(sent, Keys.C);
+                if (copied != sent.Body) throw new InvalidOperationException("Could not copy the whole question.");
+                prose.Select(prose.Text.IndexOf(excerpt, StringComparison.Ordinal), excerpt.Length);
+                shortcut(prose, Keys.C);
+                question.Text = "Why replace me?";
+                question.Select(4, 10);
+                shortcut(prose, Keys.V);
+                if (question.Text != "Why " + excerpt + "?" || !prose.Text.Contains(excerpt) || !question.Focused)
+                    throw new InvalidOperationException("Paste did not replace the selected draft text.");
+                question.SelectAll();
+                shortcut(sent, Keys.V);
+                if (question.Text != excerpt) throw new InvalidOperationException("Paste from a sent message failed.");
+                CaptureWindow("chat-pasted");
+                CaptureWindow("chat-frame-" + (frame++).ToString("D3"));
+                question.Clear();
+                surface.Focus();
                 // Exercise navigation before the status request can complete on the UI thread.
                 PollChat();
                 OnKeyDown(new KeyEventArgs(Keys.Right));
@@ -159,7 +189,7 @@ sealed partial class ReviewWindow
                 break;
             case 2:
                 if (stream == null || stream.Text.Length < 1000) return;
-                if (stream.Bottom > conversation.ClientSize.Height + 4)
+                if (stream.Parent.Bottom > conversation.ClientSize.Height + 4)
                     throw new InvalidOperationException("The streamed reply did not follow its last line.");
                 CaptureWindow("chat-following");
                 conversation.AutoScrollPosition = Point.Empty;
