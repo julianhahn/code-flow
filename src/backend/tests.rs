@@ -316,7 +316,7 @@ fn a_failed_middle_diagram_preserves_complete_diff_and_resumes_only_missing_work
     .unwrap();
     let output = Command::new(env::current_exe().unwrap()).args(["--exact",
         "backend::tests::a_failed_middle_diagram_preserves_complete_diff_and_resumes_only_missing_work","--nocapture"])
-        .env(CHILD,&fixture.source).env("PATH",path).env("HOME",fixture.temp.path())
+        .env(CHILD,&fixture.source).env("CODE_FLOW_ENGINE","pi").env("PATH",path).env("HOME",fixture.temp.path())
         .env("XDG_STATE_HOME",fixture.temp.path()).env("PI_CODING_AGENT_DIR",fixture.temp.path().join("settings")).output().unwrap();
     assert!(
         output.status.success(),
@@ -640,4 +640,27 @@ esac
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+#[ignore = "Uses a local pinned diff, its partial checkpoint and a live Codex ACP session"]
+fn live_resume_acp_diagram() {
+    let path = env::var_os("CODE_FLOW_TEST_DIFF").unwrap();
+    let review: Review = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let root = review_root();
+    let selection = pi::Selection::default();
+    let mode = authored::Mode::Diagrams;
+    let cache = authored::cache_path(&review, &selection, mode).unwrap();
+    let partial: Value = serde_json::from_slice(&fs::read(cache.with_extension("partial")).unwrap()).unwrap();
+    assert!(!cache.exists());
+    let bytes = authored::generate(&root, &review, &AtomicBool::new(false), &|event| {
+        if let authored::Progress::Status(status) = event { eprintln!("{status}"); }
+    }, &selection, mode).unwrap();
+    let bundle: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(bundle["author"]["engine"], "acp");
+    for ready in partial["ready"].as_array().unwrap() {
+        let slot = ready["slot"].as_u64().unwrap() as usize;
+        assert_eq!(bundle["flows"][slot]["graph"], ready["group"]["graph"]);
+    }
+    crate::canvas::Canvas::validate_review(&bytes, &review).unwrap();
 }

@@ -232,7 +232,12 @@ impl Selection {
         self.model.is_none() && self.thinking.is_none()
     }
 
+    fn uses_acp(&self) -> bool {
+        self.is_default() && std::env::var("CODE_FLOW_ENGINE").as_deref() != Ok("pi")
+    }
+
     pub(crate) fn generation_label(&self) -> String {
+        if self.uses_acp() { return "Codex ACP".into(); }
         let settings = self.apply(settings().unwrap_or_default());
         let provider = str_field(&settings, "defaultProvider");
         let model = str_field(&settings, "defaultModel");
@@ -759,6 +764,19 @@ pub(super) fn json_body(text: &str) -> &str {
     text.strip_prefix("```json").and_then(|body| body.strip_suffix("```")).unwrap_or(text).trim()
 }
 
+pub(super) fn describe_review(
+    context: &Value, question: &str, instructions: &str, cancel: &AtomicBool, timeout: Duration,
+) -> Result<String> {
+    let selection = Selection::default();
+    if !selection.uses_acp() {
+        return describe(context, question, instructions, cancel, timeout);
+    }
+    let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+    super::acp::generate(dir.path(), &Request {
+        context, question, instructions, deadline: Instant::now() + timeout, selection: &selection,
+    }, cancel, &|_| {}).map(|(text, _)| text)
+}
+
 pub(super) fn describe(
     context: &Value, question: &str, instructions: &str, cancel: &AtomicBool, timeout: Duration,
 ) -> Result<String> {
@@ -783,6 +801,15 @@ pub(super) fn author(
     cancel: &AtomicBool,
     progress: &dyn Fn(&str),
 ) -> Result<(String, Value)> {
+    if request.selection.uses_acp() {
+        check_head(repo, request.context)?;
+        let isolated = (request.context["phase"] != "source_trace")
+            .then(tempfile::tempdir).transpose().map_err(|error| error.to_string())?;
+        let root = isolated.as_ref().map_or(repo.root.as_path(), |dir| dir.path());
+        let result = super::acp::generate(root, &request, cancel, progress)?;
+        check_head(repo, request.context)?;
+        return Ok(result);
+    }
     let session = tempfile::tempdir().map_err(|e| e.to_string())?;
     draft_response(repo, session.path(), request, cancel, Some(progress))
 }

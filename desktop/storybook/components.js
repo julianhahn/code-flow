@@ -634,7 +634,7 @@ export function fixtureFlowGenerationState(state) {
   const view = state === "ready" ? fixtureReview(false) : fixtureReviewPlan();
   const trigger = state === "ready" ? view.querySelector(".review-workspace") : view.querySelector(".pr-overview-body");
   const notice = state === "ready"
-    ? "00:41 · 1 of 2 flows ready · Preparing Confirm publication · Pi default model · Effort medium"
+    ? "00:41 · 1 of 2 flows ready · Preparing Confirm publication · Codex ACP · Effort medium"
     : state === "fallback" ? "01:00 · Source available · Detailed flows are still being prepared. Open diff map to review now."
     : state === "resume" ? "Resuming saved flows · Keeping completed diagrams and preparing the remaining paths."
     : "01:00 · Flow generation stopped. Prepared flows and the diff map are available.";
@@ -802,7 +802,7 @@ export function longReviewPlan(dark = false) {
   const card = view.querySelector(".pr-overview-card");
   view.querySelector(".status-bar .bar:last-child").append(button("Stop generation"));
   view.querySelector(".pr-overview-body").before(node("div", "flow-notice",
-    "00:02 \u00b7 Tracing Correct or cancel an invoice \u00b7 Waiting for Pi \u00b7 Pi default model \u00b7 Effort Pi default"));
+    "00:02 \u00b7 Tracing Correct or cancel an invoice \u00b7 Review model \u00b7 Effort medium \u00b7 Receiving output \u00b7 Codex ACP"));
   card.querySelector("h1").textContent = "Calculate named deductions before VAT on German invoices";
   card.querySelector("p").textContent = longOverview.what;
   card.querySelector(".primary").before(overviewJourneys(longOverview.journeys));

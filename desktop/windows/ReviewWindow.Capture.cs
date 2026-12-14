@@ -970,7 +970,7 @@ sealed partial class ReviewWindow
                 generatedOverview = json.Deserialize<Dictionary<string, object>>(
                     File.ReadAllText(Path.Combine(Path.GetDirectoryName(fixture), "long-overview.fixture.json")));
                 string originalNotice = generationNotice;
-                generationNotice = "00:02 · Tracing Correct or cancel an invoice · Waiting for Pi · Pi default model · Effort Pi default";
+                generationNotice = "00:02 · Tracing Correct or cancel an invoice · Review model · Effort medium · Receiving output · Codex ACP";
                 UpdateFlowNotice();
                 var originalItems = items;
                 items = goals.Where(g => Equals(Value(g, "ready"), true)).Select(g =>

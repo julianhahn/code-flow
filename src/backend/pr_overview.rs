@@ -196,7 +196,7 @@ pub fn overview_for_pr(
     if remaining.is_zero() {
         return Err("FlowGen overview reached its time limit.".into());
     }
-    let text = pi::describe(
+    let text = pi::describe_review(
         &context,
         "Summarize this pull request for its reviewer.",
         OVERVIEW_PROMPT,

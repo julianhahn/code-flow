@@ -167,6 +167,35 @@ impl Plan {
     }
 }
 
+// A test may be the only evidence for a saved plan entry. Supply disambiguated
+// anchors so the agent need not search the repository for repeated assertions.
+fn test_anchors(patch: &str, source: &str) -> Vec<Value> {
+    let mut anchors = Vec::new();
+    for hunk in crate::canvas::patch_hunks(patch) {
+        let mut lines = patch[hunk.bytes].lines();
+        let Some(mut line) = lines.next().and_then(|header| header.split_once(" +"))
+            .and_then(|(_, range)| range.split([',', ' ']).next()?.parse::<usize>().ok())
+        else { continue };
+        for row in lines {
+            if let Some(text) = row.strip_prefix('+').map(str::trim) {
+                if text.len() <= 400 && text.chars().any(char::is_alphanumeric) {
+                    let nth = source.lines().take(line).filter(|s| s.contains(text)).count();
+                    anchors.push(json!({"text": text, "nth": nth}));
+                    if anchors.len() > 80 { return Vec::new(); }
+                }
+            }
+            if row.starts_with(['+', ' ']) { line += 1; }
+        }
+    }
+    anchors
+}
+
+#[test]
+fn test_anchors_account_for_unchanged_and_removed_lines() {
+    let rows = test_anchors("@@ -2,2 +2,2 @@\n context\n-old\n+check()\n", "check()\ncontext\ncheck()\n");
+    assert_eq!(rows, vec![json!({"text":"check()", "nth":2})]);
+}
+
 fn changed_quote(patch: &str, quote: &str) -> std::result::Result<(), Vec<String>> {
     let quote: Vec<_> = quote.trim().lines().map(str::trim).collect();
     let mut examples = vec![];
@@ -738,7 +767,24 @@ impl Run<'_> {
                     file
                 })
                 .collect::<Vec<_>>());
-            self.request(ctx,include_str!("../../../flowgen/author.md"),"Author the review flows for this comparison. Return exactly one flow for current_flow.",report, |draft| {
+            let mut instructions = include_str!("../../../flowgen/author.md");
+            if files.len() == 1 {
+                let file = &self.review.files[plan.focus[slot][0]];
+                if (file.path.contains(".spec.") || file.path.contains(".test.")) && file.patch.len() <= 12000 {
+                    let spec = format!("{}:{}", self.review.head, file.path);
+                    if let Ok(bytes) = self.repo.git(&["--no-replace-objects", "cat-file", "blob", &spec]) {
+                        let anchors = test_anchors(&file.patch, &String::from_utf8_lossy(&bytes));
+                        if !anchors.is_empty() {
+                            ctx["phase"] = json!("test_evidence");
+                            ctx["anchors"] = json!(anchors);
+                            ctx["file"] = json!(file.path);
+                            ctx.as_object_mut().unwrap().remove("files");
+                            instructions = r#"Use only the supplied pinned test evidence. Do not use tools. Explain what this regression test sets up, calls and expects in one box. Do not claim the test ran or the implementation changed. Copy text and nth exactly from the supplied anchors, adding a plain-language show and kind to each selected anchor. Include the assertion. Return {"flows":[{"title":"short goal","description":"what this checks","steps":[{"id":"short specific action","layer":"Test","summary":"what the check protects","file":"exact supplied file","sequence":0,"depth":0,"anchors":[{"text":"...","nth":1,"show":"...","kind":"call"}]}],"edges":[]}]} with kinds write, call or ok."#;
+                        }
+                    }
+                }
+            }
+            self.request(ctx,instructions,"Author the review flows for this comparison. Return exactly one flow for current_flow.",report, |draft| {
                 if draft["flows"].as_array().is_none_or(|a| a.len()!=1) { return Err("Expected one diagram.".into()) }
                 let group = resolve_authored(self.repo,self.review,&draft)?.remove(0);
                 if !group["graph"].is_object() {

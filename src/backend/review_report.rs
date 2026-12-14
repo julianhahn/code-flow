@@ -109,7 +109,7 @@ pub fn generate(root: PathBuf, pr: &Value, bundle: &Value, cancel: &AtomicBool) 
     let targets = targets(bundle);
     let context = json!({"title":pr["title"], "description":excerpt(str_field(pr,"body"), 6000).0,
         "merge":merge, "head":head, "files":diffs, "flow_locations":targets});
-    let report = pi::describe(
+    let report = pi::describe_review(
         &context,
         "Review this pull request.",
         INSTRUCTIONS,

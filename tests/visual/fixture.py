@@ -29,7 +29,7 @@ def environment(home, number, title):
     (config / "settings.ini").write_text(
         "[Settings]\ngtk-enable-animations=false\ngtk-cursor-blink=false\n"
         "gtk-font-name=DejaVu Sans 10\ngtk-xft-dpi=98304\n")
-    env = dict(os.environ, HOME=str(home), XDG_STATE_HOME=str(state.parent),
+    env = dict(os.environ, CODE_FLOW_ENGINE="pi", HOME=str(home), XDG_STATE_HOME=str(state.parent),
                XDG_CONFIG_HOME=str(home / ".config"), GIT_CONFIG_NOSYSTEM="1",
                GIT_AUTHOR_NAME="Reviewer", GIT_COMMITTER_NAME="Reviewer",
                GIT_AUTHOR_EMAIL="reviewer@example.invalid",
