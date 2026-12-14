@@ -40,6 +40,19 @@ try {
     const component = page.locator("#storybook-root .scene");
     await component.waitFor();
     await page.evaluate(() => document.fonts.ready);
+    if (story.id.endsWith("--window-fixture-chat-scrolled-up")) {
+      const history = component.locator(".chat-history");
+      await component.locator(".composer textarea").focus();
+      await history.hover();
+      for (const delta of [240, -240]) {
+        await page.mouse.wheel(0, delta);
+        await page.waitForFunction(down => {
+          const pane = document.querySelector(".chat-history");
+          return (down ? pane.scrollTop > 0 : pane.scrollTop === 0)
+            && document.activeElement.matches(".composer textarea");
+        }, delta > 0, {timeout: 2000});
+      }
+    }
     if (story.id.endsWith("--window-fixture-chat-long-attachment")) {
       const fits = await component.locator(".chat-history").evaluate(pane =>
         pane.scrollWidth <= pane.clientWidth && pane.scrollHeight > pane.clientHeight &&

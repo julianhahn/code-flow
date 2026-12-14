@@ -6,8 +6,36 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-sealed partial class ReviewWindow
+sealed partial class ReviewWindow : IMessageFilter
 {
+    double chatWheelRemainder;
+
+    bool IMessageFilter.PreFilterMessage(ref Message message)
+    {
+        const int WmMouseWheel = 0x020A;
+        if (message.Msg != WmMouseWheel || !conversation.Visible || !Enabled) return false;
+        var targetControl = Control.FromChildHandle(message.HWnd);
+        if (targetControl == null || targetControl.FindForm() != this) return false;
+
+        // Wheel messages can target the focused editor even with the pointer over a reply.
+        long position = message.LParam.ToInt64();
+        var pointer = new Point(unchecked((short)position), unchecked((short)(position >> 16)));
+        if (!conversation.RectangleToScreen(conversation.ClientRectangle).Contains(pointer)) return false;
+
+        int lines = SystemInformation.MouseWheelScrollLines;
+        int height = conversation.ClientSize.Height;
+        int bottom = Math.Max(0, conversation.DisplayRectangle.Height - height);
+        double pixels = lines < 0 ? height : lines * conversation.Font.Height;
+        int delta = unchecked((short)(message.WParam.ToInt64() >> 16));
+        double offset = -conversation.AutoScrollPosition.Y + chatWheelRemainder - pixels * delta / 120.0;
+        offset = Math.Max(0, Math.Min(bottom, offset));
+        int next = (int)Math.Round(offset);
+        chatWheelRemainder = offset - next;
+        if (next != -conversation.AutoScrollPosition.Y)
+            conversation.AutoScrollPosition = new Point(0, next);
+        return true;
+    }
+
     Button stopChat, sendChat;
     Label chatRuntime;
     RichTextBox streamedReply;
@@ -156,7 +184,11 @@ sealed partial class ReviewWindow
         var send = (ReviewButton)Compact("Send", 64, Ask);
         sendChat = send;
         chatTimer.Tick += (sender, e) => PollChat();
-        FormClosed += (sender, e) => chatTimer.Dispose();
+        Application.AddMessageFilter(this);
+        FormClosed += (sender, e) => {
+            Application.RemoveMessageFilter(this);
+            chatTimer.Dispose();
+        };
         codeSurface.SelectionChanged += UpdateChatAttachment;
         send.Height = 36;
         send.Primary = true;

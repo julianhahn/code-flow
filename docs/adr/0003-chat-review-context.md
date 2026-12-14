@@ -19,6 +19,7 @@ The diagram and source inspector maintain separate selections. Reading only the 
 - Show surrounding pinned source for an unchanged flow anchor, including lines outside the diff hunk when available. Highlight the anchor. Selected source outside the diff can be sent to Chat without inventing diff row numbers.
 - In the Chat composer, Enter submits through the same action as Send. Shift+Enter inserts a newline. Neither shortcut changes review approval.
 - Show a submitted question in the transcript immediately, before the service acknowledges it. Keep the question visible while another operation finishes. If the context changes before dispatch or the service rejects the request, show the failure and preserve the draft for retry.
+- Wheel input over the transcript, including selectable messages, findings and gaps, scrolls the conversation in either direction without changing focus or moving the map or diff. Returning to the bottom resumes following. Test wheel events with focus elsewhere, including during streaming. Setting the scroll offset directly does not exercise input routing.
 - Follow streamed replies while the reviewer is at the bottom. Scrolling up pauses following. Sending a question returns to the latest messages.
 - Run the automatic PR review separately from reviewer questions. Its report uses the pinned PR diff and has its own saved result. Opening the report or running it in the background leaves the review selection available to manual Chat.
 

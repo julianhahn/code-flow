@@ -8,6 +8,18 @@ using System.Windows.Forms;
 
 sealed partial class ReviewWindow
 {
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    void WheelChat(Control recipient, int ticks)
+    {
+        var point = conversation.PointToScreen(new Point(52, conversation.ClientSize.Height / 2));
+        for (int i = 0; i < Math.Abs(ticks); i++)
+            if (!PostMessage(recipient.Handle, 0x020A, (IntPtr)((Math.Sign(ticks) * 120) << 16),
+                (IntPtr)((point.X & 65535) | (point.Y << 16))))
+                throw new InvalidOperationException("Could not post chat wheel input.");
+    }
+
     protected override bool ShowWithoutActivation
     {
         get { return captureDirectory != null && !capturePresentedResize; }
@@ -169,6 +181,7 @@ sealed partial class ReviewWindow
         Action<string> gate = name => File.WriteAllText(Path.Combine(root, name), "");
         var timer = new Timer { Interval = 120 };
         int frame = 0, stage = 0, length = 0;
+        int wheelStart = 0;
         Rectangle divider = Rectangle.Empty, composer = Rectangle.Empty;
         Action checkChatSize = () => {
             if (side.Panel2.Bounds != divider || question.RectangleToScreen(question.ClientRectangle) != composer)
@@ -313,7 +326,23 @@ sealed partial class ReviewWindow
                 if (stream.Parent.Bottom > conversation.ClientSize.Height + 4)
                     throw new InvalidOperationException("The streamed reply did not follow its last line.");
                 CaptureWindow("chat-following");
-                conversation.AutoScrollPosition = Point.Empty;
+                CaptureWindow("wheel-000");
+                wheelStart = conversation.AutoScrollPosition.Y;
+                WheelChat(stream, 1);
+                stage = 20;
+                break;
+            case 20:
+                if (conversation.AutoScrollPosition.Y <= wheelStart)
+                    throw new InvalidOperationException("Wheel over a reply failed to scroll up.");
+                CaptureWindow("wheel-001");
+                WheelChat(question, 160);
+                stage = 21;
+                break;
+            case 21:
+                if (conversation.AutoScrollPosition.Y != 0)
+                    throw new InvalidOperationException("Wheel routed to the composer missed chat.");
+                CaptureWindow("wheel-002");
+                stage = 2;
                 length = stream.Text.Length;
                 gate("bottom");
                 stage++;
@@ -323,7 +352,22 @@ sealed partial class ReviewWindow
                 if (conversation.AutoScrollPosition.Y != 0)
                     throw new InvalidOperationException("Reading earlier messages was interrupted.");
                 CaptureWindow("chat-scrolled-up");
-                conversation.AutoScrollPosition = new Point(0, conversation.DisplayRectangle.Height);
+                CaptureWindow("wheel-003");
+                WheelChat(question, -1);
+                stage = 22;
+                break;
+            case 22:
+                if (conversation.AutoScrollPosition.Y >= 0)
+                    throw new InvalidOperationException("Wheel failed to scroll down.");
+                CaptureWindow("wheel-004");
+                WheelChat(stream, -160);
+                stage = 23;
+                break;
+            case 23:
+                if (conversation.DisplayRectangle.Bottom > conversation.ClientSize.Height + 4)
+                    throw new InvalidOperationException("Wheel failed to return to latest.");
+                CaptureWindow("wheel-005");
+                stage = 3;
                 gate("finish");
                 stage++;
                 break;

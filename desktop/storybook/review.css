@@ -506,7 +506,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .full-review .sidebar-body .review-findings { min-height:0; overflow-y:auto; align-content:start; grid-auto-rows:max-content; }
 .full-review .sidebar-body .review-findings > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 .publish-evidence-card.current-evidence { outline:3px solid var(--cf-accent); }
-.chat-history { scrollbar-gutter:stable; align-items:stretch; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
+.chat-history { overscroll-behavior-y:contain; scrollbar-gutter:stable; align-items:stretch; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:12px; }
 .chat-history .message { min-width:0; overflow-wrap:anywhere; flex:none; white-space:pre-wrap; }
 .composer .primary:disabled { background:var(--cf-panel); color:var(--cf-muted); border-color:var(--cf-line); cursor:default; }
 
