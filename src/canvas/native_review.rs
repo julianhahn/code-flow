@@ -815,6 +815,8 @@ impl Board {
             return Value::Null;
         };
         let mut patches = self.flow_patches.borrow_mut();
+        // Each entry now includes the full comparison. Bound it to the active order.
+        patches.retain(|&id, _| id == group);
         let native = patches.entry(group).or_insert_with(|| NativePatch::build(&self.review, flow, group));
         let patch = &native.diff;
         let key = format!(

@@ -199,10 +199,10 @@ impl ChangePane {
         let changes = &flow.changes.groups[group];
         let all = &flow.changes.all;
         self.summary
-            .set_text(&format!("+{} / −{}", changes.additions, changes.deletions));
+            .set_text(&format!("+{} / −{}", all.additions, all.deletions));
         self.summary.set_tooltip_text(Some(&format!(
-            "{} changed lines in this flow",
-            changes.additions + changes.deletions
+            "{} changed lines across all files",
+            all.additions + all.deletions
         )));
         let mut coverage = format!(
             "{} files · {} hunks assigned to this flow",

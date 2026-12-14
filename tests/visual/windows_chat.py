@@ -27,7 +27,7 @@ def capture(payload, output):
             env=env, input=json.dumps({"op":"open", "branch":"origin/feature/publishing", "base":"origin/main"}) + "\n",
             text=True, timeout=30)
         assert "ok" in json.loads(opened), opened
-        seed_diagram(root)
+        seed_diagram(root, split=True)
         subprocess.run([str(root / "code-flow-winforms.exe"), "--capture-review", str(output)],
                        env=env, check=True, timeout=40)
         text = (root / "chat-prompt").read_text(encoding="utf-8")

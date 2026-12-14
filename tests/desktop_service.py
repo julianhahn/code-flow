@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "visual"))
 from fixture import prepare
 
 
-def seed_diagram(workspace):
+def seed_diagram(workspace, split=False):
     state = workspace / "state" / "code-flow" / "review-cache-v1"
     (cached,) = state.glob("*/diff.json")
     comparison = json.loads(cached.read_text(encoding="utf-8"))
@@ -36,6 +36,15 @@ def seed_diagram(workspace):
                        "files": [file["path"] for file in comparison["files"]]}],
         }],
     }
+    if split:
+        files = bundle["flows"][0]["steps"][0]["files"]
+        model = "libs/dbtypes/src/document.ts"
+        files.remove(model)
+        bundle["flows"].append({
+            "title": "Change the document model",
+            "graph": {"nodes": [{**nodes[0], "id": "model", "file": model}], "edges": []},
+            "steps": [{"purpose": "Update types", "node": "model", "files": [model]}],
+        })
     cached.with_name("view.json").write_text(json.dumps({
         **{key: comparison[key] for key in ["head", "merge", "base"]},
         "kind": "Diagrams", "bundle": json.dumps(bundle),

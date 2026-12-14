@@ -81,16 +81,35 @@ sealed partial class ReviewWindow
                 case 5:
                 case 9:
                     origin = visualState;
+                    if (stage == 6) {
+                        codeSurface.Visible = false;
+                        diff.Visible = true;
+                        RenderTextDiff(visualState);
+                        int at = diff.Text.IndexOf("published", StringComparison.Ordinal);
+                        diff.Select(at, 9);
+                    }
                     OpenDiffSearch();
+                    if (stage == 6 && searchEntry.Text != "published")
+                        throw new InvalidOperationException("Find ignored the selected name.");
                     searchEntry.Text = "published";
                     SearchDiff(0);
                     break;
                 case 2:
                 case 6:
                 case 10:
-                    if (!showingFolderMap || !searchNext.Enabled) throw new InvalidOperationException("Missing search hit.");
+                    if (!searchNext.Enabled || showingFolderMap != (stage == 11))
+                        throw new InvalidOperationException("Search left its original map or missed a result.");
+                    if (!showingFolderMap && (!path.Text.EndsWith("document.ts") || editorTarget == null ||
+                        Field(editorTarget, "path") != path.Text || approve.Enabled || markFile.Enabled ||
+                        index != Convert.ToInt32(Value(origin, "selected"))))
+                        throw new InvalidOperationException("Cross-flow preview changed selection or kept stale file actions.");
                     OpenDiffSearch();
-                    if (stage == 7) ((Button)searchBar.GetControlFromPosition(4, 0)).PerformClick();
+                    if (stage == 7) {
+                        if (diff.SelectedText != "published") throw new InvalidOperationException("Wrong text hit");
+                        codeSurface.Visible = true;
+                        diff.Visible = false;
+                        ((Button)searchBar.GetControlFromPosition(4, 0)).PerformClick();
+                    }
                     else ProcessCmdKey(ref key, Keys.Escape);
                     break;
                 case 3:
@@ -117,6 +136,10 @@ sealed partial class ReviewWindow
                     break;
                 case 13:
                     SearchDiff(1);
+                    if (searchCount.Text != "2 / 2" || Field(editorTarget, "line") != "3")
+                        throw new InvalidOperationException("Next missed the second hit.");
+                    SearchDiff(-1);
+                    if (Field(editorTarget, "line") != "2") throw new InvalidOperationException("Previous missed the first hit.");
                     ProcessCmdKey(ref key, Keys.Escape);
                     break;
                 case 14:

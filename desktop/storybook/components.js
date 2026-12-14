@@ -233,7 +233,7 @@ export function fixtureReview(side, dark = false, marked = 0, middleDrag = false
     node("header", "step-header",
       bar(node("strong", "grow accent", first.title), label("1 / 2"), button("↑"), button("↓")),
       heading(first.steps[0]), body("Publish the document.")),
-    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("+11 / −4"), zedButton(), button("Find"), button("Code")),
+    node("div", "bar diff-toolbar", node("code", "grow", "apps/docs-frontend/src/Review.tsx"), code("All changes"), zedButton(), button("Find"), button("Code")),
     node("section", "diff", diff),
     node("footer", "bar review-footer",
       node("small", "grow", "Line 1 · Selected step"), button("Mark file viewed"), button("✓ Box approved")));
@@ -867,7 +867,17 @@ export function chatSendTransition(sent) {
 }
 
 export function searchReturn() {
-  const view = fixtureFolders(false, false, true);
+  const view = fixtureReview(false);
+  const search = fixtureFolders(false, false, true).querySelector(".diff-search");
+  view.querySelector(".diff").before(search);
+  const row = publishing.rows.findIndex(line => line.text.includes('"published"'));
+  const first = publishing.rows[row].text.indexOf("published");
+  view.querySelector(".diff").replaceChildren(...fixtureDiff(publishing.rows, publishing.syntax, -1,
+    { row, first, last: first + 9 }));
+  view.querySelector(".diff-toolbar code").textContent = "libs/dbtypes/src/document.ts";
+  view.querySelector(".review-footer small").textContent = "Search result";
+  view.querySelectorAll(".review-footer button").forEach(button => button.disabled = true);
+  requestAnimationFrame(() => view.querySelector(".diff-match")?.scrollIntoView({block: "center"}));
   const back = view.querySelector(".diff-search button:last-child");
   const restore = () => {
     const review = fixtureReview(false);

@@ -19,6 +19,15 @@ sealed partial class ReviewWindow
         if (click.Button != MouseButtons.Left || ModifierKeys != Keys.Control || visualState == null) return;
         int offset = diff.GetCharIndexFromPosition(click.Location);
         int row = diff.GetLineFromCharIndex(offset);
+        if (allChanges != null) {
+            if (row < 0 || row >= allChanges.Count) return;
+            var line = allChanges[row];
+            int number;
+            if (line.Kind == "deleted" || line.Side == "base" || !int.TryParse(line.Number, out number)) return;
+            int at = DiffSurface.SymbolColumn(line.Text, offset - diff.GetFirstCharIndexFromLine(row) - line.Sign.Length);
+            if (at >= 0) ShowDefinition(line.File, number, at + 1);
+            return;
+        }
         var rows = ArrayField(visualState, "code_rows");
         if (row < 0 || row >= rows.Length) return;
         var source = rows[row] as System.Collections.Generic.Dictionary<string, object>;

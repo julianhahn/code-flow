@@ -161,6 +161,13 @@ sealed class DiffSurface : Control
         return position;
     }
 
+    public void MatchText(int row, int first, int last)
+    {
+        if (!Available || !IsHandleCreated) return;
+        cf_diff_focus(Handle, -1);
+        cf_diff_match(Handle, row, first, last);
+    }
+
     public void ShowSearchMatch(int row, int first = 0, int last = 0)
     {
         if (!IsHandleCreated || !Available) return;

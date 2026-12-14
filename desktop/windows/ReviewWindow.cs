@@ -37,6 +37,9 @@ sealed partial class ReviewWindow : Form
     readonly Panel sidebarView = new Panel { Dock = DockStyle.Fill, Visible = false, Padding = new Padding(12) };
     string displayedChat;
     string codeKey;
+    List<DiffSurface.Line> allChanges;
+    object[] allTokens;
+    object allFocus;
     readonly string captureDirectory;
     readonly bool captureWideSidebar;
     readonly bool capturePresentedResize;
@@ -615,7 +618,8 @@ sealed partial class ReviewWindow : Form
         editorTarget = Value(data, "editor_target") as Dictionary<string, object>;
         zedAction.Enabled = editorTarget != null;
         var counts = Value(data, "flow_stats") as Dictionary<string, object> ?? data;
-        diffCounts.Text = path.Text.Length == 0 ? "" : "+" + Field(counts, "additions") + " / −" + Field(counts, "deletions");
+        markFile.Enabled = true;
+        diffCounts.Text = active != null ? "All changes" : path.Text.Length == 0 ? "" : "+" + Field(counts, "additions") + " / −" + Field(counts, "deletions");
         approve.Enabled = active != null;
         bool marked = active != null && Equals(Value(itemSelected, "approved"), true);
         if (focusedEvidence && visualState != null) {
@@ -639,14 +643,23 @@ sealed partial class ReviewWindow : Form
         codePosition.Text = focusedRow == null ? "" : "Line " + SourceLine(data, focusedRow) + " · Selected step";
         var tokens = ArrayField(data, "syntax");
         codeSurface.ShowSearchMatch(-1);
-        if (codeSurface.Available) {
+        {
             var flowDiff = Value(data, "flow_diff") as Dictionary<string, object>;
-            codeKey = flowDiff == null ? null : Field(flowDiff, "key");
+            var nextKey = flowDiff == null ? null : Field(flowDiff, "key");
+            if (nextKey == null || nextKey != codeKey) {
+                allChanges = null;
+                allTokens = null;
+            }
+            codeKey = nextKey;
             var code = (flowDiff == null ? ArrayField(data, "code_rows") : ArrayField(flowDiff, "rows"))
                 .Cast<Dictionary<string, object>>().Select(row =>
                 new DiffSurface.Line { Number = Field(row, "number"), Sign = Field(row, "sign"),
                     Kind = Field(row, "kind"), Side = Field(row, "side"), Text = Field(row, "text"), File = Value(row, "file") as string }).ToList();
-            var spans = (flowDiff == null ? tokens : ArrayField(flowDiff, "syntax"))
+            if (flowDiff != null && flowDiff.ContainsKey("rows")) {
+                allChanges = code;
+                allTokens = ArrayField(flowDiff, "syntax");
+            }
+            var spans = (flowDiff == null ? tokens : allTokens ?? new object[0])
                 .Cast<System.Collections.IEnumerable>().Select(span => {
                 var values = span.Cast<object>().ToArray();
                 return new DiffSurface.Token {
@@ -661,10 +674,11 @@ sealed partial class ReviewWindow : Form
                 codePosition.Text = sideLabel + " L" + Field(anchor, "line") +
                     (selectedRow == null ? " \u00b7 Source unavailable" : " \u00b7 Source context");
             }
-            codeSurface.ShowDiff(codeKey ?? (Field(data, "head") + Field(data, "base") + "|" + path.Text),
-                code, spans, selectedRow == null ? -1 : Convert.ToInt32(selectedRow));
+            allFocus = selectedRow;
+            if (codeSurface.Available) codeSurface.ShowDiff(codeKey ?? (Field(data, "head") + Field(data, "base") + "|" + path.Text),
+                allChanges ?? code, spans, selectedRow == null ? -1 : Convert.ToInt32(selectedRow));
         }
-        if (diff.Visible) RenderDiff(Field(data, "diff"), Value(data, "row"), tokens);
+        if (diff.Visible) RenderTextDiff(data);
         UpdateChatAttachment();
         painting = false;
         if (newComparison && chatToken != null) {
@@ -678,6 +692,17 @@ sealed partial class ReviewWindow : Form
             CloseDiffSearch();
         }
         if (captureDirectory == null && (newComparison || displayedChat == null)) QueueChatHistory();
+    }
+
+    void RenderTextDiff(Dictionary<string, object> data)
+    {
+        if (allChanges == null) {
+            RenderDiff(Field(data, "diff"), Value(data, "row"), ArrayField(data, "syntax"));
+            return;
+        }
+        // Keep the text view aligned with the same numbered rows as the GPU pane.
+        var content = string.Join("\n", allChanges.Select(line => (line.Kind == "deleted" ? "-" : line.Sign) + line.Text));
+        RenderDiff(content, allFocus, allTokens);
     }
 
     void RenderDiff(string content, object focus, object[] spans)

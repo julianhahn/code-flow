@@ -52,7 +52,7 @@ sealed partial class ReviewWindow
             dialog.Close();
             codeSurface.Visible = showGpu;
             diff.Visible = !showGpu;
-            if (!showGpu) RenderDiff(Field(visualState, "diff"), Value(visualState, "row"), ArrayField(visualState, "syntax"));
+            if (!showGpu) RenderTextDiff(visualState);
             if (chosenSize != codeFontSize)
                 Send(Request("code-font-size", "size", chosenSize), data => ApplyCodeFont(chosenSize));
         });

@@ -16,6 +16,9 @@ sealed partial class ReviewWindow
     TableLayoutPanel searchBar;
     Button searchPrevious, searchNext;
     int searchVersion;
+    readonly List<Point> changeHits = new List<Point>();
+    int changeIndex;
+    string changeQuery, changeKey;
     Dictionary<string, object> searchOrigin;
     bool searchRequested, returningFromSearch;
 
@@ -55,8 +58,12 @@ sealed partial class ReviewWindow
             searchOrigin = visualState;
             searchRequested = false;
         }
+        var selection = codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText;
+        bool opening = !searchBar.Visible;
         searchHeight.Height = 40;
         searchBar.Show();
+        if (opening && !string.IsNullOrWhiteSpace(selection) && selection.Length <= 512 &&
+            !selection.Contains("\n") && !selection.Contains("\r")) searchEntry.Text = selection.Trim();
         searchEntry.Focus();
         searchEntry.SelectAll();
     }
@@ -123,12 +130,60 @@ sealed partial class ReviewWindow
         }
     }
 
+    void SearchChanges(int direction)
+    {
+        string query = searchEntry.Text;
+        if (changeKey != codeKey || changeQuery != query) {
+            changeKey = codeKey;
+            changeQuery = query;
+            changeHits.Clear();
+            for (int row = 0; row < allChanges.Count; row++) {
+                var line = allChanges[row];
+                // Ignore headings, generated summaries and appended source excerpts.
+                if (line.Number.Length == 0 || line.Side.Length != 0) continue;
+                int at = 0;
+                while ((at = line.Text.IndexOf(query, at, StringComparison.OrdinalIgnoreCase)) >= 0) {
+                    changeHits.Add(new Point(at, row));
+                    at += query.Length;
+                }
+            }
+            direction = 0;
+        }
+        int count = changeHits.Count;
+        if (count == 0) {
+            SetSearchCount("0 matches", false);
+            return;
+        }
+        changeIndex = direction == 0 ? 0 : (changeIndex + direction + count) % count;
+        var hit = changeHits[changeIndex];
+        var matched = allChanges[hit.Y];
+        SetSearchCount((changeIndex + 1) + " / " + count, true);
+        path.Text = matched.File;
+        codePosition.Text = "Search result";
+        markFile.Enabled = approve.Enabled = false;
+        int number;
+        editorTarget = matched.Kind == "deleted" || !int.TryParse(matched.Number, out number)
+            ? null : new Dictionary<string, object> { { "path", matched.File }, { "line", number } };
+        zedAction.Enabled = editorTarget != null;
+        codeSurface.MatchText(hit.Y, hit.X, hit.X + query.Length);
+        if (diff.Visible) {
+            diff.HideSelection = false;
+            diff.Select(diff.GetFirstCharIndexFromLine(hit.Y) + matched.Sign.Length + hit.X, query.Length);
+            diff.ScrollToCaret();
+        }
+    }
+
     void SearchDiff(int direction, Action after = null)
     {
         if (busy || !searchBar.Visible || searchEntry.Text.Length == 0) return;
         if (searchTimer.Enabled) direction = 0;
         searchTimer.Stop();
         searchRequested = true;
+        if (allChanges != null && !showingFolderMap) {
+            SearchChanges(direction);
+            if (after != null) after();
+            return;
+        }
         int version = searchVersion;
         var request = Request("search", "query", searchEntry.Text);
         request["direction"] = direction;

@@ -21,7 +21,8 @@ pub(super) struct FlowPatch {
 
 impl FlowPatch {
     pub fn build(input: &[FilePatch], flow: &ReviewFlow, group: usize) -> Self {
-        let changes = &flow.changes.groups[group];
+        // The map determines reading order, never which changes are visible.
+        let changes = &flow.changes.all;
         let mut file_lines = HashMap::new();
         let mut patch_lines = HashMap::new();
         let mut raw_lines = HashMap::new();
