@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -15,23 +16,28 @@ sealed partial class ReviewWindow
     TableLayoutPanel searchBar;
     Button searchPrevious, searchNext;
     int searchVersion;
+    Dictionary<string, object> searchOrigin;
+    bool searchRequested, returningFromSearch;
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
     static extern IntPtr SetSearchCue(IntPtr window, int message, IntPtr alwaysShow, string text);
 
     void SetupDiffSearch(TableLayoutPanel reader)
     {
-        searchBar = Row(0, 94, 65, 53, 56);
+        searchBar = Row(0, 84, 83, 53, 56);
         searchBar.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
         searchBar.Padding = new Padding(9, 6, 9, 3);
         searchBar.Tag = "panel";
         searchBar.Visible = false;
         Fill(searchBar, Entry(searchEntry), 0, 29);
         searchBar.Controls.Add(searchCount, 1, 0);
-        searchPrevious = Compact("Previous", 60, () => SearchDiff(-1));
+        searchPrevious = Compact("Previous", 78, () => SearchDiff(-1));
         searchNext = Compact("Next", 48, () => SearchDiff(1));
         searchBar.Controls.Add(searchPrevious, 2, 0);
         searchBar.Controls.Add(searchNext, 3, 0);
-        searchBar.Controls.Add(Compact("Close", 52, CloseDiffSearch), 4, 0);
+        var back = Compact("Back", 52, CloseDiffSearch);
+        back.AccessibleDescription = "Return to where you started searching (Esc)";
+        searchBar.Controls.Add(back, 4, 0);
         reader.Controls.Add(searchBar, 0, 4);
         searchEntry.HandleCreated += (sender, e) =>
             SetSearchCue(searchEntry.Handle, 0x1501, new IntPtr(1), "Search changed text");
@@ -43,7 +49,12 @@ sealed partial class ReviewWindow
     void OpenDiffSearch()
     {
         if (visualState == null || home.Visible) return;
-        RememberFlowPosition();
+        if (returningFromSearch) return;
+        if (!searchBar.Visible) {
+            RememberFlowPosition();
+            searchOrigin = visualState;
+            searchRequested = false;
+        }
         searchHeight.Height = 40;
         searchBar.Show();
         searchEntry.Focus();
@@ -52,6 +63,7 @@ sealed partial class ReviewWindow
 
     void CloseDiffSearch()
     {
+        searchVersion++;
         searchHeight.Height = 0;
         searchBar.Hide();
         searchEntry.Clear();
@@ -59,6 +71,36 @@ sealed partial class ReviewWindow
         codeSurface.ShowSearchMatch(-1);
         if (diff.Visible) diff.Select(diff.SelectionStart, 0);
         if (!home.Visible) surface.Focus();
+        returningFromSearch = searchRequested;
+        if (returningFromSearch) RestoreSearchOrigin();
+        else searchOrigin = null;
+    }
+
+    void RestoreSearchOrigin()
+    {
+        // Search changes the service selection even when its reply is discarded.
+        // Wait for that request to finish before sending the restoring selection.
+        if (busy) return;
+        searchTimer.Stop();
+        returningFromSearch = searchRequested = false;
+        var origin = searchOrigin;
+        searchOrigin = null;
+        if (origin == null || visualState == null || home.Visible ||
+            new[] { "head", "merge", "pr", "branch", "view_id" }.Any(k => Field(origin, k) != Field(visualState, k))) return;
+        var restore = Request("select", "index", Value(origin, "selected"));
+        restore["step"] = Value(origin, "step");
+        if (!Equals(Value(origin, "evidence_focus"), true)) {
+            SendReview(restore);
+            return;
+        }
+
+        // Other changes belong to a flow. Reestablish that scope in the
+        // service without painting the intermediate box in the workspace.
+        int anchor = items.FindIndex(item => Field(item, "kind") == "box" &&
+            Equals(Value(item, "group"), Value(origin, "active_flow")));
+        if (anchor < 0) return;
+        restore["evidence"] = true;
+        Send(Request("select", "index", anchor), ignored => SendReview(restore));
     }
 
     void SetSearchCount(string text, bool canNavigate)
@@ -86,6 +128,7 @@ sealed partial class ReviewWindow
         if (busy || !searchBar.Visible || searchEntry.Text.Length == 0) return;
         if (searchTimer.Enabled) direction = 0;
         searchTimer.Stop();
+        searchRequested = true;
         int version = searchVersion;
         var request = Request("search", "query", searchEntry.Text);
         request["direction"] = direction;

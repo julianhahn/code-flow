@@ -59,6 +59,85 @@ sealed partial class ReviewWindow
         timer.Start();
     }
 
+    void CaptureSearchReturn()
+    {
+        int start = index, stage = 0, frame = 0;
+        var origin = visualState;
+        var timer = new Timer { Interval = 110 };
+        var deadline = DateTime.UtcNow.AddSeconds(12);
+        timer.Tick += (sender, e) => {
+            try {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("Search return stalled at " + stage);
+                if (busy) return;
+                CaptureWindow("search-return-" + (frame++).ToString("D3"));
+                var key = new Message();
+                switch (stage++) {
+                case 0:
+                    var step = Request("select", "index", start);
+                    step["step"] = 1;
+                    SendReview(step);
+                    break;
+                case 1:
+                case 5:
+                case 9:
+                    origin = visualState;
+                    OpenDiffSearch();
+                    searchEntry.Text = "published";
+                    SearchDiff(0);
+                    break;
+                case 2:
+                case 6:
+                case 10:
+                    if (!showingFolderMap || !searchNext.Enabled) throw new InvalidOperationException("Missing search hit.");
+                    OpenDiffSearch();
+                    if (stage == 7) ((Button)searchBar.GetControlFromPosition(4, 0)).PerformClick();
+                    else ProcessCmdKey(ref key, Keys.Escape);
+                    break;
+                case 3:
+                case 7:
+                case 11:
+                    if (searchBar.Visible || new[] { "active_flow", "selected", "step", "evidence_focus", "path" }
+                        .Any(k => Field(origin, k) != Field(visualState, k)))
+                        throw new InvalidOperationException("Find failed to restore " + Field(origin, "path") + " at stage " + stage);
+                    if (stage == 4) {
+                        var file = Request("select", "index", evidenceItems.First());
+                        file["evidence"] = true;
+                        SendReview(file);
+                    }
+                    else if (stage == 8) OpenFolders();
+                    else SendReview(Request("select", "index", start));
+                    break;
+                case 12:
+                    origin = visualState;
+                    lightMode.Checked = false;
+                    ToggleChat();
+                    OpenDiffSearch();
+                    searchEntry.Text = "published";
+                    SearchDiff(0);
+                    break;
+                case 13:
+                    SearchDiff(1);
+                    ProcessCmdKey(ref key, Keys.Escape);
+                    break;
+                case 14:
+                    if (showingFolderMap || searchBar.Visible || index != start || !surface.ContainsFocus)
+                        throw new InvalidOperationException("Closing a pending search lost the flow or keyboard focus.");
+                    ToggleChat();
+                    lightMode.Checked = true;
+                    timer.Dispose();
+                    CaptureStreamingChat();
+                    break;
+                }
+            } catch (Exception failure) {
+                timer.Dispose();
+                File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), failure.ToString());
+                Environment.ExitCode = 1;
+                Close();
+            }
+        };
+        timer.Start();
+    }
+
     void CaptureStreamingChat()
     {
         var fixture = json.Deserialize<Dictionary<string, object>>(File.ReadAllText(
@@ -258,7 +337,7 @@ sealed partial class ReviewWindow
             Render(data);
             Directory.CreateDirectory(captureDirectory);
             if (Environment.GetEnvironmentVariable("CODE_FLOW_CHAT_FIXTURE") != null) {
-                CaptureStreamingChat();
+                CaptureSearchReturn();
                 return;
             }
             if (Environment.GetEnvironmentVariable("CODE_FLOW_OFFLINE_APPROVAL") == "1") {

@@ -334,7 +334,8 @@ export function fixtureFolders(filtered = false, dark = false, search = false, s
       input("Search changed text", search === "empty" ? "no matching text" : "published"),
       label(search === "empty" ? "0 matches" : "1 / 2"),
       Object.assign(button("Previous"), {disabled: search === "empty"}),
-      Object.assign(button("Next"), {disabled: search === "empty"}), button("Close")) : [],
+      Object.assign(button("Next"), {disabled: search === "empty"}),
+      Object.assign(button("Back"), { title: "Return to where you started searching (Esc)" })) : [],
     node("section", "diff", fixtureDiff(rows, added ? [] : folderFixture.syntax, undefined,
       search === true ? {row: 2, first: 21, last: 30} : undefined)),
     node("footer", "bar review-footer", grow(), button(focused.approved ? "Viewed" : "Mark viewed", focused.approved ? "" : "primary")));
@@ -837,5 +838,20 @@ export function chatSendTransition(sent) {
   composer.querySelector("button:last-child").disabled = !sent;
   view.querySelector(".chat-reference small").textContent = sent ? "Sending question..." : "Ready";
   if (sent) history.append(message("You \u00b7 Review.tsx \u00b7 head L2", chatTurn.question, true));
+  return view;
+}
+
+export function searchReturn() {
+  const view = fixtureFolders(false, false, true);
+  const back = view.querySelector(".diff-search button:last-child");
+  const restore = () => {
+    const review = fixtureReview(false);
+    view.replaceWith(review);
+    review.querySelector(".map").tabIndex = -1;
+    review.querySelector(".map").focus();
+  };
+  back.onclick = restore;
+  view.onkeydown = event => { if (event.key === "Escape") restore(); };
+  requestAnimationFrame(() => view.querySelector(".diff-search input").focus());
   return view;
 }

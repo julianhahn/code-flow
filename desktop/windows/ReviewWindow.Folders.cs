@@ -33,6 +33,10 @@ sealed partial class ReviewWindow
 
     void ShowFolders()
     {
+        if (searchBar.Visible && showingFolderMap && searchOrigin != null && Value(searchOrigin, "active_flow") != null) {
+            CloseDiffSearch();
+            return;
+        }
         if (!showingFolderMap) {
             OpenFolders();
         } else if (flowReturnHead == Field(visualState, "head") &&

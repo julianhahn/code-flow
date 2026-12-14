@@ -442,6 +442,7 @@ sealed partial class ReviewWindow : Form
             }
         }
         if (!IsDisposed && finished != null) finished();
+        if (!IsDisposed && returningFromSearch && !busy) RestoreSearchOrigin();
         DispatchPendingChat();
     }
 
@@ -659,7 +660,10 @@ sealed partial class ReviewWindow : Form
             while (conversation.Controls.Count > 0) conversation.Controls[0].Dispose();
             chatText.Clear();
         }
-        if (newComparison && searchBar.Visible) ScheduleDiffSearch();
+        if (newComparison && (searchBar.Visible || returningFromSearch)) {
+            searchRequested = false;
+            CloseDiffSearch();
+        }
         if (captureDirectory == null && (newComparison || displayedChat == null)) QueueChatHistory();
     }
 

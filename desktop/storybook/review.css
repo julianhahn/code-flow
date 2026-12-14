@@ -154,6 +154,7 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .folder-toolbar-end { width: 96px; }
 .diff-search { min-height: 40px; padding: 5px 9px; }
 .diff-search input:not([type=checkbox]), .diff-search button { min-height: 28px; }
+.diff-search button { flex-shrink:0; }
 .diff-search small { min-width: 80px; text-align: center; }
 .diff-match { background: var(--cf-focusedLine); color: inherit; box-shadow: inset 0 -1px var(--cf-accent); }
 .publish-map .publish-first { top: 30px; left: 5px; }

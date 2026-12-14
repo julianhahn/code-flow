@@ -10,6 +10,8 @@ The folder map is spatial. A flow review is a sequence of behaviors and remainin
 
 ## Decision
 
+Find temporarily previews matches across changed files. Back in the search bar and Escape restore the original flow, box and step, including an Other changes file, or the original folder selection if Find began there. Reopening Find, cycling hits and a query with no results must preserve that starting point. Restore keyboard focus to the map. A late search result cannot reopen the preview. Never restore a position from a different review. Verify both exit paths with the Diff Search Return story and the Windows offline review.
+
 | Action | Flow review | Folder map |
 | --- | --- | --- |
 | Right / Left | Follow each entry box and its calls in step order, visiting a shared box once. Then visit remaining file cards by column and continue into the next flow. Left reverses that order. | Move to the adjacent populated column, preserving vertical position. |
