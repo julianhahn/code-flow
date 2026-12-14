@@ -1,0 +1,9 @@
+{
+  "caption": "Format deduction labels",
+  "targetTop": 330,
+  "callers": [
+    "Name invoice deductions", "Build taxable rows", "Preview cumulative deductions",
+    "Show final deductions", "Print cumulative deductions", "Print final payments",
+    "Collect gross deductions"
+  ]
+}

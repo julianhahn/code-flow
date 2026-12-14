@@ -535,3 +535,6 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 }
 .inbox-meta .inbox-state { color: var(--state-ink, var(--cf-muted)); }
 .inbox-card:focus-visible { outline: 2px solid var(--cf-ink); }
+
+.call-bus { width:2522px; height:28px; color:var(--cf-connection); border-top:2px solid; border-left:2px solid; padding-left:8px; font:13px/20px "Segoe UI",sans-serif; }
+.call-bus::after { content:""; position:absolute; bottom:2px; left:-3px; width:7px; height:7px; transform:rotate(45deg); border:solid currentColor; border-width:0 2px 2px 0; }

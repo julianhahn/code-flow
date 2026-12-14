@@ -1,3 +1,4 @@
+import calls from "./call-lanes.fixture.json";
 import chatTurn from "./streaming-chat.fixture.json";
 import longOverview from "./long-overview.fixture.json";
 import longFinding from "./finding.fixture.json";
@@ -720,6 +721,33 @@ export function fixtureFlowPreview(state = "setup") {
       : body("Use the configured preview session or sign in to capture this flow."),
     bar(grow(), button("Close"), state === "ready" ? [] : button("Capture preview", "primary")));
   return reviewOverlay(content);
+}
+
+export function sharedCalls(zoom = 1) {
+  const view = node("div", "return-lanes");
+  const frame = node("div", "lane-frame", view);
+  Object.assign(frame.style, {width: "920px", height: "510px", overflow: "hidden"});
+  Object.assign(view.style, {width: "3300px", height: "510px", transformOrigin: "top left", transform: "scale(" + zoom + ")"});
+  const place = (left, top, child) => {
+    const item = node("div", "placed", child);
+    Object.assign(item.style, {left: left + "px", top: top + "px"});
+    view.append(item);
+  };
+  const top = calls.targetTop;
+  calls.callers.forEach((title, i) => {
+    const same = i === calls.callers.length - 1;
+    const x = 20 + (same ? 2 : i) * 462;
+    place(x, same ? top : 20, mapCard({title, path: "Invoice.tsx",
+      steps: ["Call the shared formatter.", ...Array(i % 4).fill("Display the deduction.")]}));
+    const rail = node("div", "");
+    Object.assign(rail.style, {borderRight: "2px solid var(--cf-connection)", width: "17px",
+      height: (same ? 100 : top - 120) + "px", [same ? "borderBottom" : "borderTop"]: "2px solid var(--cf-connection)"});
+    place(x + 390, same ? top - 28 : 92, rail);
+  });
+  const bus = node("div", "call-bus", node("span", "", calls.caption));
+  place(215, top - 28, bus);
+  place(20, top, mapCard({title: calls.caption, path: "deductions.ts", steps: ["Choose the deduction name."]}));
+  return frame;
 }
 
 export function returnLanes(zoom = 1, dense = false) {

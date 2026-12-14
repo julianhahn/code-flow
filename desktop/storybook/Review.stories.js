@@ -183,3 +183,6 @@ export const WindowFixtureStackRefreshing = darkWindow(() => ui.fixtureDarkStack
 export const WindowFixtureStackUpdated = story(() => ui.fixtureDarkStack());
 
 export const WindowFixtureInboxOpenActions = story(ui.inboxOpenActions);
+
+export const SharedCalls = story(() => ui.sharedCalls(), false, true);
+export const SharedCallsDefaultDark = story(() => ui.sharedCalls(.85), true, true);

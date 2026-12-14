@@ -119,6 +119,10 @@ def capture(package, output, storybook):
         capture_chat(workspace, output / "chat")
         capture_source(workspace, output / "source")
         subprocess.run([
+            sys.executable, str(Path(__file__).with_name("shared_calls.py")),
+            str(output / "shared-calls"), str(workspace / "code-flow-map.dll"),
+        ], check=True, timeout=60)
+        subprocess.run([
             sys.executable, str(Path(__file__).with_name("return_lanes.py")),
             str(output / "return-lanes"), "--storybook", str(storybook),
             "--dll", str(workspace / "code-flow-map.dll"),

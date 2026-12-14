@@ -99,7 +99,7 @@ try {
         if (problem) throw new Error(story.id + " has clipped sidebar tabs at " + width + "px");
       }
     }
-    const selector = story.id.includes("--return-lanes") ? ".lane-frame" : (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : (story.id.endsWith("connected-map") || story.id.endsWith("windows-taskbar-icon")) ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
+    const selector = (story.id.includes("--return-lanes") || story.id.includes("--shared-calls")) ? ".lane-frame" : (story.id.includes("map-card") || story.id.endsWith("zoomed-out-map")) ? ".card-frame" : (story.id.endsWith("connected-map") || story.id.endsWith("windows-taskbar-icon")) ? ".capture-map" : (story.id.endsWith("--diff") || story.id.endsWith("--diff-selection")) ? ".capture-diff" : null;
     const target = selector ? component.locator(selector) : component;
     const name = wide ? story.id.replace(/-4-k$/, "-4k") : story.id;
     await target.screenshot({path: resolve(destination, name + ".png"), animations: "disabled"});

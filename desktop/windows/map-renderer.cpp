@@ -89,6 +89,8 @@ struct Edge {
     int from, to;
     int kind = 0, anchor = -1;
     Layout caption;
+    std::wstring label{};
+    bool shared_call = false;
     int return_lane = 0, return_count = 1;
     float caption_inset() const {
         return return_count > 1 ? 24 + return_count * 10 : 24 + (anchor < 0 ? 0 : (anchor % 5) * 5);
@@ -148,6 +150,7 @@ struct Renderer {
     float evidence_x = 0, evidence_y = 0;
     int evidence_count = 0;
     std::vector<Edge> edges;
+    std::unordered_map<int, std::vector<size_t>> incoming_calls;
     std::unordered_map<int, std::vector<size_t>> return_routes;
     std::vector<DiffRow> code_rows;
     std::unordered_map<unsigned, ComPtr<ID2D1SolidColorBrush>> colors;
@@ -494,6 +497,39 @@ struct Renderer {
         context->DrawLine(Point2F(dest + 4, end.top - 5), Point2F(dest, end.top), wire, 1.75f);
     }
 
+    static float call_rail(const Card &from, const Edge &edge) {
+        return from.bounds().right + 17 + (edge.anchor % 5) * 5;
+    }
+
+    void draw_shared_calls() {
+        for (const auto &[id, indices] : incoming_calls) {
+            const auto &first = edges[indices.front()];
+            if (!first.shared_call) continue;
+            const auto &target = cards[by_id.at(id)];
+            const float x = target.x + target.width() * .5f, y = target.y - 28;
+            float left = x, right = x, active = x;
+            for (auto index : indices) {
+                const auto &edge = edges[index];
+                const auto &source = cards[by_id.at(edge.from)];
+                const float rail = call_rail(source, edge);
+                left = std::min(left, rail);
+                right = std::max(right, rail);
+                if (source.selected && edge.anchor == source.active) active = rail;
+            }
+            const auto &p = palette();
+            context->DrawLine(Point2F(left, y), Point2F(right, y), color(p.connection), 1.65f);
+            const auto ink = active != x ? p.accent : p.connection;
+            const float weight = active != x ? 2.75f : 1.65f;
+            auto wire = color(ink);
+            if (active != x) context->DrawLine(Point2F(active, y), Point2F(x, y), wire, weight);
+            const auto tip = Point2F(x, target.y);
+            context->DrawLine(Point2F(x, y), tip, wire, weight);
+            for (float dx : {-4.f, 4.f})
+                context->DrawLine(tip, Point2F(x + dx, target.y - 6), wire, weight);
+            text(first.caption, x + 8, y + 3, ink);
+        }
+    }
+
     void draw_route(const Edge &edge, const Card &from, const Card &to) {
         const auto source = from.bounds(), target = to.bounds();
         const bool returning = edge.kind == 1 || edge.kind == 3;
@@ -505,6 +541,16 @@ struct Renderer {
         if (outlet) {
             for (int step = 0; step < edge.anchor; ++step) anchor_y += from.steps[step].height;
             anchor_y += from.steps[edge.anchor].height * .5f;
+        }
+        if (edge.shared_call) {
+            const float rail = call_rail(from, edge);
+            const bool active = from.selected && edge.anchor == from.active;
+            auto wire = color(active ? palette().accent : palette().connection);
+            const float weight = active ? 2.75f : 1.65f;
+            auto corner = Point2F(rail, anchor_y);
+            context->DrawLine(Point2F(source.right, anchor_y), corner, wire, weight);
+            context->DrawLine(corner, Point2F(rail, target.top - 28), wire, weight);
+            return;
         }
         std::array<D2D1_POINT_2F, 5> points{};
         size_t length = 4;
@@ -762,6 +808,7 @@ struct Renderer {
                 std::min(from.y, to.y) > visible.bottom || std::max(from.y + from.height(), to.y + to.height()) < visible.top) continue;
             draw_edge(edge, from, to);
         }
+        draw_shared_calls();
         draw_evidence_header();
         for (const auto &card : cards) {
             auto rect = card.bounds();
@@ -881,6 +928,7 @@ void cf_map_begin(HWND window) {
         renderer->box_count = 0;
         renderer->edges.clear();
         renderer->return_routes.clear();
+        renderer->incoming_calls.clear();
         renderer->by_id.clear();
         renderer->evidence_title = {};
     }
@@ -1006,13 +1054,28 @@ void cf_map_approve(HWND window, int id, int value) {
 float cf_map_space_columns(HWND window) {
     auto renderer = get(window);
     if (!renderer) return 0;
+    // A shared call is one labelled destination, with a branch for each source.
+    // Restrict it to a single caption and the space above a lower row.
+    for (const auto &[id, indices] : renderer->incoming_calls) {
+        if (indices.size() < 2) continue;
+        const auto &target = renderer->cards[renderer->by_id.at(id)];
+        const auto &first = renderer->edges[indices.front()];
+        bool lower = false, compatible = true;
+        for (auto index : indices) {
+            const auto &edge = renderer->edges[index];
+            const auto &source = renderer->cards[renderer->by_id.at(edge.from)];
+            lower |= source.y < target.y;
+            compatible &= edge.label == first.label && edge.from != id && source.y <= target.y;
+        }
+        for (auto index : indices) renderer->edges[index].shared_call = lower && compatible;
+    }
     // Keep unlabelled columns compact. Expand only the gutters that actually
     // contain captions, before focus, camera fitting, rendering and hit tests.
     struct Column { float required = 0, shift = 0; };
     std::map<float, Column> columns;
     for (const auto &card : renderer->cards) columns.try_emplace(card.x);
     for (const auto &edge : renderer->edges) {
-        if (!edge.caption.text) continue;
+        if (edge.shared_call || !edge.caption.text) continue;
         const auto &from = renderer->cards[renderer->by_id.at(edge.from)];
         const auto &to = renderer->cards[renderer->by_id.at(edge.to)];
         const bool side = edge.kind >= 2 && std::abs(from.y - to.y) < 70;
@@ -1047,7 +1110,9 @@ void cf_map_connect(HWND window, int from, int to) {
 void cf_map_route(HWND window, int from, int to, int kind, int anchor, LPCWSTR caption) {
     if (auto renderer = get(window); renderer && renderer->by_id.count(from) && renderer->by_id.count(to)) {
         renderer->edges.push_back({from, to, kind, anchor,
-            renderer->layout(caption ? caption : L"", renderer->meta_format.Get(), 230, 18)});
+            renderer->layout(caption ? caption : L"", renderer->meta_format.Get(), 230, 18), caption ? caption : L""});
+        if (kind == 0 && anchor >= 0 && caption && *caption)
+            renderer->incoming_calls[to].push_back(renderer->edges.size() - 1);
         // Allocate once while building the scene. The farthest child uses the
         // outer rail and returns above nearer children, avoiding crossings.
         const auto top = [&](int id) { return renderer->cards[renderer->by_id.at(id)].y; };
