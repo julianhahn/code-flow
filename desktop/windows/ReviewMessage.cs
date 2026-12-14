@@ -59,8 +59,10 @@ sealed class ReviewMessage : TableLayoutPanel
         SuspendLayout();
         try {
             heading.MaximumSize = new Size(Math.Max(1, available - Padding.Horizontal - heading.Margin.Horizontal), 0);
+            // FlowLayoutPanel asks autosized children for their preferred size
+            // on every append. Constrain both bounds so only height can vary.
+            MinimumSize = new Size(available, 0);
             MaximumSize = new Size(available, 0);
-            Width = available;
         } finally { ResumeLayout(true); }
     }
 
@@ -68,7 +70,7 @@ sealed class ReviewMessage : TableLayoutPanel
     {
         Margin = new Padding(own ? 12 : 0, 3, 0, 12);
         Padding = new Padding(10);
-        MinimumSize = new Size(160, 0);
+
         DoubleBuffered = true;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint, true);
     }

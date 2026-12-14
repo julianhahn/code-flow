@@ -827,3 +827,15 @@ export function pastedChat() {
   view.querySelector(".composer textarea").value = chatTurn.excerpt;
   return view;
 }
+
+export function chatSendTransition(sent) {
+  const view = longAttachment();
+  const history = view.querySelector(".chat-history");
+  const composer = view.querySelector(".composer");
+  composer.querySelector("textarea").value = sent ? "" : chatTurn.question;
+  composer.querySelector(".primary").disabled = sent;
+  composer.querySelector("button:last-child").disabled = !sent;
+  view.querySelector(".chat-reference small").textContent = sent ? "Sending question..." : "Ready";
+  if (sent) history.append(message("You \u00b7 Review.tsx \u00b7 head L2", chatTurn.question, true));
+  return view;
+}

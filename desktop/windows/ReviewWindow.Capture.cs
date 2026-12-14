@@ -67,6 +67,15 @@ sealed partial class ReviewWindow
         Action<string> gate = name => File.WriteAllText(Path.Combine(root, name), "");
         var timer = new Timer { Interval = 120 };
         int frame = 0, stage = 0, length = 0;
+        Rectangle divider = Rectangle.Empty, composer = Rectangle.Empty;
+        Action checkChatSize = () => {
+            if (side.Panel2.Bounds != divider || question.RectangleToScreen(question.ClientRectangle) != composer)
+                throw new InvalidOperationException("The divider or composer moved during Send.");
+            foreach (var card in conversation.Controls.OfType<ReviewMessage>()) {
+                if (card.Width != ChatRowWidth(card))
+                    throw new InvalidOperationException("Chat card shrank to " + card.Width + " instead of " + ChatRowWidth(card));
+            }
+        };
         var started = DateTime.UtcNow;
         ToggleChat();
         Send(Request("history"), data => {
@@ -96,8 +105,9 @@ sealed partial class ReviewWindow
                 }
             }
             started = DateTime.UtcNow;
-            lightMode.Checked = true;
-            conversation.AutoScrollPosition = Point.Empty;
+            divider = side.Panel2.Bounds;
+            composer = question.RectangleToScreen(question.ClientRectangle);
+            CaptureWindow("chat-before-send");
             Send(Request("ping"), ignored => {}, false);
             var newline = new KeyEventArgs(Keys.Shift | Keys.Enter);
             QuestionKeyDown(question, newline);
@@ -108,6 +118,14 @@ sealed partial class ReviewWindow
             if (!submit.SuppressKeyPress) throw new InvalidOperationException("Enter inserted a newline.");
             var sent = conversation.Controls.OfType<ReviewMessage>().Last();
             CaptureWindow("chat-sending");
+            try { checkChatSize(); }
+            catch (InvalidOperationException failure) {
+                File.WriteAllText(Path.Combine(captureDirectory, "failure.txt"), failure.Message);
+                Environment.ExitCode = 1;
+                Close();
+                return;
+            }
+            lightMode.Checked = true;
             if (question.Text.Length != 0 || !chatText.Last().Contains(Field(fixture, "question")) ||
                 sent.Top < 0 || sent.Bottom > conversation.ClientSize.Height)
             {
@@ -120,6 +138,7 @@ sealed partial class ReviewWindow
         });
         timer.Tick += (sender, e) => {
             CaptureWindow("chat-frame-" + (frame++).ToString("D3"));
+            checkChatSize();
             if ((DateTime.UtcNow - started).TotalSeconds > 12)
                 throw new TimeoutException("Chat stalled in stage " + stage + " " + status.Text);
             if (stage == -2 && File.Exists(Path.Combine(root, "chat-prompt")) && busy && frame > 12)

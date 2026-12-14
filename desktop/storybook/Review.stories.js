@@ -162,3 +162,6 @@ export const WindowsTaskbarIcon = story(() => {
 });
 
 export const WindowFixtureChatPasted = story(ui.pastedChat);
+
+export const WindowFixtureChatBeforeSend = darkWindow(() => ui.chatSendTransition(false));
+export const WindowFixtureChatAfterSend = darkWindow(() => ui.chatSendTransition(true));

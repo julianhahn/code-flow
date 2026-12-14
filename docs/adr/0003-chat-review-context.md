@@ -20,6 +20,7 @@ The diagram and source inspector maintain separate selections. Reading only the 
 
 - Run the agent turn in the background. Keep review navigation available while it streams. Display the reported model and effort when available. Allow one turn at a time and keep Stop available. Stopping retains partial text marked incomplete and immediately permits another question once the adapter exits. A late reply belongs only to its original comparison. Restore saved messages with their original file and selected lines. Never reuse a previous highlight after navigating to another box.
 
+- Sending, waiting, streaming and finishing a reply keep the sidebar divider and composer fixed. Reserve the scrollbar gutter once. Each message fills the remaining width after its role inset, including short replies. Check the same long conversation before and after Send and after narrowing and widening the sidebar.
 - Keep questions, source ranges and reply prose within the visible Chat width when a scrollbar appears or the sidebar resizes. Wrap long source labels. Code blocks may scroll inside their own area.
 - For Codex ACP, respect the configured model when offered. If the adapter advertises a nonempty model catalog that excludes the configured model, select an advertised session model at the same effort when possible before submitting. Display the effective model and effort. Keep global settings unchanged and never silently replay the question.
 
