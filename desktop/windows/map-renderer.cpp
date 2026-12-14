@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cwctype>
 #include <commctrl.h>
 #include <d2d1_1.h>
 #include <d3d11.h>
@@ -112,6 +113,7 @@ struct Renderer {
     bool diff_mode = false;
     bool full_connections = false;
     int diff_focus = -1;
+    std::wstring selected_word;
     int match_row = -1, match_first = 0, match_last = 0;
     size_t widest_code_row = 0;
     float code_size = default_code_size, scroll_x = 0, scroll_y = 0;
@@ -687,6 +689,19 @@ struct Renderer {
             text(row.number, 0, top, p.muted);
             text(row.sign, 44, top, p.ink);
             context->PushAxisAlignedClip(RectF(code_gutter, top, size.width, top + code_height), D2D1_ANTIALIAS_MODE_ALIASED);
+            // Only inspect visible source rows. Leave the viewport at the double-click.
+            if (!selected_word.empty()) {
+                auto ident = [](wchar_t c) { return std::iswalnum(c) || c == L'_' || c == L'$'; };
+                for (size_t at = 0; (at = row.value.find(selected_word, at)) != std::wstring::npos;
+                     at += selected_word.size()) {
+                    auto after = at + selected_word.size();
+                    if ((at && ident(row.value[at - 1])) || (after < row.value.size() && ident(row.value[after]))) continue;
+                    float left = code_gutter + position(row, static_cast<int>(at)) - scroll_x;
+                    float right = code_gutter + position(row, static_cast<int>(after)) - scroll_x;
+                    context->FillRectangle(RectF(left, top, right, top + code_height), color(p.focusedLine));
+                    context->DrawLine(Point2F(left, top + code_height - 1), Point2F(right, top + code_height - 1), color(p.accent), 1);
+                }
+            }
             if (line == match_row) {
                 const float left = code_gutter + position(row, match_first) - scroll_x;
                 const float right = code_gutter + position(row, match_last) - scroll_x;
@@ -1187,6 +1202,7 @@ MapHit cf_map_hit(HWND window, float x, float y) {
 void cf_diff_begin(HWND window) {
     if (auto renderer = get(window)) {
         renderer->diff_mode = true;
+        renderer->selected_word.clear();
         renderer->code_rows.clear();
         renderer->widest_code_row = 0;
         renderer->scroll_y = renderer->scroll_x = 0;
@@ -1304,8 +1320,16 @@ TextHit cf_diff_hit(HWND window, float x, float y) {
     return {index, static_cast<int>(hit.textPosition + (trailing ? hit.length : 0))};
 }
 
+void cf_diff_word(HWND window, LPCWSTR word) {
+    if (auto renderer = get(window)) {
+        renderer->selected_word = word;
+        redraw(window);
+    }
+}
+
 void cf_diff_select(HWND window, int first_row, int first_column, int last_row, int last_column) {
     if (auto renderer = get(window)) {
+        renderer->selected_word.clear();
         renderer->selection_start = {first_row, first_column};
         renderer->selection_end = {last_row, last_column};
         redraw(window);

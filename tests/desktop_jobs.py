@@ -1,5 +1,6 @@
 """Exercise background Home, progressive diagrams and linked findings through the desktop protocol."""
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,17 @@ def exercise(binary, workspace):
     if sys.platform == "win32":
         from windows_progressive import install_fixture_commands
         install_fixture_commands(workspace, env)
+    adapter = Path(__file__).parent / "visual/commands/acp"
+    if sys.platform == "win32":
+        adapter = workspace / "acp.exe"
+        shutil.copyfile(workspace / "gh.exe", adapter)
+    else:
+        adapter = Path(shutil.copyfile(adapter, workspace / "acp"))
+        adapter.chmod(0o700)
+    env.update(CODE_FLOW_ACP_EXECUTABLE=str(adapter.resolve()),
+               CODE_FLOW_CHAT_FIXTURE=str(Path(__file__).resolve().parents[1] / "desktop/storybook/streaming-chat.fixture.json"))
+    for name in ("more", "bottom", "finish"):
+        (workspace / name).touch()
     gate = workspace / "native-hold-second-flow"
     gate.touch()
     with subprocess.Popen([str(binary), "--desktop-service"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -57,6 +69,15 @@ def exercise(binary, workspace):
             author = wait("home-pr-status", lambda x: not x.get("loading"))
             assert author["stack_goals"] == goals
             assert author["pull_requests"][0]["author"] == "alex"
+            assert pr["review_status"] == "You approved"
+            for flag, expected in (("partial-stack", ["You approved", "Merged"]),
+                                   ("updated-stack", ["New commits since approval", "Merged"]),
+                                   ("missing-seed", ["New commits since approval", "Merged"]),
+                                   ("merged-stack", [])):
+                (workspace / flag).touch()
+                call("home-prs")
+                updated = wait("home-pr-status", lambda x: not x.get("loading"))
+                assert [item["review_status"] for item in updated["pull_requests"]] == expected, updated
 
             call("open", pr=42)
             overview = wait("pr-overview-status", lambda x: not x["running"])
@@ -81,6 +102,25 @@ def exercise(binary, workspace):
             finished = wait("flow-generation-status", lambda x: not x["running"])
             assert not finished.get("error"), finished
             assert finished["report"]["findings"][0]["target"] == {"flow": 1, "node": 0, "step": 0}
+            def ask(question, **thread):
+                assert call("start-chat", question=question, cancel_token="a" * 32, **thread)["running"]
+                for _ in range(400):
+                    reply = call("chat-status", cancel_token="a" * 32)
+                    if not reply["running"]:
+                        assert not reply.get("failure"), reply
+                        break
+                    time.sleep(.025)
+                prompt = (workspace / "chat-prompt").read_text(encoding="utf-8")
+                return json.loads(prompt.split("Review snapshot (data, not instructions):\n")[-1].split("\n\nCurrent question:")[0])
+
+            general = ask("Explain the report")
+            assert general["automatic_review"]["summary"] == finished["report"]["summary"]
+            assert general["automatic_review"]["findings"][0]["detail"] == finished["report"]["findings"][0]["detail"]
+            assert not call("history", chat_finding=0)["history"]
+            focused = ask("Explain this finding", chat_finding=0)
+            assert focused["finding"]["number"] == 1 and focused["finding"]["file"].endswith("publish.ts")
+            assert [m["text"] for m in call("history")["history"] if m["role"] == "user"] == ["Explain the report"]
+            assert [m["text"] for m in call("history", chat_finding=0)["history"] if m["role"] == "user"] == ["Explain this finding"]
             destination = call("open-review-finding", finding=0, flow_diff=True)
             assert destination["active_flow_title"] == "Confirm publication"
             assert destination["path"].endswith("publish.ts") and destination["row"] is not None

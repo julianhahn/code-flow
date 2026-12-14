@@ -18,6 +18,56 @@ sealed partial class ReviewWindow
     Action<bool> pendingChat;
     bool sidebarRepaintPending;
     bool chatHistoryPending;
+    readonly Label chatHeading = new Label { Text = "Review chat \u00b7 Codex ACP", Font = ReviewStyle.Mono,
+        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    readonly ComboBox chatThreads = new ReviewPicker { Name = "chat-threads", AccessibleName = "Chat thread",
+        Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList, DropDownWidth = 540 };
+    int chatFinding = -1;
+    readonly Dictionary<int, string> threadDrafts = new Dictionary<int, string>();
+
+    string ChatScope()
+    {
+        return Field(visualState, "pr") + "|" + Field(visualState, "branch") + "|" + Field(visualState, "head") + "|" + chatFinding;
+    }
+
+    void ResetThreads()
+    {
+        chatThreads.SelectedIndexChanged -= ChangeThread;
+        chatThreads.Items.Clear();
+        chatThreads.Items.Add("General PR chat");
+        if (reviewReport != null)
+            foreach (var finding in ArrayField(reviewReport, "findings").Cast<Dictionary<string, object>>())
+                chatThreads.Items.Add(chatThreads.Items.Count + ". " + Field(finding, "title"));
+        chatThreads.SelectedIndex = 0;
+        chatHeading.Visible = chatThreads.Items.Count == 1;
+        chatThreads.Visible = chatThreads.Items.Count > 1;
+        chatThreads.Enabled = chatToken == null && chatThreads.Items.Count > 1;
+        chatFinding = -1;
+        threadDrafts.Clear();
+        chatThreads.SelectedIndexChanged += ChangeThread;
+    }
+
+    void ChangeThread(object sender, EventArgs args)
+    {
+        int next = chatThreads.SelectedIndex - 1;
+        if (next == chatFinding) return;
+        if (busy || chatToken != null) { chatThreads.SelectedIndex = chatFinding + 1; return; }
+        threadDrafts[chatFinding] = question.Text;
+        chatFinding = next;
+        string draft;
+        question.Text = threadDrafts.TryGetValue(next, out draft) ? draft : "";
+        var request = Request("history");
+        if (next >= 0) request["chat_finding"] = next;
+        var scope = ChatScope();
+        displayedChat = null;
+        DisplayHistory(new Dictionary<string, object>());
+        Send(request, data => {
+            if (data == null || scope != ChatScope()) return;
+            displayedChat = scope;
+            DisplayHistory(data);
+            FollowChat();
+        });
+    }
 
     [DllImport("user32.dll")]
     static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
@@ -78,8 +128,10 @@ sealed partial class ReviewWindow
         head.RowStyles.Add(new RowStyle(SizeType.Absolute, 35));
         head.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         head.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        head.Controls.Add(new Label { Text = "Review chat · Codex ACP", Font = ReviewStyle.Mono,
-            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
+        ResetThreads();
+        var threadHeader = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        threadHeader.Controls.AddRange(new Control[] { chatHeading, chatThreads });
+        head.Controls.Add(threadHeader, 0, 0);
         head.Controls.Add(Compact("Copy chat", 78, () => {
             if (chatText.Count > 0) Clipboard.SetText(string.Join(Environment.NewLine, chatText));
         }), 1, 0);
@@ -152,16 +204,19 @@ sealed partial class ReviewWindow
     void QueueChatHistory()
     {
         if (chatHistoryPending || visualState == null || (captureDirectory != null && !capturePresentedResize)) return;
-        var scope = Field(visualState, "pr") + "|" + Field(visualState, "branch");
+        var scope = ChatScope();
         if (scope == displayedChat) return;
         chatHistoryPending = true;
         BeginInvoke((Action)(() => {
             if (IsDisposed) return;
             chatHistoryPending = false;
             if (busy || chatToken != null) return;
-            Send(Request("history"), data => {
+            if (scope != ChatScope()) return;
+            var request = Request("history");
+            if (chatFinding >= 0) request["chat_finding"] = chatFinding;
+            Send(request, data => {
                 if (data == null || visualState == null || chatToken != null ||
-                    scope != Field(visualState, "pr") + "|" + Field(visualState, "branch")) return;
+                    scope != ChatScope()) return;
                 displayedChat = scope;
                 DisplayHistory(data);
             }, false);
@@ -323,6 +378,7 @@ sealed partial class ReviewWindow
     {
         if (visualState == null) return;
         var selected = codeSurface.Visible ? codeSurface.SelectedFile : null;
+        if (selected == null && previewLine != null) selected = path.Text;
         string file = selected ?? Field(visualState, "path");
         var range = codeSurface.Visible ? codeSurface.SelectedRange : null;
         string scope = Field(visualState, "pr").Length == 0 ? Field(visualState, "branch") : "PR #" + Field(visualState, "pr");
@@ -342,17 +398,21 @@ sealed partial class ReviewWindow
         string prompt = question.Text.Trim();
         if (prompt.Length == 0 || chatToken != null || visualState == null) return;
         var request = Request("start-chat", "question", prompt);
+        if (chatFinding >= 0) request["chat_finding"] = chatFinding;
+        if (previewLine != null) request["preview_line"] = previewLine;
         var selected = codeSurface.Visible ? codeSurface.SelectedFile : null;
+        if (selected == null && previewLine != null) selected = path.Text;
         if (selected == "") { UpdateChatAttachment(); return; }
         var range = codeSurface.Visible ? codeSurface.SelectedRange : null;
         request.Add("selection", codeSurface.Visible ? codeSurface.SelectedText : diff.SelectedText);
         request.Add("selection_range", range);
         if (selected != null) request.Add("selection_file", selected);
         string title = QuestionTitle(selected ?? Field(visualState, "path"), range,
-            Value(visualState, "focused_line") as Dictionary<string, object>);
+            previewLine ?? Value(visualState, "focused_line") as Dictionary<string, object>);
         chatToken = Guid.NewGuid().ToString("N");
         request["cancel_token"] = chatToken;
         ((ReviewButton)sendChat).Primary = false;
+        chatThreads.Enabled = false;
         sendChat.Enabled = false;
         runtimeName = "";
         var original = visualState;
@@ -417,6 +477,7 @@ sealed partial class ReviewWindow
         }
         chatToken = null;
         ((ReviewButton)sendChat).Primary = true;
+        chatThreads.Enabled = chatThreads.Items.Count > 1;
         sendChat.Enabled = true;
         stopChat.Enabled = false;
         chatRuntime.Text = error.Length > 0 ? error : runtimeName.Length > 0 ? runtimeName : "Model / effort unavailable";

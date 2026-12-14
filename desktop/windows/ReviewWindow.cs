@@ -505,6 +505,7 @@ sealed partial class ReviewWindow : Form
                 if (operation == "resume" || operation == "open" || operation == "import-flow") {
                     ClearProgressiveReview();
                     reviewReport = Value(data, "report") as Dictionary<string, object>;
+                    ResetThreads();
                     ShowAutomaticFindings();
                 }
                 Render(data);
@@ -614,6 +615,7 @@ sealed partial class ReviewWindow : Form
         var itemSelected = active != null ? items[index] : null;
         heading.Text = steps.SelectedItem as string ?? (active != null ? Field(itemSelected, "title") :
             showingFolderMap ? "No files match this view" : "No changes in this review");
+        previewLine = null;
         path.Text = Field(data, "path");
         editorTarget = Value(data, "editor_target") as Dictionary<string, object>;
         zedAction.Enabled = editorTarget != null;

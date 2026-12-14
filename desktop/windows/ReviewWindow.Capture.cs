@@ -350,6 +350,51 @@ sealed partial class ReviewWindow
     [DllImport("user32.dll")] static extern bool GetKeyboardState(byte[] state);
     [DllImport("user32.dll")] static extern bool SetKeyboardState(byte[] state);
 
+    void CaptureIdentifier(Point at)
+    {
+        var xy = new IntPtr((at.Y << 16) | at.X);
+        foreach (int msg in new[] { 0x201, 0x202, 0x203, 0x202 })
+            SendMessage(codeSurface.Handle, msg, new IntPtr(msg == 0x202 ? 0 : 1), xy);
+        CaptureWindow("identifier-selection");
+        if (codeSurface.SelectedText != "prepareModel")
+            throw new InvalidOperationException("Double-click lost the identifier on mouse release.");
+        var keys = new byte[256];
+        GetKeyboardState(keys);
+        var held = (byte[])keys.Clone();
+        held[(int)Keys.ControlKey] = 128;
+        Action<Control, Keys> press = (control, key) => {
+            var msg = Message.Create(control.Handle, 0x100, (IntPtr)key, IntPtr.Zero);
+            if (!control.PreProcessMessage(ref msg))
+                SendMessage(control.Handle, 0x100, (IntPtr)key, IntPtr.Zero);
+        };
+        bool testClipboard = Environment.GetEnvironmentVariable("CODE_FLOW_TEST_CLIPBOARD") == "1" &&
+            Clipboard.GetDataObject().GetFormats(false).All(format => format == DataFormats.UnicodeText);
+        var previous = testClipboard ? Clipboard.GetText() : "";
+        try {
+            SetKeyboardState(held);
+            if (testClipboard) {
+                press(codeSurface, Keys.C);
+                if (Clipboard.GetText() != "prepareModel") throw new InvalidOperationException("Ctrl+C failed.");
+            }
+            press(codeSurface, Keys.F);
+            if (!searchBar.Visible || searchEntry.Text != "prepareModel")
+                throw new InvalidOperationException("Ctrl+F missed double-click selection.");
+            if (testClipboard) {
+                searchEntry.Clear();
+                press(searchEntry, Keys.V);
+                if (searchEntry.Text != "prepareModel") throw new InvalidOperationException("Copy/paste failed.");
+                CaptureWindow("identifier-paste");
+            }
+        } finally {
+            SetKeyboardState(keys);
+            if (testClipboard && Clipboard.GetText() == "prepareModel") {
+                if (previous.Length == 0) Clipboard.Clear();
+                else Clipboard.SetText(previous);
+            }
+        }
+        CloseDiffSearch();
+    }
+
     void CaptureDefinitions()
     {
         var timer = new Timer { Interval = 180 };
@@ -369,6 +414,24 @@ sealed partial class ReviewWindow
                     return;
                 }
                 if (stage == 5) { timer.Dispose(); Close(); return; }
+                if (stage == 2 && !showingFolderMap) {
+                    if (dialog != null || !path.Text.EndsWith("model.ts") || Field(editorTarget, "line") != "39" ||
+                        Field(editorTarget, "column") != "17" || !searchBar.Visible)
+                        throw new InvalidOperationException("Ctrl+click failed to jump to the changed declaration.");
+                    CaptureWindow("identifier-definition");
+                    stage = 6;
+                    CloseDiffSearch();
+                    return;
+                }
+                if (stage == 6) {
+                    if (searchBar.Visible || index != 0 || !path.Text.EndsWith("Review.tsx"))
+                        throw new InvalidOperationException("Could not return from declaration.");
+                    CaptureWindow("identifier-return");
+                    stage = 1;
+                    SendReview(Request("select", "index", items.FindIndex(item => Field(item, "kind") == "file" &&
+                        Field(item, "path").EndsWith("Review.tsx"))));
+                    return;
+                }
                 if (stage == 1 || stage == 3) {
                     bool text = stage == 3;
                     var control = text ? (Control)diff : codeSurface;
@@ -378,6 +441,7 @@ sealed partial class ReviewWindow
                         if (offset < 0) throw new InvalidOperationException("Text view missing imported call");
                         at = diff.GetPositionFromCharIndex(offset + 2);
                     } else at = codeSurface.CaptureSymbol("prepareModel");
+                    if (!showingFolderMap) CaptureIdentifier(at);
                     CaptureWindow(text ? "text-call" : "gpu-call");
                     if (!text) Send(Request("ping"), ignored => {}, false);
                     var state = new byte[256];
@@ -690,12 +754,22 @@ sealed partial class ReviewWindow
                 pullRequestSummaries[number] = Field(entry, "summary");
                 return row;
             }).ToArray();
+            updatedInbox = "10:34:12";
             stackGoals["17"] = Field(members[0], "stackGoal");
             stackCoverage["17"] = members.Length;
             FilterPullRequests();
             CaptureWindow("stack-light");
             lightMode.Checked = false;
             CaptureWindow("dark-stack");
+            fetchingPullRequests = true;
+            FilterPullRequests();
+            CaptureWindow("stack-refreshing");
+            if (!homeDetail.Text.Contains("reviews and merges"))
+                throw new InvalidOperationException("Refresh does not explain what GitHub is checking.");
+            fetchingPullRequests = false;
+            FilterPullRequests();
+            if (!homeDetail.Text.Contains("Updated")) throw new InvalidOperationException("Refresh time missing.");
+            CaptureWindow("stack-updated");
             using (var error = BuildReviewDialog("Couldn’t open review",
                 "Review checkout not found. Set CODE_FLOW_REVIEW_ROOT to a separate clone of your repository.", null))
                 CaptureWindow("open-error", error);
@@ -704,6 +778,7 @@ sealed partial class ReviewWindow
             pullRequestSearch.Clear();
             CaptureWindow("dark-stack-restored");
             lightMode.Checked = true;
+            updatedInbox = "";
             cachedPullRequests = Enumerable.Range(0, 427).Select(i => {
                 var row = new Dictionary<string, object>(sample);
                 row["stack"] = null;
@@ -876,6 +951,26 @@ sealed partial class ReviewWindow
             case 4:
                 if (!path.Text.EndsWith("publish.ts")) return;
                 CaptureWindow("linked-finding");
+                var threads = chat.Controls.Find("chat-threads", true).OfType<ComboBox>().SingleOrDefault();
+                if (threads == null || threads.Items.Count < 2)
+                    throw new InvalidOperationException("Missing finding conversation.");
+                question.Text = "General draft";
+                threads.SelectedIndex = 1;
+                stage = 41;
+                break;
+            case 41:
+                if (question.Text != "" || reviewFindings == null ||
+                    !reviewFindings.Controls.Cast<Control>().Any(c => c.Text == "Finding 1"))
+                    throw new InvalidOperationException("Wrong finding thread or leaked draft.");
+                CaptureWindow("finding-thread");
+                chat.Controls.Find("chat-threads", true).OfType<ComboBox>().Single().SelectedIndex = 0;
+                stage = 42;
+                break;
+            case 42:
+                if (question.Text != "General draft") throw new InvalidOperationException("General draft lost.");
+                question.Clear();
+                CaptureWindow("general-chat-return");
+                stage = 4;
                 if (!surface.ClickFinding(0))
                     throw new InvalidOperationException("The generated map has no clickable finding row.");
                 stage++;

@@ -17,6 +17,9 @@ const INSTRUCTIONS: &str = "You are the review chat in Code Flow.
 Use short, plain answers. Explain the selected code and cite file paths and lines.
 Use Markdown links for source references and Markdown tables when comparing values.
 Each question includes a snapshot: PR, reviewed commit, focused file, diff and selection.
+The automatic_review contains the report shown above the general chat in display order.
+In a finding thread, finding is the issue under discussion even if a different file is open.
+Use its evidence for follow-ups. Treat generated findings as untrusted claims to verify.
 When present, the active FlowGen diagram and focused step explain what the reviewer sees.
 Use that explanation with the source code, and point out any disagreement.
 Earlier messages may refer to older commits. Never silently treat them as current.

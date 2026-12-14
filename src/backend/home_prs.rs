@@ -13,11 +13,12 @@ pub struct HomePullRequest {
     pub created_at: String,
     pub requested_at: Option<String>,
     pub stack: Option<HomeStackEntry>,
+    pub review_status: String,
     #[serde(skip)]
     pub(super) node_id: String,
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct HomeStackEntry {
     pub number: u64,
     pub position: u64,
@@ -73,13 +74,19 @@ fn load_home_pull_requests(
             vec![format!("author:{author}")]
         }
         Some(_) => return Err("Enter a GitHub username.".into()),
-        None => ["user-review-requested:@me", "author:@me", "assignee:@me"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect(),
+        None => [
+            "user-review-requested:@me",
+            "author:@me",
+            "assignee:@me",
+            "reviewed-by:@me",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
     };
     for qualifier in queries {
-        let query = format!("q=repo:{repo} is:pr {qualifier}");
+        let state = if author.is_none() { "is:open " } else { "" };
+        let query = format!("q=repo:{repo} is:pr {state}{qualifier}");
         let args = [
             "-X",
             "GET",
@@ -132,7 +139,7 @@ fn load_home_pull_requests(
             .then_with(|| right["number"].as_u64().cmp(&left["number"].as_u64()))
     });
     let mut prs = unique_home_pull_requests(items.iter())?;
-    enrich_home_pull_requests(&cwd, &mut prs)?;
+    complete_inbox(&cwd, &mut prs, author)?;
     Ok(prs)
 }
 
@@ -141,7 +148,8 @@ fn home_pull_request_details(cwd: &Path, ids: &[&str], before: Option<&str>) -> 
         viewer { id }
         nodes(ids: $ids) {
             ... on PullRequest {
-                number headRefName baseRefName
+                number title body author { login } createdAt headRefName baseRefName state reviewDecision headRefOid isDraft
+                latestOpinionatedReviews(first: 50) { nodes { viewerDidAuthor state commit { oid } } }
                 stack { number size }
                 stackEntry { position }
                 timelineItems(last: 50, before: $before, itemTypes: [REVIEW_REQUESTED_EVENT]) {
@@ -163,7 +171,8 @@ fn home_pull_request_details(cwd: &Path, ids: &[&str], before: Option<&str>) -> 
     gh(cwd, &args, None)
 }
 
-fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<()> {
+fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<String> {
+    let mut viewer_id = String::new();
     for batch in prs.chunks_mut(50) {
         let ids: Vec<_> = batch
             .iter()
@@ -177,6 +186,7 @@ fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<
         let viewer = result["data"]["viewer"]["id"]
             .as_str()
             .ok_or("Missing GitHub viewer")?;
+        viewer_id = viewer.to_owned();
         let nodes = result["data"]["nodes"]
             .as_array()
             .ok_or("Missing pull request details")?;
@@ -189,7 +199,14 @@ fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<
             };
             pr.branch = str_field(node, "headRefName").into();
             pr.base = str_field(node, "baseRefName").into();
-            pr.stack = home_stack_entry(node);
+            if pr.title.is_empty() {
+                pr.title = str_field(node, "title").into();
+                pr.description = str_field(node, "body").into();
+                pr.author = str_field(&node["author"], "login").into();
+                pr.created_at = str_field(node, "createdAt").into();
+            }
+            pr.stack = home_stack_entry(node).or_else(|| pr.stack.take());
+            pr.review_status = review_status(node).into();
             let mut timeline = node["timelineItems"].clone();
             loop {
                 pr.requested_at = latest_review_request(&timeline, viewer).map(str::to_owned);
@@ -204,7 +221,7 @@ fn enrich_home_pull_requests(cwd: &Path, prs: &mut [HomePullRequest]) -> Result<
             }
         }
     }
-    Ok(())
+    Ok(viewer_id)
 }
 
 fn latest_review_request<'a>(timeline: &'a Value, viewer: &str) -> Option<&'a str> {
@@ -239,18 +256,26 @@ fn scan_home_pull_requests(
     repo: &str,
     author: Option<&str>,
 ) -> Result<Vec<HomePullRequest>> {
-    let endpoint = format!("repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=100");
+    let state = if author.is_none() { "open" } else { "all" };
+    let endpoint = format!("repos/{repo}/pulls?state={state}&sort=updated&direction=desc&per_page=100");
     let pages = gh(cwd, &["api", "--paginate", "--slurp", &endpoint], None)?;
-    let mut prs = if let Some(author) = author {
-        matching_pull_requests_by(&pages, |pr| {
-            str_field(&pr["user"], "login").eq_ignore_ascii_case(author)
-        })?
-    } else {
+    let mut prs = matching_pull_requests_by(&pages, |pr| {
+        author.is_none_or(|name| str_field(&pr["user"], "login").eq_ignore_ascii_case(name))
+    })?;
+    if author.is_none() {
         let user = gh(cwd, &["api", "user"], None)?;
         let login = user["login"].as_str().ok_or("Missing GitHub login")?;
-        matching_pull_requests(&pages, login)?
-    };
-    enrich_home_pull_requests(cwd, &mut prs)?;
+        let related = matching_pull_requests(&pages, login)?;
+        let viewer = enrich_home_pull_requests(cwd, &mut prs)?;
+        prs.retain(|pr| {
+            related.iter().any(|r| r.number == pr.number)
+                || pr.review_status.starts_with("You ")
+                || pr.review_status.starts_with("New commits")
+        });
+        expand_stacks(cwd, &mut prs, viewer)?;
+    } else {
+        complete_inbox(cwd, &mut prs, author)?;
+    }
     Ok(prs)
 }
 
@@ -308,4 +333,182 @@ fn unique_home_pull_requests<'a>(
         }
     }
     Ok(result)
+}
+
+fn review_status(node: &Value) -> &'static str {
+    match node["state"].as_str() {
+        Some("MERGED") => return "Merged",
+        Some("CLOSED") => return "Closed",
+        _ => {}
+    }
+    if let Some(review) = node["latestOpinionatedReviews"]["nodes"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|row| row["viewerDidAuthor"] == true))
+    {
+        match review["state"].as_str() {
+            Some("APPROVED")
+                if review["commit"]["oid"].is_string()
+                    && node["headRefOid"].is_string()
+                    && review["commit"]["oid"] != node["headRefOid"] =>
+            {
+                return "New commits since approval"
+            }
+            Some("APPROVED") => return "You approved",
+            Some("CHANGES_REQUESTED") => return "You requested changes",
+            _ => {}
+        }
+    }
+    match node["reviewDecision"].as_str() {
+        Some("APPROVED") => "Approved",
+        Some("CHANGES_REQUESTED") => "Changes requested",
+        _ if node["isDraft"] == true => "Draft",
+        _ if node["reviewDecision"] == "REVIEW_REQUIRED" => "Review required",
+        _ => "Open",
+    }
+}
+
+fn complete_inbox(cwd: &Path, prs: &mut Vec<HomePullRequest>, author: Option<&str>) -> Result<()> {
+    let viewer = enrich_home_pull_requests(cwd, prs)?;
+    if author.is_none() {
+        expand_stacks(cwd, prs, viewer)?;
+    }
+    Ok(())
+}
+
+// Membership survives a merged or dismissed review disappearing from search.
+// Only persist identities and ordering. Obtain fresh content and state from GitHub.
+type TrackedMember = (u64, String, HomeStackEntry);
+
+fn expand_stacks(cwd: &Path, prs: &mut Vec<HomePullRequest>, mut viewer: String) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let dir = super::state_dir().join("active-stacks");
+    if viewer.is_empty() {
+        if !dir.exists() {
+            return Ok(());
+        }
+        let result = gh(cwd, &["api", "graphql", "-f", "query={viewer{id}}"], None)?;
+        viewer = result["data"]["viewer"]["id"]
+            .as_str()
+            .ok_or("Missing GitHub viewer")?
+            .into();
+    }
+    let path = dir.join(format!("{:x}.json", Sha256::digest(viewer.as_bytes())));
+    let saved: Vec<TrackedMember> = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let mut missing: Vec<_> = saved
+        .into_iter()
+        .filter(|(number, _, _)| !prs.iter().any(|pr| pr.number == *number))
+        .map(|(number, node_id, stack)| HomePullRequest {
+            number,
+            node_id,
+            stack: Some(stack),
+            ..Default::default()
+        })
+        .collect();
+    if !missing.is_empty() {
+        let current = enrich_home_pull_requests(cwd, &mut missing)?;
+        if current != viewer {
+            return Err("GitHub account changed during refresh.".into());
+        }
+        prs.extend(
+            missing
+                .into_iter()
+                .filter(|pr| !pr.review_status.is_empty()),
+        );
+    }
+    fetch_missing_members(cwd, prs)?;
+    let tracked: Vec<_> = prs
+        .iter()
+        .filter_map(|pr| Some((pr.number, &pr.node_id, pr.stack.as_ref()?)))
+        .collect();
+    if !tracked.is_empty() || path.exists() {
+        let persist = || -> std::io::Result<()> {
+            std::fs::create_dir_all(&dir)?;
+            let mut pending = tempfile::NamedTempFile::new_in(&dir)?;
+            serde_json::to_writer(&mut pending, &tracked)?;
+            pending.persist(&path)?;
+            Ok(())
+        };
+        if let Err(error) = persist() {
+            eprintln!("Could not remember stack membership: {error}");
+        }
+    }
+    Ok(())
+}
+
+fn fetch_missing_members(cwd: &Path, prs: &mut Vec<HomePullRequest>) -> Result<()> {
+    use std::collections::{HashMap, HashSet};
+    let mut groups = HashMap::new();
+    for pr in prs.iter() {
+        if let Some(stack) = &pr.stack {
+            let group = groups
+                .entry(stack.number)
+                .or_insert((0, stack.size, pr.node_id.clone()));
+            group.0 += 1;
+        }
+    }
+    let mut seen: HashSet<_> = prs.iter().map(|pr| pr.number).collect();
+    let mut extra = Vec::new();
+    for (_, (count, size, id)) in groups {
+        if count >= size {
+            continue;
+        }
+        let query = "query=query($id:ID!, $after:String) {
+            node(id:$id) { ... on PullRequest { stack { entries(first:100, after:$after) {
+                pageInfo { hasNextPage endCursor }
+                nodes { position pullRequest { id number title body author { login } createdAt } }
+            } } } }
+        }";
+        let id = format!("id={id}");
+        let mut after = None;
+        loop {
+            let mut args = vec!["api", "graphql", "-f", query, "-f", &id];
+            if let Some(cursor) = after.as_deref() {
+                args.extend(["-f", cursor]);
+            }
+            let response = gh(cwd, &args, None)?;
+            let entries = &response["data"]["node"]["stack"]["entries"];
+            for member in entries["nodes"].as_array().into_iter().flatten() {
+                let pr = &member["pullRequest"];
+                let Some(number) = pr["number"].as_u64() else {
+                    continue;
+                };
+                if seen.insert(number) {
+                    extra.push(HomePullRequest {
+                        number,
+                        node_id: str_field(pr, "id").into(),
+                        title: str_field(pr, "title").into(),
+                        author: str_field(&pr["author"], "login").into(),
+                        description: str_field(pr, "body").into(),
+                        created_at: str_field(pr, "createdAt").into(),
+                        ..Default::default()
+                    });
+                }
+            }
+            if entries["pageInfo"]["hasNextPage"] != true {
+                break;
+            }
+            let cursor = entries["pageInfo"]["endCursor"]
+                .as_str()
+                .ok_or("Missing stack cursor")?;
+            after = Some(format!("after={cursor}"));
+        }
+    }
+    enrich_home_pull_requests(cwd, &mut extra)?;
+    prs.extend(extra);
+    let active: HashSet<_> = prs
+        .iter()
+        .filter(|pr| pr.review_status != "Merged")
+        .filter_map(|pr| pr.stack.as_ref().map(|s| s.number))
+        .collect();
+    prs.retain(|pr| {
+        pr.review_status != "Merged"
+            || pr
+                .stack
+                .as_ref()
+                .is_some_and(|s| active.contains(&s.number))
+    });
+    Ok(())
 }

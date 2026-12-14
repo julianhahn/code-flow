@@ -14,19 +14,42 @@ elif args[:2] == ["pr", "list"]:
     print(json.dumps([dict(number=pr["number"], state=pr["state"], updatedAt="2025-01-01")]
                      if branch == pr["headRefName"] else []))
 elif "search/issues" in args:
+    if (Path(os.environ["HOME"]) / "missing-seed").exists():
+        print(json.dumps({"total_count": 0, "items": []}))
+        sys.exit(0)
     qualifier = next(value for value in args if value.startswith("q="))
     author = "alex" if "author:alex" in qualifier else "reviewer"
     print(json.dumps({"total_count": 1, "items": [{
         "number": pr["number"], "title": pr["title"], "body": "Explains how a draft is published.",
         "user": {"login": author}, "node_id": "PR_42", "created_at": "2025-01-03T00:00:00Z",
     }]}))
+elif "query={viewer{id}}" in args:
+    print(json.dumps({"data": {"viewer": {"id": "viewer"}}}))
+elif args[:2] == ["api", "graphql"] and any("entries(first:" in arg for arg in args):
+    members = [] if not (Path(os.environ["HOME"]) / "partial-stack").exists() else [
+        {"position": 2, "pullRequest": {"id": "PR_43", "number": 43, "title": "Merged sibling",
+          "author": {"login": "reviewer"}, "createdAt": "2025-01-04T00:00:00Z"}}]
+    print(json.dumps({"data": {"node": {"stack": {"entries": {"nodes": members}}}}}))
 elif args[:2] == ["api", "graphql"] and any("timelineItems" in arg for arg in args):
-    print(json.dumps({"data": {"viewer": {"id": "viewer"}, "nodes": [{
-        "number": pr["number"], "headRefName": pr["headRefName"], "baseRefName": pr["baseRefName"],
-        "stack": {"number": 7, "size": 2}, "stackEntry": {"position": 1},
-        "timelineItems": {"nodes": [{"createdAt": "2025-01-05T00:00:00Z",
-            "requestedReviewer": {"id": "viewer"}}], "pageInfo": {"hasPreviousPage": False}},
-    }]}}))
+    home = Path(os.environ["HOME"])
+    nodes = []
+    for field in args:
+        if not field.startswith("ids[]="):
+            continue
+        sibling = field == "ids[]=PR_43"
+        state = "MERGED" if sibling or (home / "merged-stack").exists() else "OPEN"
+        nodes.append({
+            "number": 43 if sibling else pr["number"], "state": state,
+            "title": "Merged sibling" if sibling else pr["title"], "author": {"login": "reviewer"},
+            "latestOpinionatedReviews": {"nodes": [{"viewerDidAuthor": True, "state": "APPROVED",
+                "commit": {"oid": "before"}}]},
+            "headRefOid": "after" if (home / "updated-stack").exists() else "before",
+            "headRefName": pr["headRefName"], "baseRefName": pr["baseRefName"],
+            "stack": {"number": 7, "size": 2}, "stackEntry": {"position": 2 if sibling else 1},
+            "timelineItems": {"nodes": [{"createdAt": "2025-01-05T00:00:00Z",
+                "requestedReviewer": {"id": "viewer"}}], "pageInfo": {"hasPreviousPage": False}},
+        })
+    print(json.dumps({"data": {"viewer": {"id": "viewer"}, "nodes": nodes}}))
 elif args[:2] == ["api", "graphql"]:
     page_info = dict(hasNextPage=False, endCursor=None)
     connections = {field: dict(nodes=[], pageInfo=page_info) for field in ("comments", "reviews", "reviewThreads")}

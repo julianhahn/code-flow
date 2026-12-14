@@ -10,6 +10,10 @@ The diagram and source inspector maintain separate selections. Reading only the 
 
 ## Decision
 
+- Default to General PR chat. Include the current automatic report in display order with every question, including when a session resumes. Treat findings as claims to check against code. Never present them as verified facts.
+- Offer a separate conversation for each finding in the Chat header. Include the selected finding, its available source location and coverage summary. Reconnect using the saved ACP session for the same checkout and comparison when supported. A fresh session receives up to twelve recent messages at this head, each limited to 1,200 characters. Always attach the current report or finding independently of that fallback. Isolate its saved history and ACP session by PR, revision and finding identity. Keep drafts separate when switching. Following a source link or moving through the map does not switch conversations. Check Finding Thread and Linked Findings, then return to General PR chat.
+- Find and definition previews supply their visible file and line to chat when no explicit code selection overrides them.
+
 - Capture the PR and pinned commit when the reviewer sends a message. Use highlighted diff text and its row range first. Otherwise use the visible inspector target, the selected flow box, or the active folder-map file, in that order. Include the relevant diff and source line when available. Show the attachment in Chat before sending.
 - Keep that snapshot with the message. Moving to a different box or changing the comparison affects the next question.
 - Show surrounding pinned source for an unchanged flow anchor, including lines outside the diff hunk when available. Highlight the anchor. Selected source outside the diff can be sent to Chat without inventing diff row numbers.

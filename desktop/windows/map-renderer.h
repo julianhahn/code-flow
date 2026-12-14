@@ -44,6 +44,7 @@ __declspec(dllexport) void cf_map_center(HWND window, int card);
 __declspec(dllexport) void cf_map_focus(HWND window, int card, int step);
 __declspec(dllexport) void cf_map_theme(HWND window, BOOL dark);
 __declspec(dllexport) MapHit cf_map_hit(HWND window, float x, float y);
+__declspec(dllexport) void cf_diff_word(HWND window, LPCWSTR word);
 __declspec(dllexport) void cf_diff_begin(HWND window);
 __declspec(dllexport) void cf_diff_row(HWND window, LPCWSTR number, LPCWSTR sign, LPCWSTR text, int kind);
 __declspec(dllexport) void cf_diff_token(HWND window, int row, int first, int last, int kind);

@@ -174,3 +174,10 @@ export const WindowFixtureSourceOutsideDiff = darkWindow(ui.sourceOutsideDiff);
 export const WindowFixtureMethodDefinition = story(ui.methodDefinition);
 
 export const WindowFixtureMethodDefinitionDark = darkWindow(ui.methodDefinition);
+
+export const WindowFixtureIdentifierSelection = story(() => ui.identifierReview());
+export const WindowFixtureIdentifierDefinition = story(() => ui.identifierReview(true));
+
+export const WindowFixtureFindingThread = story(ui.findingThread);
+export const WindowFixtureStackRefreshing = darkWindow(() => ui.fixtureDarkStack(true));
+export const WindowFixtureStackUpdated = story(() => ui.fixtureDarkStack());

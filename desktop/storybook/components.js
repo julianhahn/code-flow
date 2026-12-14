@@ -542,11 +542,20 @@ export function fixtureLinkedFindings(wide = false, long = false, dark = wide) {
   sidebar.querySelectorAll(".message").forEach(message => message.remove());
   const context = sidebar.querySelector(".chat-reference");
   context.querySelector("code").textContent = "PR #42 · pkgs/docs-worker/src/publish.ts";
+  const threads = picker("Chat thread", "General PR chat", "1. " + sample.title);
+  threads.className = "grow";
+  threads.style.minWidth = "0";
+  threads.style.width = "0";
+  sidebar.querySelector(".sidebar-body .bar code").replaceWith(threads);
   context.after(node("section", "review-findings",
     node("strong", "", "Automatic PR review"),
     ...(long ? [node("span", "finding-priority", "Medium priority · P2")] : []),
     button(sample.title.replace(/^\[P2\] /, "") + " →", "finding-link"),
     body(sample.detail), label("Reviewed fixture.")));
+  threads.onchange = () => {
+    sidebar.querySelector(".review-findings strong").textContent =
+      threads.selectedIndex ? "Finding 1" : "Automatic PR review";
+  };
   view.querySelector(".finding-link").setAttribute("aria-current", "true");
   return view;
 }
@@ -641,7 +650,7 @@ function renderInbox(home, entries) {
       node("div", "inbox-copy",
         node("h2", "", button(pr.title), node("span", "inbox-number", "#" + pr.id)),
         node("p", pr.summary ? "inbox-summary" : "inbox-pending", pr.summary || "Summary pending"),
-        node("div", "inbox-meta", node("strong", "", "@" + pr.author), code(pr.branch))),
+        node("div", "inbox-meta", ...(pr.review_status ? [node("strong", "inbox-state", pr.review_status)] : []), node("strong", "", "@" + pr.author), code(pr.branch))),
       node("dl", "inbox-dates",
         node("div", "", node("dt", "", "Created"), node("dd", "", pr.created)),
         node("div", "", node("dt", "", "Review requested"), node("dd", "", pr.requested || "—")))));
@@ -656,11 +665,13 @@ function renderInbox(home, entries) {
   home.querySelector(".inbox-results").replaceChildren(...items);
 }
 
-export function fixtureDarkStack() {
+export function fixtureDarkStack(refresh = false) {
   const view = fixturePersonalPullRequests();
   renderInbox(view.querySelector(".publish-home"), stackEntries.map((entry, index) => ({
     ...inboxEntries[0], ...entry, stack: 17, position: index + 1,
   })));
+  view.querySelector(".inbox-count").textContent = refresh
+    ? "Checking GitHub for new reviews and merges" : "4 pull requests  ·  Updated 10:34:12";
   return view;
 }
 
@@ -923,5 +934,45 @@ export function methodDefinition() {
       node("span", "syntax-definition", "function prepareModel"), "(document) {"),
     node("pre", "", "  ", node("span", "syntax-keyword", "return "), node("span", "syntax-call", "format"),
       "(document.name ?? ", node("span", "syntax-string", '"Draft"'), ");\n}"));
+  return view;
+}
+
+export function identifierReview(jump = false) {
+  const view = fixtureReview(false, false, 0, false, "source");
+  const target = "libs/dbtypes/src/model.ts";
+  const name = "prepareModel";
+  const rows = [
+    ["heading", "", "apps/docs-frontend/src/Review.tsx"],
+    ["inserted", 2, "  return prepareModel(document);"],
+    ["heading", "", target],
+    ["inserted", 39, "export function prepareModel(document) {"],
+    ["inserted", 40, '  return format(document.name ?? "Draft");'],
+    ["inserted", 41, "}"]
+  ].map(([kind, number, text]) => ({kind, number, text, sign: "+"}));
+  const diff = view.querySelector(".diff");
+  diff.replaceChildren(...fixtureDiff(rows, [], -1));
+  for (const source of diff.querySelectorAll(".line-source")) {
+    if (!source.textContent.includes(name)) continue;
+    const [before, after] = source.textContent.split(name);
+    source.replaceChildren(before, node("mark", "diff-match", name), after);
+  }
+  if (jump) {
+    const search = fixtureFolders(false, false, true).querySelector(".diff-search");
+    search.querySelector("input").value = name;
+    search.querySelector("small").textContent = "2 / 2";
+    diff.before(search);
+    view.querySelector(".diff-toolbar code").textContent = target;
+    view.querySelector(".review-footer small").textContent = "Definition at line 39";
+    view.querySelectorAll(".review-footer button").forEach(button => button.disabled = true);
+  }
+  diff.querySelectorAll("mark")[jump ? 1 : 0].style.outline = "2px solid var(--cf-accent)";
+  return view;
+}
+
+export function findingThread() {
+  const view = fixtureLinkedFindings();
+  const threads = view.querySelector(".sidebar select");
+  threads.selectedIndex = 1;
+  threads.onchange();
   return view;
 }

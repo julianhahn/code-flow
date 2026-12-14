@@ -458,9 +458,8 @@ impl Jobs {
         let token = request["cancel_token"].as_str()
             .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .context("Missing chat turn ID.")?.to_owned();
-        let (question, context) = board.chat_input(request)?;
-        let scope = board.review.scope.clone();
-        let comparison = (scope.clone(), board.review.head.clone(), board.review.merge.clone());
+        let (scope, question, context) = board.chat_input(request, self.report.as_ref())?;
+        let comparison = (board.review.scope.clone(), board.review.head.clone(), board.review.merge.clone());
         let (sender, updates) = mpsc::channel();
         let cancel_request = json!({"cancel_token":token});
         std::thread::Builder::new().name("review-chat".into()).spawn(move || {

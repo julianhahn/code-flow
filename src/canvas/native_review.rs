@@ -1234,7 +1234,45 @@ impl Board {
             "head_line": self.patches[file].source_line(hit.row, false)})
     }
 
-    fn chat_input(&self, request: &Value) -> Result<(String, Value)> {
+    fn chat_thread(&self, request: &Value, report: Option<&backend::review_report::Report>) -> Result<(String, Value)> {
+        use sha2::{Digest, Sha256};
+        let scope = &self.review.scope;
+        let selected = request.get("chat_finding").map(|v| v.as_u64().context("Invalid finding.")).transpose()?;
+        let Some(report) = report else {
+            if selected.is_some() {
+                bail!("This finding is no longer available.");
+            }
+            return Ok((scope.clone(), Value::Null));
+        };
+        let details = |(index, finding): (usize, &backend::review_report::Finding)| {
+            let mut item = json!(finding);
+            item["number"] = json!(index + 1);
+            if let Some(target) = finding.target {
+                if let Some(node) = self.flow.as_ref()
+                    .and_then(|flow| flow.graphs.get(target.flow)?.as_ref()?.nodes.get(target.node))
+                {
+                    item["file"] = json!(node.file);
+                    if let Some(anchor) = target.step.and_then(|step| node.anchors.get(step)) {
+                        item["line"] = json!(anchor.line);
+                        item["side"] = json!(anchor.side);
+                    }
+                }
+            }
+            item
+        };
+        if let Some(index) = selected {
+            let finding = report.findings.get(index as usize).context("Unknown finding.")?;
+            let id = Sha256::digest(serde_json::to_vec(finding)?);
+            let mut item = details((index as usize, finding));
+            item["review_summary"] = json!(report.summary);
+            return Ok((format!("{scope}:{}:{}:finding:{id:x}", self.review.head, self.review.merge), item));
+        }
+        let findings: Vec<_> = report.findings.iter().enumerate().map(details).collect();
+        Ok((scope.clone(), json!({"summary": report.summary, "findings": findings})))
+    }
+
+    fn chat_input(&self, request: &Value, report: Option<&backend::review_report::Report>) -> Result<(String, String, Value)> {
+        let (scope, evidence) = self.chat_thread(request, report)?;
         let question = request["question"]
             .as_str()
             .map(str::trim)
@@ -1257,12 +1295,17 @@ impl Board {
             old = false;
             flow = Value::Null;
         }
+        if let Some(number) = request["preview_line"]["line"].as_u64() {
+            line = Some(number as usize);
+            old = request["preview_line"]["side"] == "base";
+            flow = Value::Null;
+        }
         let range = &request["selection_range"];
         if request["selection"].as_str().is_some_and(|s| !s.is_empty()) && !range.is_null() {
             line = range["first"]["line"].as_u64().map(|n| n as usize);
             old = range["first"]["side"] == "base";
         }
-        let context = json!({
+        let mut context = json!({
             "selection_range": range,
             "pr": self.selection.pr, "head": self.review.head, "base": self.review.base,
             "merge": self.review.merge, "file": file, "flow": flow, "focused_line": line.map(|line| json!({"line": line, "side": if old { "base" } else { "head" }})),
@@ -1270,12 +1313,16 @@ impl Board {
             "selection": request["selection"].as_str().map(|s| s.chars().take(12000).collect::<String>()),
             "diff": patch.map(|file| self.patches[file].content.chars().take(16000).collect::<String>()),
         });
-        Ok((question.to_owned(), context))
+        if !evidence.is_null() {
+            let key = if request.get("chat_finding").is_some() { "finding" } else { "automatic_review" };
+            context[key] = evidence;
+        }
+        Ok((scope, question.to_owned(), context))
     }
 
-    fn ask(&mut self, request: &Value, cancel: &AtomicBool) -> Result<Value> {
-        let (question, context) = self.chat_input(request)?;
-        let (response, draft) = Self::answer(&self.review.scope, &context, &question, cancel, |_| {})?;
+    fn ask(&mut self, request: &Value, cancel: &AtomicBool, report: Option<&backend::review_report::Report>) -> Result<Value> {
+        let (scope, question, context) = self.chat_input(request, report)?;
+        let (response, draft) = Self::answer(&scope, &context, &question, cancel, |_| {})?;
         self.draft = draft;
         Ok(response)
     }
@@ -1631,7 +1678,8 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
         }
         Some("history") => {
             let board = board.as_ref().context("Open a review first.")?;
-            let history = backend::pi::history(&board.review.scope).map_err(anyhow::Error::msg)?;
+            let (scope, _) = board.chat_thread(request, jobs.report.as_ref())?;
+            let history = backend::pi::history(&scope).map_err(anyhow::Error::msg)?;
             Ok(json!({"history": history.into_iter().map(|message| json!({
                 "role": message["role"], "text": message["text"],
                 "file": message["context"]["file"], "focused_line":message["context"]["focused_line"],
@@ -1693,7 +1741,7 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
         Some("chat-status") => jobs.chat_status(board.as_mut().context("Open a review first.")?, request),
         Some("ask") => {
             let board = board.as_mut().context("Open a review first.")?;
-            cancellable_operation(request, |cancel| board.ask(request, cancel))
+            cancellable_operation(request, |cancel| board.ask(request, cancel, jobs.report.as_ref()))
         }
         Some("push") => board.as_mut().context("Open a review first.")?.push(),
         Some(_) => board

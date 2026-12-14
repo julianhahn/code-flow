@@ -30,6 +30,7 @@ sealed class DiffSurface : Control
     [DllImport(Library)] static extern int cf_diff_scrollbar_at(IntPtr window, float x, float y);
     [DllImport(Library)] static extern void cf_diff_drag_scrollbar(IntPtr window, int axis, float coordinate, bool begin);
     [DllImport(Library)] static extern Hit cf_diff_hit(IntPtr window, float x, float y);
+    [DllImport(Library, CharSet = CharSet.Unicode)] static extern void cf_diff_word(IntPtr window, string word);
     [DllImport(Library)] static extern void cf_diff_select(IntPtr window, int firstRow, int firstColumn, int lastRow, int lastColumn);
 
     public sealed class Line
@@ -161,6 +162,12 @@ sealed class DiffSurface : Control
         return position;
     }
 
+    public void ClearCodeSelection()
+    {
+        anchor = end = new Hit { Row = -1 };
+        if (Available && IsHandleCreated) cf_diff_select(Handle, -1, 0, -1, 0);
+    }
+
     public void MatchText(int row, int first, int last)
     {
         if (!Available || !IsHandleCreated) return;
@@ -287,6 +294,11 @@ sealed class DiffSurface : Control
         return Char.IsLetterOrDigit(c) || c == '_' || c == '$' ? column : -1;
     }
 
+    static bool IdentifierChar(char c)
+    {
+        return Char.IsLetterOrDigit(c) || c == '_' || c == '$';
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
@@ -306,6 +318,21 @@ sealed class DiffSurface : Control
             int column = SymbolColumn(line.Text, hit.Column);
             if (line.Kind != "deleted" && line.Side != "base" && column >= 0 && int.TryParse(line.Number, out number)) {
                 if (DefinitionRequested != null) DefinitionRequested(line.File, number, column + 1);
+                return;
+            }
+        }
+        if (e.Clicks == 2 && hit.Row >= 0 && hit.Row < lines.Count) {
+            var text = lines[hit.Row].Text;
+            int first = Math.Min(text.Length, Math.Max(0, hit.Column)), last = first;
+            while (first > 0 && IdentifierChar(text[first - 1])) first--;
+            while (last < text.Length && IdentifierChar(text[last])) last++;
+            if (first < last) {
+                Capture = false;
+                anchor = new Hit { Row = hit.Row, Column = first };
+                end = new Hit { Row = hit.Row, Column = last };
+                cf_diff_select(Handle, hit.Row, first, hit.Row, last);
+                cf_diff_word(Handle, text.Substring(first, last - first));
+                if (SelectionChanged != null) SelectionChanged();
                 return;
             }
         }

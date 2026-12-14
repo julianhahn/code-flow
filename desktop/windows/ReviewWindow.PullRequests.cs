@@ -169,6 +169,7 @@ sealed partial class ReviewWindow
                         if (pullRequestList.Visible) homeDetail.Text = pullRequestError;
                         return;
                     }
+                    updatedInbox = DateTime.Now.ToString("HH:mm:ss");
                     partialInbox = false;
                     listAuthor = pendingAuthor;
                     cachedPullRequests = ArrayField(data, "pull_requests").OfType<Dictionary<string, object>>().ToArray();
@@ -411,8 +412,13 @@ sealed partial class ReviewWindow
                     darkStack ? ReviewStyle.StackCopy : ReviewStyle.Ink, InboxSummaryFlags);
             }
             int metaY = y + 34 + summaryHeight;
+            string reviewState = Field(pr, "review_status");
+            int stateWidth = reviewState.Length == 0 ? 0 : Math.Min(copyWidth,
+                TextRenderer.MeasureText(reviewState, ReviewStyle.Bold).Width + 10);
+            if (stateWidth > 0) TextRenderer.DrawText(e.Graphics, reviewState, ReviewStyle.Bold,
+                new Rectangle(x, metaY, stateWidth, 20), ReviewStyle.Accent, flags);
             TextRenderer.DrawText(e.Graphics, "@" + Field(pr, "author") + (Field(pr, "branch").Length == 0 ? "" : "  ·  " + Field(pr, "branch")),
-                ReviewStyle.Body, new Rectangle(x, metaY, copyWidth, 19), darkStack ? ReviewStyle.StackMuted : ReviewStyle.Muted, flags);
+                ReviewStyle.Body, new Rectangle(x + stateWidth, metaY, Math.Max(0, copyWidth - stateWidth), 19), darkStack ? ReviewStyle.StackMuted : ReviewStyle.Muted, flags);
             var requested = ShortDate(Field(pr, "requested_at"));
             string created = ShortDate(Field(pr, "created_at"));
             if (requested.Length == 0) requested = partialInbox ? "Pending" : "—";
@@ -460,12 +466,15 @@ sealed partial class ReviewWindow
         }
     }
 
+    const string RefreshingInbox = "Checking GitHub for new reviews and merges";
+    string updatedInbox = "";
+
     void LoadPullRequests(string author)
     {
         if (busy || fetchingPullRequests) return;
         pendingAuthor = author;
         pullRequestError = "";
-        if (pullRequestList.Visible) homeDetail.Text = cachedPullRequests == null ? "" : "Refreshing from GitHub…";
+        if (pullRequestList.Visible) homeDetail.Text = cachedPullRequests == null ? "" : RefreshingInbox;
         pullRequestGrid.Invalidate();
         Send(Request("home-prs", "author", author), data => {
             fetchingPullRequests = true;
@@ -561,7 +570,8 @@ sealed partial class ReviewWindow
         personalScope.Visible = listAuthor.Length != 0;
         homeDetail.Text = pullRequestError.Length != 0 ? pullRequestError :
             partialInbox ? shownPullRequests.Length + (fetchingPullRequests ? " found · Loading branches, stacks and review dates" : " found · Incomplete") :
-            fetchingPullRequests ? "Refreshing from GitHub…" :
-            shownPullRequests.Length == 1 ? "1 pull request" : shownPullRequests.Length == 0 ? "No matching pull requests." : shownPullRequests.Length + " pull requests";
+            fetchingPullRequests ? RefreshingInbox :
+            (shownPullRequests.Length == 1 ? "1 pull request" : shownPullRequests.Length == 0 ? "No matching pull requests." : shownPullRequests.Length + " pull requests") +
+            (updatedInbox.Length == 0 ? "" : "  \u00b7  Updated " + updatedInbox);
     }
 }

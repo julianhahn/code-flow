@@ -62,6 +62,7 @@ sealed partial class ReviewWindow
                 ShowReviewDialog("Go to definition", "No definition was found in the review checkout.", null);
                 return;
             }
+            if (JumpToDefinition(data)) return;
             using (var dialog = BuildReviewDialog(Field(data, "name"),
                 Field(data, "path") + ":" + Field(data, "line"), Field(data, "source"), false, data))
                 dialog.ShowDialog(this);

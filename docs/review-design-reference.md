@@ -15,6 +15,7 @@ Use the [ADRs](adr/README.md) for workflow behavior and the [Storybook inventory
 
 | Screen or state | Reference | Native verification |
 | --- | --- | --- |
+| Approval and merge lifecycle | Window Fixture Stack Refreshing, Stack Updated and Dark Stack | Keep cached cards during refresh. Check the last successful update, viewer approval, a newer head and a merged sibling. Refresh with no personal search hits and remove the stack only on full merge. See [0006](adr/0006-personal-review-inbox.md). |
 | Personal inbox with stacks, dates, and background summaries | Window Fixture Review Inbox With Stacks and Window Fixture Alex Oldest First | Start signed in, search for an author, sort oldest-first, and keep the stack in base-to-tip order without another fetch. |
 | Incomplete background summary | Window Fixture Personal Pull Requests Summarizing | Open and search the list before summaries arrive. |
 | Empty search and signed out | Window Fixture Personal Pull Requests No Matches and Sign In | Clear the query, sign in through the configured CLI, and refresh. |
@@ -36,12 +37,15 @@ Use the [ADRs](adr/README.md) for workflow behavior and the [Storybook inventory
 | Single file approval | Window Fixture Evidence First and Evidence Advanced | Press Space or V to move down the first column. Undo retains the current card and source. |
 | Long finding titles | Window Fixture Long Finding and Long Finding Dark | Resize the sidebar. Check the explanation above the map wraps through the final sentence about unverified calls. Verify the complete title wraps, its priority is readable and the jump still works. |
 | Restored findings | Window Fixture Restored Findings | Close and reopen the saved comparison, follow a saved finding and verify the source and card. Confirm no new automatic review ran. |
+| General chat and finding threads | Window Fixture Linked Findings and Finding Thread | Ask about a finding before clicking it. Switch threads, follow the finding to code and return. Verify separate drafts, history, ACP session and report evidence with [0003](adr/0003-chat-review-context.md). |
 | Automatic findings | Window Fixture Linked Findings | Wait for the final flow and click a finding that lands in a different flow at the selected source line. Keep an unlinked finding readable. |
 
 ## Workspace and sidebar
 
 | Screen or state | Reference | Native verification |
 | --- | --- | --- |
+| PR-wide diff and selection | Window Fixture Identifier Selection and Diff Search Return | Double-click a name, release the mouse, check other occurrences, copy, open Find, clear and paste. Cycle hits outside the active flow, then return to the original step. Check [0001](adr/0001-review-navigation.md). |
+| Definition inside and outside the diff | Window Fixture Identifier Definition and Method Definition | Ctrl+click a call. Verify the language service target file, line and editor column. Escape restores the call site. Check the highlighted popup when the definition is outside the continuous diff. |
 | Flow map, selected code, and remaining files | Window Fixture Review, Window Fixture Folders, and Window Fixture Evidence | Walk entry boxes and steps in review order, then visit the first remaining file and continue through the rest. Reverse the route. Space, V, and Enter follow the ADR. |
 | Sparse and dense zoom, pan, and selected code | Selected Map Card, Zoomed Out Map, and Window Fixture Middle Drag | Capture pointer-anchored zoom and panning. Check text stays visible on sparse maps and the selected step remains inspectable. |
 | Chat, Files, Conversations, and Notes | Window Fixture Sidebar, Files, Conversations, and Notes | Toggle Chat from the overview and folder map with populated history. Reopen, drag the divider in dark mode, and capture the first visible frames. Verify tabs and content share the same pane. |

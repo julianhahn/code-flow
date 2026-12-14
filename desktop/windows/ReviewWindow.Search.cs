@@ -15,6 +15,7 @@ sealed partial class ReviewWindow
         TextAlign = ContentAlignment.MiddleCenter, Font = ReviewStyle.Mono, Tag = "panel", AccessibleName = "Search results" };
     TableLayoutPanel searchBar;
     Button searchPrevious, searchNext;
+    Dictionary<string, object> previewLine;
     int searchVersion;
     readonly List<Point> changeHits = new List<Point>();
     int changeIndex;
@@ -62,7 +63,7 @@ sealed partial class ReviewWindow
         bool opening = !searchBar.Visible;
         searchHeight.Height = 40;
         searchBar.Show();
-        if (opening && !string.IsNullOrWhiteSpace(selection) && selection.Length <= 512 &&
+        if ((opening || codeSurface.ContainsFocus || diff.ContainsFocus) && !string.IsNullOrWhiteSpace(selection) && selection.Length <= 512 &&
             !selection.Contains("\n") && !selection.Contains("\r")) searchEntry.Text = selection.Trim();
         searchEntry.Focus();
         searchEntry.SelectAll();
@@ -130,7 +131,29 @@ sealed partial class ReviewWindow
         }
     }
 
-    void SearchChanges(int direction)
+    bool JumpToDefinition(Dictionary<string, object> location)
+    {
+        if (allChanges == null || showingFolderMap || returningFromSearch) return false;
+        int row = allChanges.FindIndex(line => line.File == Field(location, "path") &&
+            line.Number == Field(location, "line") && line.Kind != "deleted" && line.Side.Length == 0);
+        if (row < 0) return false;
+        string name = Field(location, "name");
+        int column = Convert.ToInt32(Value(location, "column")) - 1;
+        string text = allChanges[row].Text;
+        if (name.Length == 0 || column < 0 || column + name.Length > text.Length) return false;
+        codeSurface.ClearCodeSelection();
+        OpenDiffSearch();
+        searchEntry.Text = text.Substring(column, name.Length);
+        searchTimer.Stop();
+        searchRequested = true;
+        SearchChanges(0, row, column);
+        editorTarget = location;
+        codePosition.Text = "Definition at line " + Field(location, "line");
+        searchEntry.SelectAll();
+        return true;
+    }
+
+    void SearchChanges(int direction, int targetRow = -1, int targetColumn = -1)
     {
         string query = searchEntry.Text;
         if (changeKey != codeKey || changeQuery != query) {
@@ -155,10 +178,17 @@ sealed partial class ReviewWindow
             return;
         }
         changeIndex = direction == 0 ? 0 : (changeIndex + direction + count) % count;
+        if (targetRow >= 0) {
+            int target = changeHits.IndexOf(new Point(targetColumn, targetRow));
+            if (target >= 0) changeIndex = target;
+        }
         var hit = changeHits[changeIndex];
         var matched = allChanges[hit.Y];
         SetSearchCount((changeIndex + 1) + " / " + count, true);
         path.Text = matched.File;
+        previewLine = new Dictionary<string, object> { { "line", Convert.ToInt32(matched.Number) },
+            { "side", matched.Kind == "deleted" ? "base" : "head" } };
+        UpdateChatAttachment();
         codePosition.Text = "Search result";
         markFile.Enabled = approve.Enabled = false;
         int number;
@@ -228,6 +258,10 @@ sealed partial class ReviewWindow
         }
         if (searchBar.Visible && keys == Keys.Escape) {
             CloseDiffSearch();
+            return true;
+        }
+        if (searchEntry.ContainsFocus && keys == (Keys.Control | Keys.V)) {
+            searchEntry.Paste();
             return true;
         }
         if (searchEntry.ContainsFocus && (keys == Keys.Enter || keys == (Keys.Shift | Keys.Enter))) {

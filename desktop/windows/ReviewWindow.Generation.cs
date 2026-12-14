@@ -31,6 +31,7 @@ sealed partial class ReviewWindow
         generationNotice = "";
         UpdateFlowNotice();
         reviewReport = null;
+        ResetThreads();
         ++reportRevision;
         if (reviewFindings != null) reviewFindings.Dispose();
         reviewFindings = null;
@@ -103,6 +104,7 @@ sealed partial class ReviewWindow
         }
         UpdateFlowNotice();
         reviewReport = Value(data, "report") as Dictionary<string, object>;
+        ResetThreads();
         ++reportRevision;
         if (visualState != null) RenderMap(visualState);
         ShowAutomaticFindings();
@@ -153,10 +155,11 @@ sealed partial class ReviewWindow
             using (var stripe = new System.Drawing.SolidBrush(ReviewStyle.Marker))
                 e.Graphics.FillRectangle(stripe, 0, 0, 3, panel.Height);
         };
-        var section = OverviewText("Automatic PR review", ReviewStyle.Bold, "overview-title", 8);
+        var section = OverviewText(chatFinding < 0 ? "Automatic PR review" : "Finding " + (chatFinding + 1), ReviewStyle.Bold, "overview-title", 8);
         panel.Controls.Add(section);
         var findings = ArrayField(reviewReport, "findings").OfType<Dictionary<string, object>>().ToArray();
         for (int i = 0; i < findings.Length; i++) {
+            if (chatFinding >= 0 && i != chatFinding) continue;
             int number = i;
             var finding = findings[i];
             var title = Field(finding, "title");

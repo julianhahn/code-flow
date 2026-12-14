@@ -521,3 +521,5 @@ button.selected-tab { border-bottom: 3px solid var(--cf-accent); font-weight: 65
 .route-stage code { font-size: 12px; color: var(--cf-muted); }
 
 .route-definition { margin-left:14px; color:var(--cf-muted); font-size:12px; }
+
+.inbox-meta .inbox-state { color: var(--cf-accent); }
