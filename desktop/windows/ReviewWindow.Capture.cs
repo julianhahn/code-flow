@@ -373,9 +373,18 @@ sealed partial class ReviewWindow
                 if (dialog == null) return;
                 var code = dialog.Controls[0].Controls.OfType<RichTextBox>().Single();
                 CaptureWindow(stage == 2 ? "definition-gpu" : "definition-text", dialog);
-                if (!code.SelectedText.Contains("prepareModel") ||
-                    !code.ClientRectangle.Contains(code.GetPositionFromCharIndex(code.SelectionStart)))
+                int declaration = code.Text.IndexOf("prepareModel", StringComparison.Ordinal);
+                if (declaration < 0 || !code.ClientRectangle.Contains(code.GetPositionFromCharIndex(declaration)))
                     throw new InvalidOperationException("Declaration at L39 is not highlighted in view");
+                if (code.SelectionLength != 0) throw new InvalidOperationException("System selection masks definition syntax.");
+                var colors = new HashSet<int>();
+                foreach (string token in new[] { "// Prepare", "export", "prepareModel", "Draft", "document.name" }) {
+                    code.Select(code.Text.IndexOf(token, StringComparison.Ordinal), 1);
+                    colors.Add(code.SelectionColor.ToArgb());
+                    if (token == "prepareModel" && code.SelectionBackColor.ToArgb() != ReviewStyle.Selected.ToArgb())
+                        throw new InvalidOperationException("Missing declaration tint.");
+                }
+                if (colors.Count != 5) throw new InvalidOperationException("Definition syntax colors missing.");
                 if (stage == 4) {
                     stage++;
                     dialog.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls
@@ -384,6 +393,7 @@ sealed partial class ReviewWindow
                 }
                 dialog.Close();
                 stage++;
+                lightMode.Checked = false;
                 codeSurface.Visible = false;
                 diff.Visible = true;
                 Render(visualState);
@@ -1088,8 +1098,14 @@ sealed partial class ReviewWindow
         using (var edit = BuildReviewDialog("Review proposed edit", "plancraft/plancraft · #42 · feature/publishing",
             "@@ -1 +1 @@\n-export const publish = () => false;\n+export const publish = () => true;"))
             CaptureWindow("edit", edit);
+        var sampleDefinition = Request("open-in-zed", "path", "pkgs/docs-worker/src/publish.ts");
+        sampleDefinition["line"] = 1;
+        sampleDefinition["syntax"] = new object[] {
+            new object[] { "keyword", 0, 0, 6 }, new object[] { "keyword", 0, 7, 12 },
+            new object[] { "definition", 0, 13, 20 }, new object[] { "constant", 0, 29, 33 }
+        };
         using (var definition = BuildReviewDialog("publish", "pkgs/docs-worker/src/publish.ts:1",
-            "export const publish = () => true;", false, Request("open-in-zed", "path", "pkgs/docs-worker/src/publish.ts")))
+            "export const publish = () => true;", false, sampleDefinition))
             CaptureWindow("definition", definition);
         ShowOverview(false);
         CaptureWindow("overview");

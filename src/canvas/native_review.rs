@@ -1602,10 +1602,19 @@ fn dispatch(board: &mut Option<Board>, jobs: &mut jobs::Jobs, request: &Value) -
                 position("column")?,
             )
             .map_err(anyhow::Error::msg)?;
-            Ok(json!(found.map(|found| json!({
-                "name": found.name, "path": found.path, "line": found.line,
-                "column": found.column, "source": found.source
-            }))))
+            Ok(found.map_or(Value::Null, |found| {
+                let syntax: Vec<_> = super::diff_syntax::source_spans(&found.path, &found.source)
+                    .iter()
+                    .filter_map(|span| {
+                        let (kind, row, start, end) = span.parts();
+                        (kind != "source").then(|| json!([kind, row, start, end]))
+                    })
+                    .collect();
+                json!({
+                    "name": found.name, "path": found.path, "line": found.line,
+                    "column": found.column, "source": found.source, "syntax": syntax
+                })
+            }))
         }
         Some("recent") => Ok(json!({
             "recent": review_sources::read_recent(&backend::state_dir())?

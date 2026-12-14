@@ -130,22 +130,27 @@ sealed class DiffSurface : Control
             }
             foreach (var token in tokens) {
                 if (token.Row < 0 || token.Row >= lines.Count) continue;
-                int kind;
-                switch (token.Kind) {
-                    case "keyword": kind = 0; break;
-                    case "definition": case "call": kind = 1; break;
-                    case "string": kind = 2; break;
-                    case "constant": kind = 3; break;
-                    case "comment": kind = 4; break;
-                    case "type": kind = 5; break;
-                    default: continue;
-                }
+                int kind = SyntaxKind(token.Kind);
+                if (kind < 0) continue;
                 var text = lines[token.Row].Text;
                 cf_diff_token(Handle, token.Row, Utf16Index(text, token.First), Utf16Index(text, token.Last), kind);
             }
         }
         cf_diff_focus(Handle, focus);
         cf_map_commit(Handle);
+    }
+
+    internal static int SyntaxKind(string kind)
+    {
+        switch (kind) {
+            case "keyword": return 0;
+            case "definition": case "call": return 1;
+            case "string": return 2;
+            case "constant": return 3;
+            case "comment": return 4;
+            case "type": return 5;
+            default: return -1;
+        }
     }
 
     public static int Utf16Index(string line, int count)

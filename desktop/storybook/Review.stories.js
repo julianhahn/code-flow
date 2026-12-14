@@ -172,3 +172,5 @@ export const WindowFixtureDiffSearchDark = darkWindow(() => ui.fixtureFolders(fa
 export const WindowFixtureSourceOutsideDiff = darkWindow(ui.sourceOutsideDiff);
 
 export const WindowFixtureMethodDefinition = story(ui.methodDefinition);
+
+export const WindowFixtureMethodDefinitionDark = darkWindow(ui.methodDefinition);

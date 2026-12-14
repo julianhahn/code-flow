@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 
 sealed partial class ReviewWindow
@@ -60,6 +62,56 @@ sealed partial class ReviewWindow
         if (!received) status.Text = "Finding definition with TypeScript...";
     }
 
+    // Build one formatted document. Selecting every token individually makes
+    // opening large source files slow and moves the caret during formatting.
+    static string DefinitionRtf(string source, object[] spans)
+    {
+        var palette = ReviewStyle.Canvas.GetBrightness() < .5f
+            ? new[] { 0xc99be8, 0x80beff, 0x92cf86, 0xf2bc86, 0xb7c8db, 0x8dd8dc }
+            : new[] { 0x8547a5, 0x00539f, 0x346525, 0x82400e, 0x4c5c71, 0x006970 };
+        var rtf = new StringBuilder(@"{\rtf1\ansi\uc1{\fonttbl{\f0 Consolas;}}{\colortbl;");
+        foreach (var rgb in new[] { ReviewStyle.Ink.ToArgb() }.Concat(palette)) {
+            var c = Color.FromArgb(rgb);
+            rtf.Append(@"\red").Append(c.R).Append(@"\green").Append(c.G).Append(@"\blue").Append(c.B).Append(';');
+        }
+        rtf.Append(@"}\f0\fs20\cf1 ");
+        var tokens = spans.Cast<System.Collections.IEnumerable>().Select(s => s.Cast<object>().ToArray())
+            .ToLookup(s => Convert.ToInt32(s[1]));
+        var lines = source.Replace("\r\n", "\n").Split('\n');
+        for (int row = 0; row < lines.Length; row++) {
+            if (row > 0) rtf.Append(@"\par ");
+            string line = lines[row];
+            int pos = 0;
+            foreach (var token in tokens[row].OrderBy(s => Convert.ToInt32(s[2]))) {
+                int kind = DiffSurface.SyntaxKind(Convert.ToString(token[0]));
+                if (kind < 0) continue;
+                int first = DiffSurface.Utf16Index(line, Convert.ToInt32(token[2]));
+                int last = DiffSurface.Utf16Index(line, Convert.ToInt32(token[3]));
+                if (first < pos || last <= first) continue;
+                AppendSource(rtf, line, pos, first);
+                rtf.Append(@"{\cf").Append(kind + 2).Append(kind == 1 ? @"\b " : " ");
+                AppendSource(rtf, line, first, last);
+                rtf.Append('}');
+                pos = last;
+            }
+            AppendSource(rtf, line, pos, line.Length);
+        }
+        return rtf.Append('}').ToString();
+    }
+
+    static void AppendSource(StringBuilder rtf, string line, int start, int end)
+    {
+        for (int i = start; i < end; i++) {
+            char c = line[i];
+            if (c == '\t') rtf.Append(@"\tab ");
+            else if (c < 32 || c > 126) rtf.Append(@"\u").Append(unchecked((short)c)).Append('?');
+            else {
+                if (c == '\\' || c == '{' || c == '}') rtf.Append('\\');
+                rtf.Append(c);
+            }
+        }
+    }
+
     Form BuildReviewDialog(string title, string description, string diffText, bool allowPush = true,
         System.Collections.Generic.Dictionary<string, object> editor = null)
     {
@@ -83,7 +135,9 @@ sealed partial class ReviewWindow
             var code = CodeView();
             code.BackColor = ReviewStyle.Canvas;
             code.ForeColor = ReviewStyle.Ink;
-            code.Text = diffText;
+            var syntax = editor == null ? new object[0] : ArrayField(editor, "syntax");
+            if (!edit && syntax.Length > 0) code.Rtf = DefinitionRtf(diffText, syntax);
+            else code.Text = diffText;
             layout.Controls.Add(code, 0, 2);
             var rows = code.Lines;
             for (int line = 0; edit && line < rows.Length; line++) {
@@ -105,7 +159,7 @@ sealed partial class ReviewWindow
                     dialog.Shown += (sender, e) => {
                         code.Select(code.GetFirstCharIndexFromLine(Math.Min(rows.Length - 1, row + 8)), 0);
                         code.ScrollToCaret();
-                        code.Select(start, rows[row].Length);
+                        code.Select(start, 0);
                         code.ScrollToCaret();
                     };
                 }

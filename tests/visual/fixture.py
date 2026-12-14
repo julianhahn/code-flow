@@ -99,7 +99,7 @@ def prepare(home, *, trace=False, definition=False):
         with (source / PATHS["web"]).open("a") as web:
             web.write('import { prepareModel } from "../../../libs/dbtypes/src/model";\n')
         write("model", "// earlier declarations\n" * 37 + "// Prepare a preview for the editor\n"
-              "export function prepareModel(document) {\n  return format(document.name);\n}\n")
+              'export function prepareModel(document) {\n  return format(document.name ?? "Draft");\n}\n')
     (source / PATHS["other"]).unlink()
     git("add", ".", cwd=source)
     git("commit", "-m", "Implement document publishing", cwd=source)

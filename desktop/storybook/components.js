@@ -476,7 +476,9 @@ export function fixtureDialog(kind) {
   const description = edit ? "plancraft/plancraft · #42 · feature/publishing"
     : definition ? "pkgs/docs-worker/src/publish.ts:1"
     : "← / →   Previous or next box\n↑ / ↓   Previous or next step\nCtrl + ← / →   Switch flows\nEnter / Space / V   Approve the selected box or evidence\nCtrl + click   Go to definition\nCtrl + F   Search changed text";
-  const preview = definition ? node("div", "fixture-edit-diff", node("pre", "focused", "export const publish = () => true;"))
+  const preview = definition ? node("div", "fixture-edit-diff", node("pre", "focused",
+      node("span", "syntax-keyword", "export const "), node("span", "syntax-definition", "publish"),
+      " = () => ", node("span", "syntax-constant", "true"), ";"))
     : node("div", "fixture-edit-diff", node("pre", "", "@@ -1 +1 @@"),
     node("pre", "deleted", "-export const publish = () => false;"),
     node("pre", "inserted", "+export const publish = () => true;"));
@@ -906,8 +908,10 @@ export function methodDefinition() {
   dialog.children[0].textContent = "prepareModel";
   dialog.children[1].textContent = "libs/dbtypes/src/model.ts:39";
   dialog.querySelector(".fixture-edit-diff").replaceChildren(
-    node("pre", "", "// Prepare a preview for the editor"),
-    node("pre", "focused", "export function prepareModel(document) {"),
-    node("pre", "", "  return format(document.name);\n}"));
+    node("pre", "syntax-comment", "// Prepare a preview for the editor"),
+    node("pre", "focused", node("span", "syntax-keyword", "export "),
+      node("span", "syntax-definition", "function prepareModel"), "(document) {"),
+    node("pre", "", "  ", node("span", "syntax-keyword", "return "), node("span", "syntax-call", "format"),
+      "(document.name ?? ", node("span", "syntax-string", '"Draft"'), ");\n}"));
   return view;
 }
